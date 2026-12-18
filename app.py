@@ -158,6 +158,38 @@ def save_settings(settings: SettingsModel):
     conn.close()
     return {"status": "ok"}
 
+def inspect_archive_contents(file_path: str) -> str:
+    low = file_path.lower()
+    counts = {}
+    try:
+        names = []
+        if low.endswith(".zip"):
+            with zipfile.ZipFile(file_path, "r") as zf:
+                names = [n for n in zf.namelist() if not n.endswith("/")]
+        elif low.endswith(".7z"):
+            import py7zr
+            with py7zr.SevenZipFile(file_path, mode="r") as z:
+                names = z.getnames()
+        elif low.endswith(".rar"):
+            import rarfile
+            with rarfile.RarFile(file_path) as rf:
+                names = [m.filename for m in rf.infolist() if not m.isdir()]
+        elif low.endswith(".gz"):
+            inner = os.path.splitext(os.path.basename(file_path))[0]
+            ext = os.path.splitext(inner)[1].lower() or ".pkt"
+            return f"1 {ext}"
+
+        for n in names:
+            ext = os.path.splitext(n)[1].lower()
+            if ext in (".pkt", ".bin", ".txt", ".zip", ".7z", ".rar", ".gz"):
+                counts[ext] = counts.get(ext, 0) + 1
+    except Exception:
+        return "Comprimido (sin vista previa)"
+
+    if not counts:
+        return "0 sniffs"
+    return ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
+
 @app.get("/api/local-sniffs")
 def list_local_sniffs(subpath: str = Query("")):
     cfg = get_settings()
@@ -229,7 +261,13 @@ def extract_single_archive(archive_path: str, dest_dir: str):
     os.makedirs(dest_dir, exist_ok=True)
     if low.endswith(".zip"):
         with zipfile.ZipFile(archive_path, "r") as zf:
-            zf.extractall(dest_dir)
+            for member in zf.infolist():
+                if member.is_dir():
+                    continue
+                try:
+                    zf.extract(member, dest_dir)
+                except Exception as e:
+                    print(f"[AVISO] Saltando entrada corrupta en ZIP ({member.filename}): {e}")
     elif low.endswith(".gz"):
         out_name = os.path.splitext(os.path.basename(archive_path))[0]
         if not out_name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
@@ -248,10 +286,15 @@ def extract_single_archive(archive_path: str, dest_dir: str):
         try:
             import rarfile
             with rarfile.RarFile(archive_path) as rf:
-                rf.extractall(dest_dir)
+                for member in rf.infolist():
+                    if member.isdir():
+                        continue
+                    try:
+                        rf.extract(member, dest_dir)
+                    except Exception as e:
+                        print(f"[AVISO] Saltando entrada corrupta en RAR ({member.filename}): {e}")
         except ImportError:
             raise HTTPException(status_code=500, detail="Falta libreria rarfile. Ejecuta: pip install rarfile")
-
 def extract_sniffs_from_archive(archive_path: str, work_dir: str) -> list:
     initial_dir = os.path.join(work_dir, "step_0")
     extract_single_archive(archive_path, initial_dir)
@@ -276,19 +319,36 @@ def extract_sniffs_from_archive(archive_path: str, work_dir: str) -> list:
     extracted_sniffs = []
     for root, _, files in os.walk(work_dir):
         for f in sorted(files):
-            if f.lower().endswith(SNIFF_EXTS):
-                extracted_sniffs.append(os.path.join(root, f))
+            full_p = os.path.join(root, f)
+            low_f = f.lower()
+            if low_f.endswith(SNIFF_EXTS):
+                extracted_sniffs.append(full_p)
+            elif low_f.endswith(".txt") and is_valid_wpp_txt(full_p):
+                extracted_sniffs.append(full_p)
 
     return extracted_sniffs
-def parse_pkt_to_db(pkt_path: str, db_filename: str, wpp_path: str) -> int:
-    base_name = os.path.splitext(pkt_path)[0]
-    temp_txt = f"{base_name}_parsed.txt"
+HEADER_REGEX = re.compile(
+    r"^(ServerToClient|ClientToServer):\s+(\S+)\s+\((0x[0-9A-Fa-f]+)\).*?Time:\s+([\d/:\.\s]+)\s+Number:\s+(\d+)"
+)
 
-    subprocess.run([wpp_path, pkt_path], check=True)
-    if not os.path.exists(temp_txt):
-        raise HTTPException(status_code=500, detail=f"WPP no genero _parsed.txt para {db_filename}.")
+def is_valid_wpp_txt(txt_path: str) -> bool:
+    try:
+        with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
+            for _ in range(80):
+                line = f.readline()
+                if not line:
+                    break
+                if HEADER_REGEX.match(line):
+                    return True
+    except Exception:
+        pass
+    return False
 
-    exp_code, patch_code = detect_expansion_from_header(temp_txt, db_filename)
+def import_txt_to_db(txt_path: str, db_filename: str) -> int:
+    if not os.path.exists(txt_path):
+        raise HTTPException(status_code=500, detail=f"No se encontro el archivo de texto para {db_filename}.")
+
+    exp_code, patch_code = detect_expansion_from_header(txt_path, db_filename)
     conn = get_db()
     c = conn.cursor()
 
@@ -302,10 +362,6 @@ def parse_pkt_to_db(pkt_path: str, db_filename: str, wpp_path: str) -> int:
         c.execute("INSERT INTO sniff_files (filename, expansion, patch) VALUES (?, ?, ?)", (db_filename, exp_code, patch_code))
         file_id = c.lastrowid
     conn.commit()
-
-    header_regex = re.compile(
-        r"^(ServerToClient|ClientToServer):\s+(\S+)\s+\((0x[0-9A-Fa-f]+)\).*?Time:\s+([\d/:\.\s]+)\s+Number:\s+(\d+)"
-    )
 
     opcode_cache = {}
     packets_batch = []
@@ -323,9 +379,9 @@ def parse_pkt_to_db(pkt_path: str, db_filename: str, wpp_path: str) -> int:
             total_inserted += len(packets_batch)
             packets_batch.clear()
 
-    with open(temp_txt, "r", encoding="utf-8", errors="replace") as f:
+    with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
         for line in f:
-            match = header_regex.match(line)
+            match = HEADER_REGEX.match(line)
             if match:
                 if current_meta:
                     raw_text = "\n".join(payload_lines).strip().encode("utf-8")
@@ -348,6 +404,14 @@ def parse_pkt_to_db(pkt_path: str, db_filename: str, wpp_path: str) -> int:
     conn.commit()
     conn.close()
     return total_inserted
+
+def parse_pkt_to_db(pkt_path: str, db_filename: str, wpp_path: str) -> int:
+    base_name = os.path.splitext(pkt_path)[0]
+    temp_txt = f"{base_name}_parsed.txt"
+    subprocess.run([wpp_path, pkt_path], check=True)
+    if not os.path.exists(temp_txt):
+        raise HTTPException(status_code=500, detail=f"WPP no genero _parsed.txt para {db_filename}.")
+    return import_txt_to_db(temp_txt, db_filename)
 def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir: str) -> int:
     src_file = os.path.join(sniffs_dir, rel_path)
     if not os.path.isfile(src_file):
@@ -363,9 +427,12 @@ def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir
             extracted = extract_sniffs_from_archive(src_file, work_dir)
             if not extracted:
                 raise HTTPException(status_code=400, detail=f"No se encontraron .pkt/.bin dentro de {rel_path}.")
-            for pkt_file in extracted:
-                db_name = rel_path if len(extracted) == 1 else f"{rel_path} -> {os.path.basename(pkt_file)}"
-                total += parse_pkt_to_db(pkt_file, db_name, wpp_path)
+            for item_file in extracted:
+                db_name = rel_path if len(extracted) == 1 else f"{rel_path} -> {os.path.basename(item_file)}"
+                if item_file.lower().endswith(".txt"):
+                    total += import_txt_to_db(item_file, db_name)
+                else:
+                    total += parse_pkt_to_db(item_file, db_name, wpp_path)
         else:
             temp_pkt = os.path.join(work_dir, os.path.basename(src_file))
             shutil.copy2(src_file, temp_pkt)
@@ -411,10 +478,18 @@ def parse_selected_items(req: BatchParseRequest):
     # Eliminar duplicados manteniendo el orden
     unique_files = list(dict.fromkeys(files_to_process))
     total_packets = 0
+    processed_ok = 0
+    errors = []
     for rel_path in unique_files:
-        total_packets += process_single_entry(rel_path, wpp_path, sniffs_dir, temp_dir)
+        try:
+            total_packets += process_single_entry(rel_path, wpp_path, sniffs_dir, temp_dir)
+            processed_ok += 1
+        except Exception as ex:
+            msg = ex.detail if hasattr(ex, "detail") else str(ex)
+            print(f"[ERROR] Fallo procesando {rel_path}: {msg}")
+            errors.append(f"{rel_path}: {msg}")
 
-    return {"status": "ok", "files_processed": len(unique_files), "packets_imported": total_packets}
+    return {"status": "ok", "files_processed": processed_ok, "packets_imported": total_packets, "errors": errors}
 
 @app.post("/api/parse-all")
 def parse_all_sniffs(only_new: bool = Query(True)):
@@ -480,6 +555,69 @@ def get_opcode_suggestions(q: str = Query("")):
     rows = [dict(r) for r in c.fetchall()]
     conn.close()
     return {"suggestions": rows}
+
+@app.get("/api/duplicates")
+def find_duplicate_sniffs():
+    conn = get_db()
+    c = conn.cursor()
+    c.execute("""
+        SELECT
+            f.id,
+            f.filename,
+            f.expansion,
+            f.patch,
+            f.parsed_at,
+            COUNT(p.id) as pkt_count,
+            MIN(p.timestamp) as first_ts,
+            MAX(p.timestamp) as last_ts,
+            SUM(LENGTH(p.payload_z)) as total_bytes
+        FROM sniff_files f
+        LEFT JOIN packets p ON f.id = p.file_id
+        GROUP BY f.id
+        ORDER BY f.id ASC
+    """)
+    files = [dict(r) for r in c.fetchall()]
+
+    # Calcular una huella rapida usando los primeros 15 y ultimos 15 opcodes+numeros de cada sniff
+    for f in files:
+        c.execute("""
+            SELECT packet_number, opcode_id, timestamp
+            FROM (
+                SELECT packet_number, opcode_id, timestamp FROM packets WHERE file_id = ? ORDER BY packet_number ASC LIMIT 15
+            )
+            UNION ALL
+            SELECT packet_number, opcode_id, timestamp
+            FROM (
+                SELECT packet_number, opcode_id, timestamp FROM packets WHERE file_id = ? ORDER BY packet_number DESC LIMIT 15
+            )
+        """, (f["id"], f["id"]))
+        sig_rows = [(r["packet_number"], r["opcode_id"], r["timestamp"]) for r in c.fetchall()]
+        f["signature"] = hash(tuple(sig_rows))
+        f["size_mb"] = round((f["total_bytes"] or 0) / (1024 * 1024), 2)
+
+    conn.close()
+
+    groups = {}
+    for f in files:
+        if f["pkt_count"] == 0:
+            continue
+        key = (f["pkt_count"], f["first_ts"], f["last_ts"], f["signature"])
+        groups.setdefault(key, []).append(f)
+
+    duplicate_groups = []
+    for key, items in groups.items():
+        if len(items) > 1:
+            # Sugerir conservar el que no venga de un comprimido ("->") o el de nombre mas corto/limpio
+            items_sorted = sorted(items, key=lambda x: ("->" in x["filename"], len(x["filename"]), x["id"]))
+            keep = items_sorted[0]
+            delete_candidates = items_sorted[1:]
+            duplicate_groups.append({
+                "reason": f"Contenido identico ({keep['pkt_count']} paquetes | {keep['first_ts']} -> {keep['last_ts']})",
+                "keep": keep,
+                "duplicates": delete_candidates
+            })
+
+    return {"groups": duplicate_groups, "total_redundant": sum(len(g["duplicates"]) for g in duplicate_groups)}
 
 @app.get("/api/expansion-counts")
 def get_expansion_counts(
@@ -719,6 +857,10 @@ def shutdown_server():
 def index():
     with open("index.html", "r", encoding="utf-8") as f:
         return f.read()
+
+
+
+
 
 
 

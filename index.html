@@ -13,11 +13,21 @@
 </div>
 <div class="actions-group">
 <button id="btn-back-home" class="secondary hidden" onclick="showHome()">Cambiar Expansion</button>
-<button class="secondary" onclick="toggleConfig()">Configuracion e Importacion</button>
+<button class="secondary" onclick="checkDuplicates()">Buscar Duplicados</button><button class="secondary" onclick="toggleConfig()">Configuracion e Importacion</button>
 <button class="danger" onclick="shutdownServer()">Apagar</button>
 </div>
 </div>
 
+<div id="duplicates-panel" class="panel hidden" style="border-color: #ff9800;">
+<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+<h3 style="margin:0; color:#ffb74d;">Detector de Sniffs Duplicados en Base de Datos</h3>
+<div class="actions-group">
+<button class="danger hidden" id="btn-delete-all-dups" onclick="deleteAllSuggestedDuplicates(this)">Borrar Todos los Sugeridos</button>
+<button class="secondary" onclick="document.getElementById('duplicates-panel').classList.add('hidden')">Cerrar</button>
+</div>
+</div>
+<div id="duplicates-list">Analizando base de datos...</div>
+</div>
 <div id="config-panel" class="panel hidden">
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
 <h3 style="margin:0;">Rutas del Sistema</h3>
@@ -78,9 +88,11 @@
 </div>
 </div>
 </div>
-<script src="/static/app.js?v=5"></script>
+<script src="/static/app.js?v=7"></script>
 </body>
 </html>
+
+
 
 
 

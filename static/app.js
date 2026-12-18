@@ -224,7 +224,7 @@ const fileTitle = document.createElement('div'); fileTitle.style.cssText = 'font
 d.files.forEach(f => {
 const div = document.createElement('div'); div.className = 'sniff-item';
 const safeFn = f.filename.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-const tag = f.is_archive ? '<span class="badge" style="background:#5c6bc0;">COMPRIMIDO</span>' : '';
+const tag = f.is_archive ? <span class="badge" style="background:#5c6bc0;">${f.archive_summary || 'COMPRIMIDO'}</span> : '';
 let expSelect = '';
 if (f.imported) { const opts = EXPANSIONS.map(e => `<option value="${e.id}" ${f.expansion === e.id ? 'selected' : ''}>${e.name}</option>`).join(''); expSelect = `<select style="padding:4px 8px; font-size:12px;" onchange="changeFileExpansion(${f.file_id}, this.value)">${opts}</select>`; }
 const delBtn = f.imported ? `<button class="danger" onclick="deleteSniff(${f.file_id}, '${safeFn}', this)">Eliminar</button>` : '';
@@ -293,4 +293,76 @@ function nextPage() { loadPackets(currentOffset + limit); }
 async function shutdownServer() { if (!confirm('Cerrar el servidor web?')) return; try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) {} document.body.innerHTML = 'Servidor cerrado. Ya puedes cerrar esta pestana.'; }
 renderExpansions();
 
+
+
+let currentDuplicateIds = [];
+
+async function checkDuplicates() {
+    const panel = document.getElementById('duplicates-panel');
+    const listEl = document.getElementById('duplicates-list');
+    const delAllBtn = document.getElementById('btn-delete-all-dups');
+    panel.classList.remove('hidden');
+    listEl.innerHTML = '<div style="color:#aaa;">Analizando huellas de paquetes en SQLite...</div>';
+    delAllBtn.classList.add('hidden');
+    currentDuplicateIds = [];
+
+    const r = await fetch('/api/duplicates?t=' + Date.now(), { cache: 'no-store' });
+    const d = await r.json();
+    listEl.innerHTML = '';
+
+    if (!d.groups || d.groups.length === 0) {
+        listEl.innerHTML = '<div style="color:#4caf50;">No se encontraron sniffs duplicados en tu base de datos.</div>';
+        return;
+    }
+
+    delAllBtn.classList.remove('hidden');
+    delAllBtn.innerText = `Borrar Todos los Sugeridos (${d.total_redundant})`;
+
+    d.groups.forEach(g => {
+        const box = document.createElement('div');
+        box.style.cssText = 'background:#12151c; border:1px solid #2d3340; border-radius:8px; padding:12px; margin-bottom:12px;';
+        let html = `<div style="font-size:13px; color:#ffb74d; font-weight:bold; margin-bottom:8px;">${g.reason}</div>`;
+        html += `<div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:#1b2e1e; border-radius:6px; margin-bottom:6px; border:1px solid #2e7d32;">
+            <span><strong style="color:#81c784;">[CONSERVAR]</strong> ${esc(g.keep.filename)} <span style="color:#aaa; font-size:12px;">(${g.keep.size_mb} MB)</span></span>
+            <span class="badge" style="background:#2e7d32;">Original recomendado</span>
+        </div>`;
+
+        g.duplicates.forEach(dup => {
+            currentDuplicateIds.push(dup.id);
+            const safeFn = dup.filename.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            html += `<div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:#2a1618; border-radius:6px; margin-top:4px; border:1px solid #8e0000;">
+                <span><strong style="color:#e57373;">[BORRAR SUGERIDO]</strong> ${esc(dup.filename)} <span style="color:#aaa; font-size:12px;">(${dup.size_mb} MB)</span></span>
+                <button class="danger" style="padding:4px 10px; font-size:12px;" onclick="deleteSingleDuplicate(${dup.id}, '${safeFn}', this)">Eliminar</button>
+            </div>`;
+        });
+        box.innerHTML = html;
+        listEl.appendChild(box);
+    });
+}
+
+async function deleteSingleDuplicate(id, fn, btn) {
+    if (!confirm(`Eliminar el duplicado '${fn}' de SQLite?`)) return;
+    btn.disabled = true;
+    btn.innerText = 'Borrando...';
+    const r = await fetch(`/api/files/${id}`, { method: 'DELETE' });
+    if (r.ok) {
+        checkDuplicates();
+        renderExpansions();
+        if (selectedExpansion) loadMatchingFiles();
+    }
+}
+
+async function deleteAllSuggestedDuplicates(btn) {
+    if (currentDuplicateIds.length === 0) return;
+    if (!confirm(`Se eliminaran ${currentDuplicateIds.length} sniffs duplicados y se compactara SQLite. Continuar?`)) return;
+    btn.disabled = true;
+    btn.innerText = 'Eliminando duplicados...';
+    for (const id of currentDuplicateIds) {
+        await fetch(`/api/files/${id}`, { method: 'DELETE' });
+    }
+    btn.disabled = false;
+    checkDuplicates();
+    renderExpansions();
+    if (selectedExpansion) loadMatchingFiles();
+}
 
