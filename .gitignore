@@ -1,0 +1,35 @@
+﻿# Base de datos local (contiene tus sniffs y rutas privadas en settings)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Archivos de sniffs y temporales de WPP
+temp/
+*.pkt
+*.bin
+*_parsed.txt
+*_parsed.sql
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+ENV/
+
+# Entornos y editores (VS Code, PyCharm, etc.)
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Sistema operativo (Windows / macOS)
+Thumbs.db
+desktop.ini
+.DS_Store
