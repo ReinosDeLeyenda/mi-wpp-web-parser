@@ -12,6 +12,14 @@ import re
 import os
 
 app = FastAPI()
+os.makedirs('static', exist_ok=True)
+app.mount('/static', StaticFiles(directory='static'), name='static')
+@app.middleware('http')
+async def add_no_cache_header(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith('/api/'):
+        response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'
+    return response
 os.makedirs("logos", exist_ok=True)
 app.mount("/logos", StaticFiles(directory="logos"), name="logos")
 DB_PATH = "sniffs.db"
@@ -24,46 +32,64 @@ class SettingsModel(BaseModel):
     sniffs_dir: str
     temp_dir: str
 
-def map_build_to_expansion(build: int) -> str:
-    if build < 6005: return "classic"
-    if build < 8606: return "tbc"
-    if build < 12340: return "wotlk"
-    if build < 15595: return "cata"
-    if build < 18414: return "mop"
-    if build < 21742: return "wod"
-    if build < 26972: return "legion"
-    if build < 35662: return "bfa"
-    if build < 46181: return "sl"
-    if build < 55666: return "df"
-    if build < 65390: return "tww"
-    return "midnight"
+BUILD_PATCH_RANGES = [
+    (5875, "classic", "1.12"), (6005, "classic", "1.x"),
+    (6180, "tbc", "2.0"), (6546, "tbc", "2.0"), (6739, "tbc", "2.1"),
+    (7359, "tbc", "2.2"), (7799, "tbc", "2.3"), (8606, "tbc", "2.4"),
+    (9551, "wotlk", "3.0"), (9947, "wotlk", "3.1"), (10505, "wotlk", "3.2"), (12340, "wotlk", "3.3"),
+    (13623, "cata", "4.0"), (14007, "cata", "4.1"), (14480, "cata", "4.2"), (15595, "cata", "4.3"),
+    (16135, "mop", "5.0"), (16357, "mop", "5.1"), (16826, "mop", "5.2"), (17128, "mop", "5.3"), (18414, "mop", "5.4"),
+    (19342, "wod", "6.0"), (20173, "wod", "6.1"), (21742, "wod", "6.2"),
+    (22996, "legion", "7.0"), (23420, "legion", "7.1"), (24742, "legion", "7.2"), (26972, "legion", "7.3"),
+    (28153, "bfa", "8.0"), (29600, "bfa", "8.1"), (32494, "bfa", "8.2"), (35662, "bfa", "8.3"),
+    (37474, "sl", "9.0"), (40725, "sl", "9.1"), (46181, "sl", "9.2"),
+    (48069, "df", "10.0"), (50793, "df", "10.1"), (55666, "df", "10.2"),
+    (57689, "tww", "11.0"), (60000, "tww", "11.1"), (65389, "tww", "11.2"),
+    (68000, "midnight", "12.0"), (999999, "midnight", "12.x")
+]
 
-def detect_expansion_from_text(text: str) -> str:
+EXP_PREFIX_MAP = {
+    "1": "classic", "2": "tbc", "3": "wotlk", "4": "cata",
+    "5": "mop", "6": "wod", "7": "legion", "8": "bfa",
+    "9": "sl", "10": "df", "11": "tww", "12": "midnight"
+}
+
+def map_build_info(build: int) -> tuple[str, str]:
+    for max_b, exp, patch in BUILD_PATCH_RANGES:
+        if build <= max_b:
+            return exp, patch
+    return "midnight", "12.0"
+
+def detect_expansion_and_patch(text: str) -> tuple[str, str]:
+    m_ver = re.search(r"\b(1[0-2]|[1-9])\.(\d{1,2})\.\d+\b", text)
+    if m_ver:
+        maj, minor = m_ver.group(1), m_ver.group(2)
+        exp = EXP_PREFIX_MAP.get(maj, "all")
+        return exp, f"{maj}.{minor}"
     m_paren = re.search(r"\((\d{4,6})\)", text)
     if m_paren:
-        return map_build_to_expansion(int(m_paren.group(1)))
+        return map_build_info(int(m_paren.group(1)))
     m_build = re.search(r"(?:build|version)[:\s=]+(?:[\d\.]+[\s\._-]+)?(\d{4,6})\b", text, re.IGNORECASE)
     if m_build:
-        return map_build_to_expansion(int(m_build.group(1)))
+        return map_build_info(int(m_build.group(1)))
     m_file = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", text)
     if m_file:
         b = int(m_file.group(1))
         if 3000 <= b <= 99999:
-            return map_build_to_expansion(b)
-    return "all"
+            return map_build_info(b)
+    return "all", ""
 
-def detect_expansion_from_header(txt_path: str, rel_name: str = "") -> str:
-    by_name = detect_expansion_from_text(rel_name or os.path.basename(txt_path))
-    if by_name != "all":
-        return by_name
+def detect_expansion_from_header(txt_path: str, rel_name: str = "") -> tuple[str, str]:
+    exp, patch = detect_expansion_and_patch(rel_name or os.path.basename(txt_path))
+    if exp != "all":
+        return exp, patch
     try:
         with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
             head = "".join(f.readline() for _ in range(50))
-            return detect_expansion_from_text(head)
+            return detect_expansion_and_patch(head)
     except Exception:
         pass
-    return "all"
-
+    return "all", ""
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -102,6 +128,8 @@ def get_db():
         CREATE INDEX IF NOT EXISTS idx_packets_op ON packets(opcode_id);
     ''')
     cols = [r[1] for r in conn.execute("PRAGMA table_info(sniff_files)").fetchall()]
+    if "patch" not in cols:
+        conn.execute("ALTER TABLE sniff_files ADD COLUMN patch TEXT DEFAULT ''")
     if "expansion" not in cols:
         conn.execute("ALTER TABLE sniff_files ADD COLUMN expansion TEXT DEFAULT 'all'")
     return conn
@@ -158,7 +186,12 @@ def list_local_sniffs(subpath: str = Query("")):
         if entry.is_dir():
             sub_cnt = 0
             try:
-                sub_cnt = sum(1 for _ in os.scandir(entry.path))
+                for _, _, fnames in os.walk(entry.path):
+                    for fn in fnames:
+                        if fn.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+                            sub_cnt += 1
+                    if sub_cnt >= 10000:
+                        break
             except Exception:
                 pass
             folders.append({
@@ -255,7 +288,7 @@ def parse_pkt_to_db(pkt_path: str, db_filename: str, wpp_path: str) -> int:
     if not os.path.exists(temp_txt):
         raise HTTPException(status_code=500, detail=f"WPP no genero _parsed.txt para {db_filename}.")
 
-    exp_code = detect_expansion_from_header(temp_txt, db_filename)
+    exp_code, patch_code = detect_expansion_from_header(temp_txt, db_filename)
     conn = get_db()
     c = conn.cursor()
 
@@ -263,10 +296,10 @@ def parse_pkt_to_db(pkt_path: str, db_filename: str, wpp_path: str) -> int:
     row = c.fetchone()
     if row:
         c.execute("DELETE FROM packets WHERE file_id = ?", (row[0],))
-        c.execute("UPDATE sniff_files SET expansion = ? WHERE id = ?", (exp_code, row[0]))
+        c.execute("UPDATE sniff_files SET expansion = ?, patch = ? WHERE id = ?", (exp_code, patch_code, row[0]))
         file_id = row[0]
     else:
-        c.execute("INSERT INTO sniff_files (filename, expansion) VALUES (?, ?)", (db_filename, exp_code))
+        c.execute("INSERT INTO sniff_files (filename, expansion, patch) VALUES (?, ?, ?)", (db_filename, exp_code, patch_code))
         file_id = c.lastrowid
     conn.commit()
 
@@ -428,32 +461,167 @@ def update_file_expansion(file_id: int, expansion: str = Query(...)):
     conn.close()
     return {"status": "ok"}
 
-@app.get("/api/expansion-counts")
-def get_expansion_counts():
+@app.get("/api/opcode-suggestions")
+def get_opcode_suggestions(q: str = Query("")):
+    term = q.strip()
+    if not term:
+        return {"suggestions": []}
     conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT expansion, COUNT(*) as cnt FROM sniff_files GROUP BY expansion")
-    counts = {row["expansion"]: row["cnt"] for row in c.fetchall()}
-    c.execute("SELECT COUNT(*) FROM sniff_files")
-    counts["all"] = c.fetchone()[0]
+    c.execute("""
+        SELECT DISTINCT opcode, opcode_hex, direction
+        FROM opcodes
+        WHERE opcode LIKE ? OR opcode_hex LIKE ?
+        ORDER BY
+            CASE WHEN opcode LIKE ? THEN 0 ELSE 1 END,
+            opcode ASC
+        LIMIT 30
+    """, (f"%{term}%", f"%{term}%", f"{term}%"))
+    rows = [dict(r) for r in c.fetchall()]
     conn.close()
-    return {"counts": counts}
+    return {"suggestions": rows}
 
-@app.get("/api/files")
-def get_files(expansion: str = Query("")):
+@app.get("/api/expansion-counts")
+def get_expansion_counts(
+    opcode: str = Query(""),
+    search: str = Query(""),
+    direction: str = Query("")
+):
     conn = get_db()
     c = conn.cursor()
+    has_filter = bool(opcode.strip() or search.strip() or direction.strip())
+
+    if not has_filter:
+        c.execute("SELECT expansion, COUNT(*) as cnt FROM sniff_files GROUP BY expansion")
+        counts = {row["expansion"]: row["cnt"] for row in c.fetchall()}
+        c.execute("SELECT COUNT(*) FROM sniff_files")
+        counts["all"] = c.fetchone()[0]
+        conn.close()
+        return {"counts": counts, "filtered": False}
+
+    c.execute("SELECT id, expansion FROM sniff_files")
+    all_files = c.fetchall()
+    counts = {"all": 0}
+
+    for f in all_files:
+        fid, exp = f["id"], f["expansion"]
+        q = "SELECT p.payload_z FROM packets p JOIN opcodes o ON p.opcode_id = o.id WHERE p.file_id = ?"
+        p = [fid]
+        if opcode:
+            q += " AND (o.opcode LIKE ? OR o.opcode_hex LIKE ?)"
+            p.extend([f"%{opcode}%", f"%{opcode}%"])
+        if direction:
+            q += " AND o.direction = ?"
+            p.append(direction)
+
+        matched = False
+        if not search:
+            c.execute(q.replace("SELECT p.payload_z", "SELECT 1") + " LIMIT 1", p)
+            matched = c.fetchone() is not None
+        else:
+            c.execute(q, p)
+            s_low = search.lower()
+            for r in c:
+                if s_low in zlib.decompress(r["payload_z"]).decode("utf-8", errors="replace").lower():
+                    matched = True
+                    break
+        if matched:
+            counts[exp] = counts.get(exp, 0) + 1
+            counts["all"] += 1
+
+    conn.close()
+    return {"counts": counts, "filtered": True}
+@app.get("/api/files")
+def get_files(expansion: str = Query(""), patch: str = Query("")):
+    conn = get_db()
+    c = conn.cursor()
+    q = "SELECT id, filename, expansion, patch, parsed_at FROM sniff_files WHERE 1=1"
+    p = []
     if expansion and expansion != "all":
-        c.execute("SELECT id, filename, expansion, parsed_at FROM sniff_files WHERE expansion = ? ORDER BY parsed_at DESC", (expansion,))
-    else:
-        c.execute("SELECT id, filename, expansion, parsed_at FROM sniff_files ORDER BY parsed_at DESC")
+        q += " AND expansion = ?"
+        p.append(expansion)
+    if patch:
+        q += " AND patch = ?"
+        p.append(patch)
+    q += " ORDER BY parsed_at DESC"
+    c.execute(q, p)
     files = [dict(row) for row in c.fetchall()]
     conn.close()
     return {"files": files}
 
+@app.get("/api/search-files")
+def search_files_with_matches(
+    expansion: str = Query(""),
+    patch: str = Query(""),
+    opcode: str = Query(""),
+    search: str = Query(""),
+    direction: str = Query("")
+):
+    conn = get_db()
+    c = conn.cursor()
+
+    q_files = "SELECT id, filename, expansion, patch, parsed_at FROM sniff_files WHERE 1=1"
+    p_files = []
+    if expansion and expansion != "all":
+        q_files += " AND expansion = ?"
+        p_files.append(expansion)
+    if patch:
+        q_files += " AND patch = ?"
+        p_files.append(patch)
+    q_files += " ORDER BY filename ASC"
+
+    c.execute(q_files, p_files)
+    all_files = [dict(row) for row in c.fetchall()]
+
+    has_filter = bool(opcode.strip() or search.strip() or direction.strip())
+    results = []
+
+    for f in all_files:
+        fid = f["id"]
+        if not has_filter:
+            c.execute("SELECT COUNT(*) FROM packets WHERE file_id = ?", (fid,))
+            f["match_count"] = c.fetchone()[0]
+            results.append(f)
+            continue
+
+        q_pkt = """
+            SELECT p.payload_z
+            FROM packets p
+            JOIN opcodes o ON p.opcode_id = o.id
+            WHERE p.file_id = ?
+        """
+        p_pkt = [fid]
+        if opcode:
+            q_pkt += " AND o.opcode LIKE ?"
+            p_pkt.append(f"%{opcode}%")
+        if direction:
+            q_pkt += " AND o.direction = ?"
+            p_pkt.append(direction)
+
+        if not search:
+            q_count = q_pkt.replace("SELECT p.payload_z", "SELECT COUNT(*)")
+            c.execute(q_count, p_pkt)
+            cnt = c.fetchone()[0]
+        else:
+            c.execute(q_pkt, p_pkt)
+            cnt = 0
+            s_low = search.lower()
+            for r in c:
+                text = zlib.decompress(r["payload_z"]).decode("utf-8", errors="replace")
+                if s_low in text.lower():
+                    cnt += 1
+
+        if cnt > 0:
+            f["match_count"] = cnt
+            results.append(f)
+
+    conn.close()
+    return {"files": results, "filtered": has_filter}
+
 @app.get("/api/packets")
 def search_packets(
     expansion: str = Query(""),
+    patch: str = Query(""),
     file_id: str = Query(""),
     opcode: str = Query(""),
     search: str = Query(""),
@@ -551,6 +719,16 @@ def shutdown_server():
 def index():
     with open("index.html", "r", encoding="utf-8") as f:
         return f.read()
+
+
+
+
+
+
+
+
+
+
 
 
 

@@ -1,0 +1,296 @@
+﻿const EXPANSIONS = [
+{ id: 'all', name: 'Todas las Expansiones', ver: 'Base de datos completa', color: '#f8b700', logo: '/logos/all.png' },
+{ id: 'classic', name: 'World of Warcraft', ver: 'Classic / Vanilla (1.x)', color: '#d4af37', logo: '/logos/classic.png' },
+{ id: 'tbc', name: 'The Burning Crusade', ver: 'Outland (2.4)', color: '#76ff03', logo: '/logos/tbc.png' },
+{ id: 'wotlk', name: 'Wrath of the Lich King', ver: 'Northrend (3.3)', color: '#00e5ff', logo: '/logos/wotlk.png' },
+{ id: 'cata', name: 'Cataclysm', ver: 'The Shattering (4.3)', color: '#ff3d00', logo: '/logos/cata.png' },
+{ id: 'mop', name: 'Mists of Pandaria', ver: 'Pandaria (5.4)', color: '#00e676', logo: '/logos/mop.png' },
+{ id: 'wod', name: 'Warlords of Draenor', ver: 'Draenor (6.2)', color: '#ff6d00', logo: '/logos/wod.png' },
+{ id: 'legion', name: 'Legion', ver: 'Broken Isles (7.3)', color: '#aeea00', logo: '/logos/legion.png' },
+{ id: 'bfa', name: 'Battle for Azeroth', ver: 'Kul Tiras & Zandalar (8.3)', color: '#2979ff', logo: '/logos/bfa.png' },
+{ id: 'sl', name: 'Shadowlands', ver: 'The Afterlife (9.2)', color: '#b388ff', logo: '/logos/sl.png' },
+{ id: 'df', name: 'Dragonflight', ver: 'Dragon Isles (10.2)', color: '#ffab00', logo: '/logos/df.png' },
+{ id: 'tww', name: 'The War Within', ver: 'Khaz Algar (11.x)', color: '#ff9100', logo: '/logos/tww.png' },
+{ id: 'midnight', name: 'Midnight', ver: 'QuelThalas (12.x)', color: '#d500f9', logo: '/logos/midnight.png' }
+];
+
+const SUB_PATCHES = {
+classic: ['1.1', '1.2', '1.3', '1.4', '1.5', '1.6', '1.7', '1.8', '1.9', '1.10', '1.11', '1.12'],
+tbc: ['2.0', '2.1', '2.2', '2.3', '2.4'],
+wotlk: ['3.0', '3.1', '3.2', '3.3'],
+cata: ['4.0', '4.1', '4.2', '4.3'],
+mop: ['5.0', '5.1', '5.2', '5.3', '5.4'],
+wod: ['6.0', '6.1', '6.2'],
+legion: ['7.0', '7.1', '7.2', '7.3'],
+bfa: ['8.0', '8.1', '8.2', '8.3'],
+sl: ['9.0', '9.1', '9.2'],
+df: ['10.0', '10.1', '10.2'],
+tww: ['11.0', '11.1', '11.2'],
+midnight: ['12.0', '12.1', '12.2']
+};
+
+let selectedExpansion = '', selectedExpansionObj = null, selectedPatch = '', selectedFileId = '', selectedFileName = '';
+let currentOffset = 0, currentSubpath = '', hideUserPath = true, suggestTimer = null, searchTimer = null;
+const limit = 50;
+const realPaths = { cfg_wpp: '', cfg_sniffs: '', cfg_temp: '' };
+
+async function fetchOpcodeSuggestions(val) {
+    const dd = document.getElementById('opcode-dropdown');
+    if (!dd) return;
+    if (!val || val.trim().length < 2) {
+        dd.innerHTML = '';
+        dd.classList.add('hidden');
+        return;
+    }
+    const r = await fetch('/api/opcode-suggestions?q=' + encodeURIComponent(val.trim()) + '&t=' + Date.now(), { cache: 'no-store' });
+    const d = await r.json();
+    const list = d.suggestions || [];
+    dd.innerHTML = '';
+    if (list.length === 0) {
+        dd.classList.add('hidden');
+        return;
+    }
+    list.forEach(s => {
+        const item = document.createElement('div');
+        item.className = 'autocomplete-item';
+        const dirColor = s.direction === 'ServerToClient' ? '#4caf50' : '#2196f3';
+        item.innerHTML = `<span>${s.opcode}</span><span style="color:${dirColor}; font-size:12px;">${s.opcode_hex}</span>`;
+        item.onmousedown = (e) => {
+            e.preventDefault();
+            document.getElementById('opcode').value = s.opcode;
+            dd.classList.add('hidden');
+            runSearch();
+        };
+        dd.appendChild(item);
+    });
+    dd.classList.remove('hidden');
+}
+
+document.addEventListener('click', (e) => {
+    const wrap = document.querySelector('.autocomplete-wrap');
+    const dd = document.getElementById('opcode-dropdown');
+    if (wrap && dd && !wrap.contains(e.target)) {
+        dd.classList.add('hidden');
+    }
+});
+function onOpcodeInput() {
+const val = document.getElementById('opcode').value;
+clearTimeout(suggestTimer);
+suggestTimer = setTimeout(() => fetchOpcodeSuggestions(val), 150);
+debouncedSearch();
+}
+
+function debouncedSearch() {
+clearTimeout(searchTimer);
+searchTimer = setTimeout(() => runSearch(), 300);
+}
+
+async function renderExpansions() {
+const params = new URLSearchParams({ opcode: document.getElementById('opcode').value, search: document.getElementById('search').value, direction: document.getElementById('direction').value, t: Date.now() });
+const res = await fetch('/api/expansion-counts?' + params.toString(), { cache: 'no-store' });
+const data = await res.json();
+const counts = data.counts || {};
+document.getElementById('home-subtitle').innerText = data.filtered ? 'Expansiones con sniffs coincidentes:' : 'Selecciona una expansion para explorar sus sniffs:';
+const grid = document.getElementById('exp-grid');
+grid.innerHTML = '';
+EXPANSIONS.forEach(exp => {
+const cnt = counts[exp.id] || 0;
+const card = document.createElement('div');
+card.className = 'exp-card' + (cnt === 0 ? ' empty' : '');
+card.style.setProperty('--accent', exp.color);
+card.onclick = () => selectExpansion(exp);
+const label = data.filtered ? (cnt === 1 ? '1 sniff coincide' : `${cnt} sniffs coinciden`) : (cnt === 1 ? '1 sniff' : `${cnt} sniffs`);
+card.innerHTML = `<img src="${exp.logo}" alt="${exp.name}" class="exp-logo-img" onerror="this.style.display='none'"><div><div class="exp-title">${exp.name}</div><div class="exp-sub">${exp.ver}</div></div><div class="exp-count">${label}</div>`;
+grid.appendChild(card);
+});
+}
+
+async function renderPatchBar() {
+const bar = document.getElementById('patch-bar'); bar.innerHTML = '';
+const patches = SUB_PATCHES[selectedExpansion];
+if (!patches) return;
+const res = await fetch(`/api/patch-counts?expansion=${selectedExpansion}&t=` + Date.now(), { cache: 'no-store' });
+const data = await res.json();
+const counts = data.counts || {};
+const totalExp = Object.values(counts).reduce((a, b) => a + b, 0);
+const makeBtn = (patchVal, text) => {
+const btn = document.createElement('button');
+btn.style.cssText = selectedPatch === patchVal ? `background:${selectedExpansionObj.color}; color:#111; border:2px solid #fff; padding:6px 14px; border-radius:20px; font-weight:800;` : `background:#1c2029; color:#ccc; border:1px solid #333a48; padding:6px 14px; border-radius:20px; font-weight:600;`;
+btn.innerText = text;
+btn.onclick = () => { selectedPatch = patchVal; selectedFileId = ''; renderPatchBar(); loadMatchingFiles(); };
+bar.appendChild(btn);
+};
+makeBtn('', `Todos (${totalExp})`);
+patches.forEach(p => makeBtn(p, `${p} (${counts[p] || 0})`));
+}
+
+function selectExpansion(exp) {
+selectedExpansion = exp.id; selectedExpansionObj = exp; selectedPatch = ''; selectedFileId = '';
+document.getElementById('home-view').classList.add('hidden');
+document.getElementById('explorer-view').classList.remove('hidden');
+document.getElementById('btn-back-home').classList.remove('hidden');
+const badge = document.getElementById('current-exp-badge');
+badge.innerText = exp.name; badge.style.background = exp.color; badge.classList.remove('hidden');
+renderPatchBar();
+loadMatchingFiles();
+}
+
+function showHome() {
+selectedExpansion = ''; selectedExpansionObj = null; selectedPatch = ''; selectedFileId = '';
+document.getElementById('explorer-view').classList.add('hidden');
+document.getElementById('home-view').classList.remove('hidden');
+document.getElementById('btn-back-home').classList.add('hidden');
+document.getElementById('current-exp-badge').classList.add('hidden');
+document.getElementById('results').innerHTML = '';
+renderExpansions();
+}
+
+function clearSearch() { document.getElementById('opcode').value = ''; document.getElementById('search').value = ''; document.getElementById('direction').value = ''; runSearch(); }
+function runSearch() { if (!selectedExpansion) renderExpansions(); else if (selectedFileId) loadPackets(0); else loadMatchingFiles(); }
+function backToFilesList() { selectedFileId = ''; selectedFileName = ''; document.getElementById('packets-section').classList.add('hidden'); document.getElementById('files-list-section').classList.remove('hidden'); loadMatchingFiles(); }
+function openParsedFile(fileId, fileName) { selectedFileId = fileId; selectedFileName = fileName; document.getElementById('files-list-section').classList.add('hidden'); document.getElementById('packets-section').classList.remove('hidden'); document.getElementById('selected-file-title').innerText = `Archivo: ${fileName}`; loadPackets(0); }
+async function loadMatchingFiles() {
+document.getElementById('packets-section').classList.add('hidden');
+document.getElementById('files-list-section').classList.remove('hidden');
+const listEl = document.getElementById('parsed-files-list'), sumEl = document.getElementById('files-summary');
+listEl.innerHTML = '<div style="color:#aaa;">Buscando archivos coincidentes...</div>';
+const params = new URLSearchParams({ expansion: selectedExpansion, patch: selectedPatch, opcode: document.getElementById('opcode').value, search: document.getElementById('search').value, direction: document.getElementById('direction').value, t: Date.now() });
+const r = await fetch('/api/search-files?' + params.toString(), { cache: 'no-store' });
+const d = await r.json();
+listEl.innerHTML = '';
+if (!d.files || d.files.length === 0) { sumEl.innerText = ''; listEl.innerHTML = '<div class="panel" style="color:#ff8a80;">Ningun archivo parseado coincide con los filtros actuales.</div>'; return; }
+sumEl.innerText = d.filtered ? `Mostrando ${d.files.length} archivos coincidentes (haz clic para ver paquetes):` : `Archivos parseados disponibles (${d.files.length}):`;
+d.files.forEach(f => {
+const div = document.createElement('div'); div.className = 'packet'; div.style.cursor = 'pointer';
+const patchTag = f.patch ? `<span class="badge" style="background:#37474f;">${f.patch}</span>` : '';
+const countLabel = d.filtered ? `${f.match_count} coincidencias` : `${f.match_count} paquetes`;
+const countColor = d.filtered ? '#4caf50' : '#f8b700';
+div.innerHTML = `<div class="packet-header"><span>${esc(f.filename)} ${patchTag}</span><span style="color:${countColor}; font-size:0.9em;">${countLabel}</span></div>`;
+div.onclick = () => openParsedFile(f.id, f.filename);
+listEl.appendChild(div);
+});
+}
+
+function maskPath(p) { return (!p || !hideUserPath) ? p : p.replace(/^[A-Za-z]:\\Users\\[^\\]+/i, '%USERPROFILE%'); }
+function setFieldPath(id, realPath) { realPaths[id] = realPath || ''; document.getElementById(id).value = maskPath(realPaths[id]); }
+function togglePrivacy() { hideUserPath = !hideUserPath; document.getElementById('privacy-btn').innerText = hideUserPath ? 'Modo Privacidad: ON' : 'Modo Privacidad: OFF'; ['cfg_wpp', 'cfg_sniffs', 'cfg_temp'].forEach(id => setFieldPath(id, realPaths[id])); }
+function toggleConfig() { const p = document.getElementById('config-panel'); p.classList.toggle('hidden'); if (!p.classList.contains('hidden')) loadSettings(); }
+async function pickFile(id) { const r = await fetch('/api/browse-file'); const d = await r.json(); if (d.path) setFieldPath(id, d.path); }
+async function pickFolder(id) { const r = await fetch('/api/browse-folder'); const d = await r.json(); if (d.path) setFieldPath(id, d.path); }
+async function loadSettings() {
+    try {
+        const r = await fetch('/api/settings?t=' + Date.now(), { cache: 'no-store' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const d = await r.json();
+        setFieldPath('cfg_wpp', d.wpp_path);
+        setFieldPath('cfg_sniffs', d.sniffs_dir);
+        setFieldPath('cfg_temp', d.temp_dir);
+        loadLocalSniffs('');
+    } catch (e) {
+        alert('Error cargando configuracion: ' + e);
+    }
+}
+async function saveSettings() { await fetch('/api/settings', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ wpp_path: realPaths.cfg_wpp, sniffs_dir: realPaths.cfg_sniffs, temp_dir: realPaths.cfg_temp }) }); alert('Configuracion guardada'); loadLocalSniffs(''); }
+async function changeFileExpansion(fileId, newExp) { await fetch(`/api/files/${fileId}/expansion?expansion=${newExp}`, { method: 'PATCH' }); renderExpansions(); if (selectedExpansion) loadMatchingFiles(); }
+function goUpFolder() { if (!currentSubpath) return; const parts = currentSubpath.split(/[\\/]/); parts.pop(); loadLocalSniffs(parts.join('\\')); }
+function updateSelectionUI() { const checked = document.querySelectorAll('.item-chk:checked'); const btn = document.getElementById('btn-parse-selected'); if (btn) { btn.disabled = checked.length === 0; btn.innerText = checked.length > 0 ? `Parsear Seleccionados (${checked.length})` : 'Parsear Seleccionados'; } }
+function toggleSelectAll(master) { document.querySelectorAll('.item-chk').forEach(cb => cb.checked = master.checked); updateSelectionUI(); }
+async function loadLocalSniffs(subpath = currentSubpath) {
+currentSubpath = subpath;
+const c = document.getElementById('local-sniffs-list'); c.innerHTML = 'Cargando directorio...';
+try {
+const r = await fetch('/api/local-sniffs?subpath=' + encodeURIComponent(currentSubpath) + '&t=' + Date.now(), { cache: 'no-store' });
+const d = await r.json();
+if (d.error) { c.innerHTML = `<div style="color:#ff6b6b;">${d.error}</div>`; return; }
+c.innerHTML = '';
+const navBar = document.createElement('div');
+navBar.style.cssText = 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#12151c; padding:10px 12px; border-radius:6px; margin-bottom:10px; border:1px solid #262a33;';
+const pathLabel = currentSubpath ? `Raiz \\ ${currentSubpath}` : 'Raiz (carpeta principal)';
+const upBtn = currentSubpath ? `<button class="secondary" style="padding:5px 10px; font-size:12px;" onclick="goUpFolder()">Subir nivel</button>` : '';
+navBar.innerHTML = `<div style="display:flex; align-items:center; gap:12px;"><label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:13px; color:#ccc;"><input type="checkbox" id="chk-select-all" onchange="toggleSelectAll(this)"> Todo</label><span style="font-size:13px; color:#f8b700; font-weight:bold;">Ubicacion: ${pathLabel}</span></div><div class="actions-group"><button id="btn-parse-selected" style="padding:5px 12px; font-size:12px; background:#2e7d32;" disabled onclick="parseSelected(this)">Parsear Seleccionados</button>${upBtn}</div>`;
+c.appendChild(navBar);
+if ((!d.folders || d.folders.length === 0) && (!d.files || d.files.length === 0)) { const empty = document.createElement('div'); empty.style.color = '#888'; empty.innerText = 'Esta carpeta no contiene subdirectorios ni sniffs/comprimidos.'; c.appendChild(empty); return; }
+if (d.folders && d.folders.length > 0) {
+const fTitle = document.createElement('div'); fTitle.style.cssText = 'font-size:12px; color:#8c95a6; text-transform:uppercase; margin:8px 0 4px; font-weight:bold;'; fTitle.innerText = `Subdirectorios (${d.folders.length})`; c.appendChild(fTitle);
+d.folders.forEach(dir => {
+const div = document.createElement('div'); div.className = 'sniff-item';
+const safeSub = dir.rel_path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+div.innerHTML = `<div style="display:flex; align-items:center; gap:10px;"><input type="checkbox" class="item-chk" value="${dir.rel_path.replace(/"/g, '&quot;')}" onchange="updateSelectionUI()"><div style="cursor:pointer; color:#64b5f6;" onclick="loadLocalSniffs('${safeSub}')"><strong>[DIR] ${dir.name}</strong> <span style="color:#888; font-size:12px;">(${dir.items_count} archivos)</span></div></div><button class="secondary" style="padding:5px 10px; font-size:12px;" onclick="loadLocalSniffs('${safeSub}')">Abrir</button>`;
+c.appendChild(div);
+});
+}
+if (d.files && d.files.length > 0) {
+const fileTitle = document.createElement('div'); fileTitle.style.cssText = 'font-size:12px; color:#8c95a6; text-transform:uppercase; margin:12px 0 4px; font-weight:bold;'; fileTitle.innerText = `Sniffs y Comprimidos (${d.files.length})`; c.appendChild(fileTitle);
+d.files.forEach(f => {
+const div = document.createElement('div'); div.className = 'sniff-item';
+const safeFn = f.filename.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+const tag = f.is_archive ? '<span class="badge" style="background:#5c6bc0;">COMPRIMIDO</span>' : '';
+let expSelect = '';
+if (f.imported) { const opts = EXPANSIONS.map(e => `<option value="${e.id}" ${f.expansion === e.id ? 'selected' : ''}>${e.name}</option>`).join(''); expSelect = `<select style="padding:4px 8px; font-size:12px;" onchange="changeFileExpansion(${f.file_id}, this.value)">${opts}</select>`; }
+const delBtn = f.imported ? `<button class="danger" onclick="deleteSniff(${f.file_id}, '${safeFn}', this)">Eliminar</button>` : '';
+div.innerHTML = `<div style="display:flex; align-items:center; gap:10px;"><input type="checkbox" class="item-chk" value="${f.filename.replace(/"/g, '&quot;')}" onchange="updateSelectionUI()"><div><strong>${f.name}</strong> (${f.size_mb} MB) ${tag}</div></div><div class="actions-group">${expSelect}<button onclick="parseSniff('${safeFn}', this)">${f.imported ? 'Re-importar' : 'Parsear'}</button>${delBtn}</div>`;
+c.appendChild(div);
+});
+}
+} catch (err) { c.innerHTML = `<div style="color:#ff6b6b;">Error JS: ${err}</div>`; }
+}
+
+async function parseSelected(btn) {
+const paths = Array.from(document.querySelectorAll('.item-chk:checked')).map(cb => cb.value);
+if (paths.length === 0) return;
+btn.disabled = true; const o = btn.innerText; btn.innerText = 'Procesando seleccion...';
+try {
+const r = await fetch('/api/parse-selected', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ paths }) });
+const d = await r.json();
+if (!r.ok) alert('Error: ' + (d.detail || 'Fallo al procesar'));
+else { alert(`Completado: ${d.files_processed} archivos procesados (${d.packets_imported} paquetes).`); loadLocalSniffs(currentSubpath); renderExpansions(); if (selectedExpansion) loadMatchingFiles(); }
+} finally { btn.disabled = false; btn.innerText = o; updateSelectionUI(); }
+}
+
+async function parseSniff(fn, btn) {
+btn.disabled = true; const o = btn.innerText; btn.innerText = 'Procesando...';
+try {
+const r = await fetch('/api/parse?filename=' + encodeURIComponent(fn), { method: 'POST' }); const d = await r.json();
+if (!r.ok) alert('Error: ' + d.detail);
+else { alert(`Importados ${d.packets_imported} paquetes.`); loadLocalSniffs(currentSubpath); renderExpansions(); if (selectedExpansion) loadMatchingFiles(); }
+} finally { btn.disabled = false; btn.innerText = o; }
+}
+
+async function parseAll(onlyNew, btn) {
+if (!onlyNew && !confirm('Re-importar TODOS los archivos de esta carpeta?')) return;
+btn.disabled = true; const o = btn.innerText; btn.innerText = 'Procesando carpeta...';
+try {
+const r = await fetch(`/api/parse-all?only_new=${onlyNew}&subpath=${encodeURIComponent(currentSubpath)}`, { method: 'POST' }); const d = await r.json();
+if (!r.ok) alert('Error: ' + d.detail);
+else { alert(`${d.files_processed} archivos procesados (${d.packets_imported} paquetes).`); loadLocalSniffs(currentSubpath); renderExpansions(); if (selectedExpansion) loadMatchingFiles(); }
+} finally { btn.disabled = false; btn.innerText = o; }
+}
+
+async function deleteSniff(id, fn, btn) {
+if (!confirm(`Eliminar '${fn}' de SQLite?`)) return;
+btn.disabled = true;
+const r = await fetch(`/api/files/${id}`, { method: 'DELETE' });
+if (r.ok) { loadLocalSniffs(currentSubpath); renderExpansions(); if (selectedExpansion) loadMatchingFiles(); }
+}
+
+async function loadPackets(offset) {
+currentOffset = offset;
+const params = new URLSearchParams({ expansion: selectedExpansion, patch: selectedPatch, file_id: selectedFileId, opcode: document.getElementById('opcode').value, search: document.getElementById('search').value, direction: document.getElementById('direction').value, limit, offset });
+const r = await fetch('/api/packets?' + params.toString(), { cache: 'no-store' }); const d = await r.json();
+const c = document.getElementById('results'); c.innerHTML = '';
+d.packets.forEach(pkt => {
+const dir = pkt.direction === 'ServerToClient' ? 'SMSG' : 'CMSG';
+const div = document.createElement('div'); div.className = 'packet';
+div.innerHTML = `<div class="packet-header" onclick="this.parentElement.classList.toggle('open')"><span>#${pkt.packet_number} | <span class="${dir}">${pkt.opcode}</span> <span class="badge" style="background:#263238; color:#80cbc4; font-family:monospace;">ID: ${pkt.opcode_hex}</span></span><span style="color:#888;font-size:0.9em;">${pkt.timestamp}</span></div><pre>${esc(pkt.payload)}</pre>`;
+c.appendChild(div);
+});
+document.getElementById('page-info').innerText = `Mostrando ${currentOffset + 1} - ${currentOffset + d.packets.length}`;
+}
+
+function esc(t) { return t.replace(/&/g, "&amp;").replace(/</g, "<").replace(/>/g, ">"); }
+function prevPage() { if (currentOffset >= limit) loadPackets(currentOffset - limit); }
+function nextPage() { loadPackets(currentOffset + limit); }
+async function shutdownServer() { if (!confirm('Cerrar el servidor web?')) return; try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) {} document.body.innerHTML = 'Servidor cerrado. Ya puedes cerrar esta pestana.'; }
+renderExpansions();
+
+
