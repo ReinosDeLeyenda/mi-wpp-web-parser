@@ -4,70 +4,84 @@
 <meta charset="UTF-8">
 <title>WPP Sniff Explorer</title>
 <style>
-body { font-family: system-ui, sans-serif; background: #121212; color: #e0e0e0; margin: 0; padding: 20px; }
-.topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
-.panel { background: #1e1e1e; padding: 15px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #333; }
+body { font-family: system-ui, sans-serif; background: #0f1115; color: #e0e0e0; margin: 0; padding: 20px; }
+.topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #262a33; padding-bottom: 15px; }
+.panel { background: #181b22; padding: 15px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #2a2f3a; }
 .filters { display: flex; flex-wrap: wrap; gap: 10px; }
 .config-grid { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 12px; align-items: end; }
 .field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: #aaa; }
 .input-group { display: flex; gap: 5px; }
 .input-group input { flex: 1; min-width: 0; }
-input, select, button { padding: 8px 12px; border-radius: 4px; border: 1px solid #333; background: #2a2a2a; color: #fff; }
+input, select, button { padding: 8px 12px; border-radius: 4px; border: 1px solid #333; background: #222630; color: #fff; }
 button { background: #0066cc; border: none; cursor: pointer; font-weight: bold; white-space: nowrap; }
 button:hover { background: #0052a3; }
-button.secondary { background: #333; }
-button.secondary:hover { background: #444; }
-button:disabled { background: #555; cursor: not-allowed; }
-.packet { background: #1e1e1e; border: 1px solid #333; border-radius: 6px; margin-bottom: 8px; padding: 10px 14px; }
+button.secondary { background: #2c313d; }
+button.secondary:hover { background: #3a4050; }
+button.danger { background: #b71c1c; }
+button.danger:hover { background: #8e0000; }
+button:disabled { background: #444; cursor: not-allowed; }
+.exp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; margin-top: 20px; }
+.exp-card { position: relative; background: linear-gradient(145deg, #1c2029, #13161d); border: 2px solid #2d3340; border-radius: 12px; padding: 18px 14px; text-align: center; cursor: pointer; transition: transform 0.18s, border-color 0.18s, box-shadow 0.18s; display: flex; flex-direction: column; align-items: center; justify-content: space-between; min-height: 165px; }
+.exp-card:hover { transform: translateY(-4px); border-color: var(--accent, #f8b700); box-shadow: 0 8px 24px rgba(0,0,0,0.6); }
+.exp-card.empty { opacity: 0.6; }
+.exp-card.empty:hover { opacity: 1; }
+.exp-logo-img { max-width: 175px; height: 74px; object-fit: contain; margin-bottom: 10px; filter: drop-shadow(0 4px 10px rgba(0,0,0,0.8)); }
+.exp-title { font-size: 14px; font-weight: 700; color: #e0e0e0; margin-bottom: 2px; }
+.exp-sub { font-size: 11px; color: #8c95a6; margin-bottom: 8px; }
+.exp-count { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 12px; background: #222630; border: 1px solid #333a48; color: var(--accent, #f8b700); }
+.packet { background: #181b22; border: 1px solid #2a2f3a; border-radius: 6px; margin-bottom: 8px; padding: 10px 14px; }
 .packet-header { display: flex; justify-content: space-between; font-weight: bold; cursor: pointer; user-select: none; }
 .SMSG { color: #4caf50; }
 .CMSG { color: #2196f3; }
-pre { background: #141414; padding: 10px; border-radius: 4px; overflow-x: auto; font-size: 13px; color: #ccc; display: none; margin-top: 10px; }
+pre { background: #101217; padding: 10px; border-radius: 4px; overflow-x: auto; font-size: 13px; color: #ccc; display: none; margin-top: 10px; }
 .packet.open pre { display: block; }
-.sniff-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #2a2a2a; }
+.sniff-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #262a33; }
+.actions-group { display: flex; gap: 8px; align-items: center; }
 .badge { padding: 2px 8px; border-radius: 12px; font-size: 12px; background: #2e7d32; color: #fff; margin-left: 8px; }
 .hidden { display: none; }
 </style>
 </head>
 <body>
 <div class="topbar">
-<h2 style="margin:0;">WoW Packet Parser - Visor Web</h2>
-<button class="secondary" onclick="toggleConfig()">Configuracion e Importacion</button>
+<div style="display:flex; align-items:center; gap:15px;">
+<h2 style="margin:0; cursor:pointer;" onclick="showHome()">WoW Packet Parser - Visor Web</h2>
+<span id="current-exp-badge" class="badge hidden" style="background:#f8b700; color:#111; font-weight:bold;"></span>
 </div>
+<div class="actions-group">
+<button id="btn-back-home" class="secondary hidden" onclick="showHome()">Cambiar Expansion</button>
+<button class="secondary" onclick="toggleConfig()">Configuracion e Importacion</button><button class="danger" onclick="shutdownServer()">Apagar</button>
+</div>
+</div>
+
 <div id="config-panel" class="panel hidden">
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
 <h3 style="margin:0;">Rutas del Sistema</h3>
 <button class="secondary" style="font-size:12px;padding:4px 10px;" onclick="togglePrivacy()" id="privacy-btn">Modo Privacidad: ON</button>
 </div>
 <div class="config-grid">
-<div class="field">
-<label>Ejecutable WowPacketParser.exe</label>
-<div class="input-group">
-<input type="text" id="cfg_wpp" placeholder="Selecciona WowPacketParser.exe" readonly>
-<button class="secondary" onclick="pickFile('cfg_wpp')">Examinar...</button>
-</div>
-</div>
-<div class="field">
-<label>Carpeta origen de sniffs (.pkt / .bin)</label>
-<div class="input-group">
-<input type="text" id="cfg_sniffs" placeholder="Selecciona carpeta origen" readonly>
-<button class="secondary" onclick="pickFolder('cfg_sniffs')">Examinar...</button>
-</div>
-</div>
-<div class="field">
-<label>Carpeta destino para temporales</label>
-<div class="input-group">
-<input type="text" id="cfg_temp" placeholder="Selecciona carpeta temporal" readonly>
-<button class="secondary" onclick="pickFolder('cfg_temp')">Examinar...</button>
-</div>
-</div>
+<div class="field"><label>Ejecutable WowPacketParser.exe</label><div class="input-group"><input type="text" id="cfg_wpp" readonly><button class="secondary" onclick="pickFile('cfg_wpp')">Examinar...</button></div></div>
+<div class="field"><label>Carpeta origen de sniffs</label><div class="input-group"><input type="text" id="cfg_sniffs" readonly><button class="secondary" onclick="pickFolder('cfg_sniffs')">Examinar...</button></div></div>
+<div class="field"><label>Carpeta destino temporales</label><div class="input-group"><input type="text" id="cfg_temp" readonly><button class="secondary" onclick="pickFolder('cfg_temp')">Examinar...</button></div></div>
 <button onclick="saveSettings()">Guardar Rutas</button>
 </div>
-<h3 style="margin-top:20px;">Sniffs disponibles <button class="secondary" style="font-size:12px;padding:4px 8px;margin-left:10px;" onclick="loadLocalSniffs()">Refrescar</button></h3>
+<div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px; margin-bottom:10px;">
+<h3 style="margin:0;">Sniffs disponibles <button class="secondary" style="font-size:12px;padding:4px 8px;margin-left:10px;" onclick="loadLocalSniffs()">Refrescar</button></h3>
+<div class="actions-group">
+<button onclick="parseAll(true, this)">Parsear Nuevos</button>
+<button class="secondary" onclick="parseAll(false, this)">Re-importar Todos</button>
+</div>
+</div>
 <div id="local-sniffs-list">Cargando...</div>
 </div>
+
+<div id="home-view">
+<h3 style="color:#aaa; font-weight:normal; margin-top:0;">Selecciona una expansion para explorar sus sniffs:</h3>
+<div class="exp-grid" id="exp-grid"></div>
+</div>
+
+<div id="explorer-view" class="hidden">
 <div class="panel filters">
-<select id="file_id" onchange="loadPackets(0)"><option value="">Todos los archivos importados</option></select>
+<select id="file_id" onchange="loadPackets(0)"><option value="">Todos los archivos</option></select>
 <input type="text" id="opcode" placeholder="Opcode (ej. SPELL_START)" onkeyup="if(event.key==='Enter') loadPackets(0)">
 <input type="text" id="search" placeholder="Buscar texto (GUID, Entry...)" onkeyup="if(event.key==='Enter') loadPackets(0)">
 <select id="direction" onchange="loadPackets(0)">
@@ -83,129 +97,290 @@ pre { background: #141414; padding: 10px; border-radius: 4px; overflow-x: auto; 
 <span id="page-info" style="margin:0 15px;">Pagina 1</span>
 <button onclick="nextPage()">Siguiente</button>
 </div>
+</div>
 <script>
+const EXPANSIONS = [
+{ id: 'all', name: 'Todas las Expansiones', ver: 'Base de datos completa', color: '#f8b700', logo: '/logos/all.png' },
+{ id: 'classic', name: 'World of Warcraft', ver: 'Classic / Vanilla (1.x)', color: '#d4af37', logo: '/logos/classic.png' },
+{ id: 'tbc', name: 'The Burning Crusade', ver: 'Outland (2.4)', color: '#76ff03', logo: '/logos/tbc.png' },
+{ id: 'wotlk', name: 'Wrath of the Lich King', ver: 'Northrend (3.3)', color: '#00e5ff', logo: '/logos/wotlk.png' },
+{ id: 'cata', name: 'Cataclysm', ver: 'The Shattering (4.3)', color: '#ff3d00', logo: '/logos/cata.png' },
+{ id: 'mop', name: 'Mists of Pandaria', ver: 'Pandaria (5.4)', color: '#00e676', logo: '/logos/mop.png' },
+{ id: 'wod', name: 'Warlords of Draenor', ver: 'Draenor (6.2)', color: '#ff6d00', logo: '/logos/wod.png' },
+{ id: 'legion', name: 'Legion', ver: 'Broken Isles (7.3)', color: '#aeea00', logo: '/logos/legion.png' },
+{ id: 'bfa', name: 'Battle for Azeroth', ver: 'Kul Tiras & Zandalar (8.3)', color: '#2979ff', logo: '/logos/bfa.png' },
+{ id: 'sl', name: 'Shadowlands', ver: 'The Afterlife (9.2)', color: '#b388ff', logo: '/logos/sl.png' },
+{ id: 'df', name: 'Dragonflight', ver: 'Dragon Isles (10.2)', color: '#ffab00', logo: '/logos/df.png' },
+{ id: 'tww', name: 'The War Within', ver: 'Khaz Algar (11.x)', color: '#ff9100', logo: '/logos/tww.png' },
+{ id: 'midnight', name: 'Midnight', ver: 'QuelThalas (12.x)', color: '#d500f9', logo: '/logos/midnight.png' }
+];
+
+let selectedExpansion = '';
 let currentOffset = 0;
+let currentSubpath = '';
 const limit = 50;
 let hideUserPath = true;
 const realPaths = { cfg_wpp: '', cfg_sniffs: '', cfg_temp: '' };
 
-function maskPath(p) {
-if (!p || !hideUserPath) return p;
-return p.replace(/^[A-Za-z]:\\Users\\[^\\]+/i, '%USERPROFILE%');
+async function renderExpansions() {
+const res = await fetch('/api/expansion-counts');
+const data = await res.json();
+const counts = data.counts || {};
+const grid = document.getElementById('exp-grid');
+grid.innerHTML = '';
+EXPANSIONS.forEach(exp => {
+const cnt = counts[exp.id] || 0;
+const card = document.createElement('div');
+card.className = 'exp-card' + (cnt === 0 && exp.id !== 'all' ? ' empty' : '');
+card.style.setProperty('--accent', exp.color);
+card.onclick = () => selectExpansion(exp);
+const label = cnt === 1 ? '1 sniff' : `${cnt} sniffs`;
+card.innerHTML = `<img src="${exp.logo}" alt="${exp.name}" class="exp-logo-img" onerror="this.style.display='none'"><div><div class="exp-title">${exp.name}</div><div class="exp-sub">${exp.ver}</div></div><div class="exp-count">${label}</div>`;
+grid.appendChild(card);
+});
 }
 
-function setFieldPath(id, realPath) {
-realPaths[id] = realPath || '';
-document.getElementById(id).value = maskPath(realPaths[id]);
+function selectExpansion(exp) {
+selectedExpansion = exp.id;
+document.getElementById('home-view').classList.add('hidden');
+document.getElementById('explorer-view').classList.remove('hidden');
+document.getElementById('btn-back-home').classList.remove('hidden');
+const badge = document.getElementById('current-exp-badge');
+badge.innerText = exp.name; badge.style.background = exp.color; badge.classList.remove('hidden');
+loadFiles().then(() => loadPackets(0));
 }
 
+function showHome() {
+selectedExpansion = '';
+document.getElementById('explorer-view').classList.add('hidden');
+document.getElementById('home-view').classList.remove('hidden');
+document.getElementById('btn-back-home').classList.add('hidden');
+document.getElementById('current-exp-badge').classList.add('hidden');
+document.getElementById('results').innerHTML = '';
+async function shutdownServer() {
+if (!confirm('Cerrar el servidor web WPP Sniff Explorer?')) return;
+try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) {}
+document.body.innerHTML = '<div style="display:flex;height:100vh;align-items:center;justify-content:center;color:#aaa;font-family:sans-serif;"><h2>Servidor cerrado. Ya puedes cerrar esta pestana.</h2></div>';
+}
+renderExpansions();
+}
+
+function maskPath(p) { return (!p || !hideUserPath) ? p : p.replace(/^[A-Za-z]:\\Users\\[^\\]+/i, '%USERPROFILE%'); }
+function setFieldPath(id, realPath) { realPaths[id] = realPath || ''; document.getElementById(id).value = maskPath(realPaths[id]); }
 function togglePrivacy() {
 hideUserPath = !hideUserPath;
 document.getElementById('privacy-btn').innerText = hideUserPath ? 'Modo Privacidad: ON' : 'Modo Privacidad: OFF';
 ['cfg_wpp', 'cfg_sniffs', 'cfg_temp'].forEach(id => setFieldPath(id, realPaths[id]));
 }
-
 function toggleConfig() {
 const p = document.getElementById('config-panel');
 p.classList.toggle('hidden');
 if (!p.classList.contains('hidden')) loadSettings();
 }
-async function pickFile(inputId) {
-const res = await fetch('/api/browse-file');
-const d = await res.json();
-if (d.path) setFieldPath(inputId, d.path);
-}
-async function pickFolder(inputId) {
-const res = await fetch('/api/browse-folder');
-const d = await res.json();
-if (d.path) setFieldPath(inputId, d.path);
-}
+async function pickFile(id) { const r = await fetch('/api/browse-file'); const d = await r.json(); if (d.path) setFieldPath(id, d.path); }
+async function pickFolder(id) { const r = await fetch('/api/browse-folder'); const d = await r.json(); if (d.path) setFieldPath(id, d.path); }
 async function loadSettings() {
-const res = await fetch('/api/settings');
-const d = await res.json();
-setFieldPath('cfg_wpp', d.wpp_path);
-setFieldPath('cfg_sniffs', d.sniffs_dir);
-setFieldPath('cfg_temp', d.temp_dir);
-loadLocalSniffs();
+const r = await fetch('/api/settings'); const d = await r.json();
+setFieldPath('cfg_wpp', d.wpp_path); setFieldPath('cfg_sniffs', d.sniffs_dir); setFieldPath('cfg_temp', d.temp_dir);
+loadLocalSniffs('');
 }
 async function saveSettings() {
-await fetch('/api/settings', {
-method: 'POST',
-headers: {'Content-Type': 'application/json'},
-body: JSON.stringify({
-wpp_path: realPaths.cfg_wpp,
-sniffs_dir: realPaths.cfg_sniffs,
-temp_dir: realPaths.cfg_temp
-})
-});
-alert('Configuracion guardada');
-loadLocalSniffs();
+await fetch('/api/settings', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ wpp_path: realPaths.cfg_wpp, sniffs_dir: realPaths.cfg_sniffs, temp_dir: realPaths.cfg_temp }) });
+alert('Configuracion guardada'); loadLocalSniffs('');
 }
-async function loadLocalSniffs() {
+async function changeFileExpansion(fileId, newExp) {
+await fetch(`/api/files/${fileId}/expansion?expansion=${newExp}`, { method: 'PATCH' });
+async function shutdownServer() {
+if (!confirm('Cerrar el servidor web WPP Sniff Explorer?')) return;
+try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) {}
+document.body.innerHTML = '<div style="display:flex;height:100vh;align-items:center;justify-content:center;color:#aaa;font-family:sans-serif;"><h2>Servidor cerrado. Ya puedes cerrar esta pestana.</h2></div>';
+}
+renderExpansions();
+if (selectedExpansion) loadFiles();
+}
+function goUpFolder() {
+if (!currentSubpath) return;
+const parts = currentSubpath.split(/[\\/]/);
+parts.pop();
+loadLocalSniffs(parts.join('\\'));
+}
+function updateSelectionUI() {
+const checked = document.querySelectorAll('.item-chk:checked');
+const btn = document.getElementById('btn-parse-selected');
+if (btn) {
+btn.disabled = checked.length === 0;
+btn.innerText = checked.length > 0 ? `Parsear Seleccionados (${checked.length})` : 'Parsear Seleccionados';
+}
+}
+function toggleSelectAll(master) {
+document.querySelectorAll('.item-chk').forEach(cb => cb.checked = master.checked);
+updateSelectionUI();
+}
+
+async function loadLocalSniffs(subpath = currentSubpath) {
+currentSubpath = subpath;
 const c = document.getElementById('local-sniffs-list');
-c.innerHTML = 'Buscando archivos...';
-const res = await fetch('/api/local-sniffs');
-const d = await res.json();
-if (d.error) { c.innerHTML = `<span style="color:#ff6b6b;">${d.error}</span>`; return; }
-if (d.files.length === 0) { c.innerHTML = 'No hay archivos .pkt o .bin en la carpeta origen.'; return; }
+c.innerHTML = '<div style="color:#aaa;">Cargando directorio...</div>';
+try {
+const r = await fetch('/api/local-sniffs?subpath=' + encodeURIComponent(currentSubpath));
+const d = await r.json();
+if (d.error) { c.innerHTML = `<div style="color:#ff6b6b;">${d.error}</div>`; return; }
+
 c.innerHTML = '';
-d.files.forEach(f => {
-const div = document.createElement('div');
-div.className = 'sniff-item';
-const badge = f.imported ? '<span class="badge">Importado</span>' : '';
-const btnText = f.imported ? 'Re-importar' : 'Parsear e Importar';
-div.innerHTML = `<div><strong>${f.filename}</strong> (${f.size_mb} MB) ${badge}</div><button onclick="parseSniff('${f.filename}', this)">${btnText}</button>`;
+const navBar = document.createElement('div');
+navBar.style.cssText = 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#12151c; padding:10px 12px; border-radius:6px; margin-bottom:10px; border:1px solid #262a33;';
+const pathLabel = currentSubpath ? `Raiz \\ ${currentSubpath}` : 'Raiz (carpeta principal)';
+const upBtn = currentSubpath ? `<button class="secondary" style="padding:5px 10px; font-size:12px;" onclick="goUpFolder()">Subir nivel</button>` : '';
+navBar.innerHTML = `
+<div style="display:flex; align-items:center; gap:12px;">
+<label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:13px; color:#ccc;">
+<input type="checkbox" id="chk-select-all" onchange="toggleSelectAll(this)"> Todo
+</label>
+<span style="font-size:13px; color:#f8b700; font-weight:bold;">Ubicacion: ${pathLabel}</span>
+</div>
+<div class="actions-group">
+<button id="btn-parse-selected" style="padding:5px 12px; font-size:12px; background:#2e7d32;" disabled onclick="parseSelected(this)">Parsear Seleccionados</button>
+${upBtn}
+</div>`;
+c.appendChild(navBar);
+
+if ((!d.folders || d.folders.length === 0) && (!d.files || d.files.length === 0)) {
+const empty = document.createElement('div'); empty.style.color = '#888'; empty.innerText = 'Esta carpeta no contiene subdirectorios ni sniffs/comprimidos.';
+c.appendChild(empty); return;
+}
+
+if (d.folders && d.folders.length > 0) {
+const fTitle = document.createElement('div');
+fTitle.style.cssText = 'font-size:12px; color:#8c95a6; text-transform:uppercase; margin:8px 0 4px; font-weight:bold;';
+fTitle.innerText = `Subdirectorios (${d.folders.length})`;
+c.appendChild(fTitle);
+
+d.folders.forEach(dir => {
+const div = document.createElement('div'); div.className = 'sniff-item';
+const safeSub = dir.rel_path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+div.innerHTML = `
+<div style="display:flex; align-items:center; gap:10px;">
+<input type="checkbox" class="item-chk" value="${dir.rel_path.replace(/"/g, '&quot;')}" onchange="updateSelectionUI()">
+<div style="cursor:pointer; color:#64b5f6;" onclick="loadLocalSniffs('${safeSub}')"><strong>[DIR] ${dir.name}</strong> <span style="color:#888; font-size:12px;">(${dir.items_count} elementos)</span></div>
+</div>
+<button class="secondary" style="padding:5px 10px; font-size:12px;" onclick="loadLocalSniffs('${safeSub}')">Abrir</button>`;
 c.appendChild(div);
 });
 }
-async function parseSniff(filename, btn) {
-btn.disabled = true;
-const orig = btn.innerText;
-btn.innerText = 'Procesando...';
+
+if (d.files && d.files.length > 0) {
+const fileTitle = document.createElement('div');
+fileTitle.style.cssText = 'font-size:12px; color:#8c95a6; text-transform:uppercase; margin:12px 0 4px; font-weight:bold;';
+fileTitle.innerText = `Sniffs y Comprimidos (${d.files.length})`;
+c.appendChild(fileTitle);
+
+d.files.forEach(f => {
+const div = document.createElement('div'); div.className = 'sniff-item';
+const safeFn = f.filename.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+const tag = f.is_archive ? '<span class="badge" style="background:#5c6bc0;">COMPRIMIDO</span>' : '';
+let expSelect = '';
+if (f.imported) {
+const opts = EXPANSIONS.map(e => `<option value="${e.id}" ${f.expansion === e.id ? 'selected' : ''}>${e.name}</option>`).join('');
+expSelect = `<select style="padding:4px 8px; font-size:12px;" onchange="changeFileExpansion(${f.file_id}, this.value)">${opts}</select>`;
+}
+const delBtn = f.imported ? `<button class="danger" onclick="deleteSniff(${f.file_id}, '${safeFn}', this)">Eliminar</button>` : '';
+div.innerHTML = `
+<div style="display:flex; align-items:center; gap:10px;">
+<input type="checkbox" class="item-chk" value="${f.filename.replace(/"/g, '&quot;')}" onchange="updateSelectionUI()">
+<div><strong>${f.name}</strong> (${f.size_mb} MB) ${tag}</div>
+</div>
+<div class="actions-group">${expSelect}<button onclick="parseSniff('${safeFn}', this)">${f.imported ? 'Re-importar' : 'Parsear'}</button>${delBtn}</div>`;
+c.appendChild(div);
+});
+}
+} catch (err) {
+c.innerHTML = `<div style="color:#ff6b6b;">Error JS: ${err}</div>`;
+}
+}
+async function parseSelected(btn) {
+const paths = Array.from(document.querySelectorAll('.item-chk:checked')).map(cb => cb.value);
+if (paths.length === 0) return;
+btn.disabled = true; const o = btn.innerText; btn.innerText = 'Procesando seleccion...';
 try {
-const res = await fetch('/api/parse/' + encodeURIComponent(filename), { method: 'POST' });
-const d = await res.json();
-if (!res.ok) alert('Error: ' + (d.detail || 'Fallo'));
-else { alert(`Importados ${d.packets_imported} paquetes.`); loadLocalSniffs(); loadFiles(); loadPackets(0); }
+const r = await fetch('/api/parse-selected', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ paths }) });
+const d = await r.json();
+if (!r.ok) alert('Error: ' + (d.detail || 'Fallo al procesar'));
+else { alert(`Completado: ${d.files_processed} archivos procesados (${d.packets_imported} paquetes).`); loadLocalSniffs(currentSubpath); async function shutdownServer() {
+if (!confirm('Cerrar el servidor web WPP Sniff Explorer?')) return;
+try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) {}
+document.body.innerHTML = '<div style="display:flex;height:100vh;align-items:center;justify-content:center;color:#aaa;font-family:sans-serif;"><h2>Servidor cerrado. Ya puedes cerrar esta pestana.</h2></div>';
+}
+renderExpansions(); if (selectedExpansion) { loadFiles(); loadPackets(0); } }
 } catch (e) { alert('Error: ' + e); }
-finally { btn.disabled = false; btn.innerText = orig; }
+finally { btn.disabled = false; btn.innerText = o; updateSelectionUI(); }
+}
+async function parseSniff(fn, btn) {
+btn.disabled = true; const o = btn.innerText; btn.innerText = 'Procesando...';
+try {
+const r = await fetch('/api/parse?filename=' + encodeURIComponent(fn), { method: 'POST' }); const d = await r.json();
+if (!r.ok) alert('Error: ' + d.detail);
+else { alert(`Importados ${d.packets_imported} paquetes.`); loadLocalSniffs(currentSubpath); async function shutdownServer() {
+if (!confirm('Cerrar el servidor web WPP Sniff Explorer?')) return;
+try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) {}
+document.body.innerHTML = '<div style="display:flex;height:100vh;align-items:center;justify-content:center;color:#aaa;font-family:sans-serif;"><h2>Servidor cerrado. Ya puedes cerrar esta pestana.</h2></div>';
+}
+renderExpansions(); if (selectedExpansion) { loadFiles(); loadPackets(0); } }
+} finally { btn.disabled = false; btn.innerText = o; }
+}
+async function parseAll(onlyNew, btn) {
+if (!onlyNew && !confirm('Re-importar TODOS los archivos de esta carpeta?')) return;
+btn.disabled = true; const o = btn.innerText; btn.innerText = 'Procesando carpeta...';
+try {
+const r = await fetch(`/api/parse-all?only_new=${onlyNew}&subpath=${encodeURIComponent(currentSubpath)}`, { method: 'POST' }); const d = await r.json();
+if (!r.ok) alert('Error: ' + d.detail);
+else { alert(`${d.files_processed} archivos procesados (${d.packets_imported} paquetes).`); loadLocalSniffs(currentSubpath); async function shutdownServer() {
+if (!confirm('Cerrar el servidor web WPP Sniff Explorer?')) return;
+try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) {}
+document.body.innerHTML = '<div style="display:flex;height:100vh;align-items:center;justify-content:center;color:#aaa;font-family:sans-serif;"><h2>Servidor cerrado. Ya puedes cerrar esta pestana.</h2></div>';
+}
+renderExpansions(); if (selectedExpansion) { loadFiles(); loadPackets(0); } }
+} finally { btn.disabled = false; btn.innerText = o; }
+}
+async function deleteSniff(id, fn, btn) {
+if (!confirm(`Eliminar '${fn}' de SQLite?`)) return;
+btn.disabled = true;
+const r = await fetch(`/api/files/${id}`, { method: 'DELETE' });
+if (r.ok) { loadLocalSniffs(currentSubpath); async function shutdownServer() {
+if (!confirm('Cerrar el servidor web WPP Sniff Explorer?')) return;
+try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) {}
+document.body.innerHTML = '<div style="display:flex;height:100vh;align-items:center;justify-content:center;color:#aaa;font-family:sans-serif;"><h2>Servidor cerrado. Ya puedes cerrar esta pestana.</h2></div>';
+}
+renderExpansions(); if (selectedExpansion) { loadFiles(); loadPackets(0); } }
 }
 async function loadFiles() {
-const res = await fetch('/api/files');
-const d = await res.json();
+const r = await fetch(`/api/files?expansion=${selectedExpansion}`); const d = await r.json();
 const s = document.getElementById('file_id');
-s.innerHTML = '<option value="">Todos los archivos importados</option>';
-d.files.forEach(f => {
-const o = document.createElement('option');
-o.value = f.id; o.innerText = f.filename; s.appendChild(o);
-});
+s.innerHTML = '<option value="">Todos los archivos de esta expansion</option>';
+d.files.forEach(f => { const o = document.createElement('option'); o.value = f.id; o.innerText = f.filename; s.appendChild(o); });
 }
 async function loadPackets(offset) {
 currentOffset = offset;
-const params = new URLSearchParams({
-file_id: document.getElementById('file_id').value,
-opcode: document.getElementById('opcode').value,
-search: document.getElementById('search').value,
-direction: document.getElementById('direction').value,
-limit, offset
-});
-const res = await fetch('/api/packets?' + params.toString());
-const d = await res.json();
-const c = document.getElementById('results');
-c.innerHTML = '';
+const params = new URLSearchParams({ expansion: selectedExpansion, file_id: document.getElementById('file_id').value, opcode: document.getElementById('opcode').value, search: document.getElementById('search').value, direction: document.getElementById('direction').value, limit, offset });
+const r = await fetch('/api/packets?' + params.toString()); const d = await r.json();
+const c = document.getElementById('results'); c.innerHTML = '';
 d.packets.forEach(pkt => {
 const dir = pkt.direction === 'ServerToClient' ? 'SMSG' : 'CMSG';
-const div = document.createElement('div');
-div.className = 'packet';
+const div = document.createElement('div'); div.className = 'packet';
 div.innerHTML = `<div class="packet-header" onclick="this.parentElement.classList.toggle('open')"><span>#${pkt.packet_number} | <span class="${dir}">${pkt.opcode}</span> (${pkt.opcode_hex})</span><span style="color:#888;font-size:0.9em;">${pkt.timestamp}</span></div><pre>${esc(pkt.payload)}</pre>`;
 c.appendChild(div);
 });
 document.getElementById('page-info').innerText = `Mostrando ${currentOffset + 1} - ${currentOffset + d.packets.length}`;
 }
-function esc(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, ">"); }
+function esc(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
 function prevPage() { if (currentOffset >= limit) loadPackets(currentOffset - limit); }
 function nextPage() { loadPackets(currentOffset + limit); }
-loadFiles().then(() => loadPackets(0));
+async function shutdownServer() {
+if (!confirm('Cerrar el servidor web WPP Sniff Explorer?')) return;
+try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) {}
+document.body.innerHTML = '<div style="display:flex;height:100vh;align-items:center;justify-content:center;color:#aaa;font-family:sans-serif;"><h2>Servidor cerrado. Ya puedes cerrar esta pestana.</h2></div>';
+}
+renderExpansions();
 </script>
 </body>
 </html>
+
