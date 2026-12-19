@@ -1,34 +1,11 @@
-﻿const EXPANSIONS = [
-{ id: 'all', name: 'Todas las Expansiones', ver: 'Base de datos completa', color: '#f8b700', logo: '/logos/all.png' },
-{ id: 'classic', name: 'World of Warcraft', ver: 'Classic / Vanilla (1.x)', color: '#d4af37', logo: '/logos/classic.png' },
-{ id: 'tbc', name: 'The Burning Crusade', ver: 'Outland (2.4)', color: '#76ff03', logo: '/logos/tbc.png' },
-{ id: 'wotlk', name: 'Wrath of the Lich King', ver: 'Northrend (3.3)', color: '#00e5ff', logo: '/logos/wotlk.png' },
-{ id: 'cata', name: 'Cataclysm', ver: 'The Shattering (4.3)', color: '#ff3d00', logo: '/logos/cata.png' },
-{ id: 'mop', name: 'Mists of Pandaria', ver: 'Pandaria (5.4)', color: '#00e676', logo: '/logos/mop.png' },
-{ id: 'wod', name: 'Warlords of Draenor', ver: 'Draenor (6.2)', color: '#ff6d00', logo: '/logos/wod.png' },
-{ id: 'legion', name: 'Legion', ver: 'Broken Isles (7.3)', color: '#aeea00', logo: '/logos/legion.png' },
-{ id: 'bfa', name: 'Battle for Azeroth', ver: 'Kul Tiras & Zandalar (8.3)', color: '#2979ff', logo: '/logos/bfa.png' },
-{ id: 'sl', name: 'Shadowlands', ver: 'The Afterlife (9.2)', color: '#b388ff', logo: '/logos/sl.png' },
-{ id: 'df', name: 'Dragonflight', ver: 'Dragon Isles (10.2)', color: '#ffab00', logo: '/logos/df.png' },
-{ id: 'tww', name: 'The War Within', ver: 'Khaz Algar (11.x)', color: '#ff9100', logo: '/logos/tww.png' },
-{ id: 'midnight', name: 'Midnight', ver: 'QuelThalas (12.x)', color: '#d500f9', logo: '/logos/midnight.png' }
-];
-
-const SUB_PATCHES = {
-classic: ['1.1', '1.2', '1.3', '1.4', '1.5', '1.6', '1.7', '1.8', '1.9', '1.10', '1.11', '1.12'],
-tbc: ['2.0', '2.1', '2.2', '2.3', '2.4'],
-wotlk: ['3.0', '3.1', '3.2', '3.3'],
-cata: ['4.0', '4.1', '4.2', '4.3'],
-mop: ['5.0', '5.1', '5.2', '5.3', '5.4'],
-wod: ['6.0', '6.1', '6.2'],
-legion: ['7.0', '7.1', '7.2', '7.3'],
-bfa: ['8.0', '8.1', '8.2', '8.3'],
-sl: ['9.0', '9.1', '9.2'],
-df: ['10.0', '10.1', '10.2'],
-tww: ['11.0', '11.1', '11.2'],
-midnight: ['12.0', '12.1', '12.2']
-};
-
+﻿let EXPANSIONS = [];
+let SUB_PATCHES = {};
+let versionsLoadedPromise = fetch('/api/versions?t=' + Date.now(), { cache: 'no-store' })
+    .then(r => r.json())
+    .then(d => {
+        EXPANSIONS = d.expansions || [];
+        SUB_PATCHES = d.sub_patches || {};
+    });
 let selectedExpansion = '', selectedExpansionObj = null, selectedPatch = '', selectedFileId = '', selectedFileName = '';
 let currentOffset = 0, currentSubpath = '', hideUserPath = true, suggestTimer = null, searchTimer = null, progressInterval = null;
 let currentDuplicateIds = [];
@@ -81,6 +58,7 @@ function debouncedSearch() {
 }
 
 async function renderExpansions() {
+    await versionsLoadedPromise;
     const params = new URLSearchParams({ opcode: document.getElementById('opcode').value, search: document.getElementById('search').value, direction: document.getElementById('direction').value, t: Date.now() });
     const res = await fetch('/api/expansion-counts?' + params.toString(), { cache: 'no-store' });
     const data = await res.json();
@@ -205,9 +183,16 @@ async function loadLocalSniffs(subpath = currentSubpath) {
         if (d.folders && d.folders.length > 0) {
             const fTitle = document.createElement('div'); fTitle.style.cssText = 'font-size:12px; color:#8c95a6; text-transform:uppercase; margin:8px 0 4px; font-weight:bold;'; fTitle.innerText = `Subdirectorios (${d.folders.length})`; c.appendChild(fTitle);
             d.folders.forEach(dir => {
-                const div = document.createElement('div'); div.className = 'sniff-item';
+                const div = document.createElement('div');
+                div.className = 'sniff-item';
                 const safeSub = dir.rel_path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-                div.innerHTML = `<div style="display:flex; align-items:center; gap:10px;"><input type="checkbox" class="item-chk" value="${dir.rel_path.replace(/"/g, '&quot;')}" onchange="updateSelectionUI()"><div style="cursor:pointer; color:#64b5f6;" onclick="loadLocalSniffs('${safeSub}')"><strong>[DIR] ${dir.name}</strong> <span style="color:#888; font-size:12px;">(${dir.items_count} archivos)</span></div></div><button class="secondary" style="padding:5px 10px; font-size:12px;" onclick="loadLocalSniffs('${safeSub}')">Abrir</button>`;
+                const imp = dir.imported_count || 0;
+                const tot = dir.items_count || 0;
+                const extra = dir.extra_in_archives || 0;
+                const badgeBg = (tot > 0 && imp === tot) ? '#2e7d32' : (imp > 0 ? '#ef6c00' : '#263238');
+                const badgeColor = (imp > 0) ? '#fff' : '#90a4ae';
+                const extraText = extra > 0 ? ` <span style="color:#b0bec5; font-weight:normal;">(+${extra} en comprimidos)</span>` : '';
+                div.innerHTML = `<div style="display:flex; align-items:center; gap:10px;"><input type="checkbox" class="item-chk" value="${dir.rel_path.replace(/"/g, '&quot;')}" onchange="updateSelectionUI()"><div style="cursor:pointer; color:#64b5f6;" onclick="loadLocalSniffs('${safeSub}')"><strong>[DIR] ${dir.name}</strong></div></div><div class="actions-group"><span class="badge" style="background:${badgeBg}; color:${badgeColor}; font-family:monospace; padding:4px 10px;">${imp}/${tot}${extraText}</span><button class="secondary" style="padding:5px 10px; font-size:12px;" onclick="loadLocalSniffs('${safeSub}')">Abrir</button></div>`;
                 c.appendChild(div);
             });
         }
@@ -226,26 +211,6 @@ async function loadLocalSniffs(subpath = currentSubpath) {
         }
     } catch (err) { c.innerHTML = `<div style="color:#ff6b6b;">Error JS: ${err}</div>`; }
 }
-function startProgressPolling() {
-    const box = document.getElementById('parse-progress-box'), txt = document.getElementById('progress-text'), cnt = document.getElementById('progress-counter'), fill = document.getElementById('progress-fill');
-    if (!box) return;
-    box.classList.remove('hidden'); txt.innerText = 'Escaneando archivos...'; cnt.innerText = '0 / 0 (0%)'; fill.style.width = '0%';
-    progressInterval = setInterval(async () => {
-        try {
-            const r = await fetch('/api/progress?t=' + Date.now(), { cache: 'no-store' });
-            const p = await r.json();
-            if (p.total > 0) {
-                const pct = Math.min(100, Math.round((p.current / p.total) * 100));
-                txt.innerText = `Procesando: ${p.current_file} (${p.packets.toLocaleString()} paquetes)`;
-                cnt.innerText = `${p.current} / ${p.total} (${pct}%)`;
-                fill.style.width = pct + '%';
-            }
-        } catch (e) {}
-    }, 1000);
-}
-
-function stopProgressPolling() { clearInterval(progressInterval); const box = document.getElementById('parse-progress-box'); if (box) box.classList.add('hidden'); }
-
 function formatDuration(sec) {
     if (!sec && sec !== 0) return '0.0s';
     if (sec < 60) return `${sec.toFixed(2)}s`;
@@ -293,11 +258,36 @@ function showParseSummary(data) {
     }
     const pFiles = data.processed_files || [];
     if (pFiles.length > 0) {
-        detailHtml += `<div style="color:#aaa; font-weight:bold; margin-bottom:4px;">Archivos incluidos en la cola (${pFiles.length}):</div>`;
+        detailHtml += `<div style="color:#aaa; font-weight:bold; margin-bottom:4px;">Archivos procesados (${pFiles.length}):</div>`;
         detailHtml += pFiles.map(f => `<div style="color:#ccc;">✓ ${esc(f)}</div>`).join('');
     }
     details.innerHTML = detailHtml || '<span style="color:#888;">Sin detalles adicionales.</span>';
     box.classList.remove('hidden');
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function startProgressPolling() {
+    const box = document.getElementById('parse-progress-box'), txt = document.getElementById('progress-text'), cnt = document.getElementById('progress-counter'), fill = document.getElementById('progress-fill');
+    if (!box) return;
+    box.classList.remove('hidden'); txt.innerText = 'Escaneando archivos...'; cnt.innerText = '0 / 0 (0%)'; fill.style.width = '0%';
+    progressInterval = setInterval(async () => {
+        try {
+            const r = await fetch('/api/progress?t=' + Date.now(), { cache: 'no-store' });
+            const p = await r.json();
+            if (p.total > 0) {
+                const pct = Math.min(100, Math.round((p.current / p.total) * 100));
+                txt.innerText = `Procesando: ${p.current_file} (${p.packets.toLocaleString()} paquetes)`;
+                cnt.innerText = `${p.current} / ${p.total} (${pct}%)`;
+                fill.style.width = pct + '%';
+            }
+        } catch (e) {}
+    }, 1000);
+}
+
+function stopProgressPolling() {
+    clearInterval(progressInterval);
+    const box = document.getElementById('parse-progress-box');
+    if (box) box.classList.add('hidden');
 }
 
 async function parseSelected(btn) {
@@ -403,6 +393,9 @@ function prevPage() { if (currentOffset >= limit) loadPackets(currentOffset - li
 function nextPage() { loadPackets(currentOffset + limit); }
 async function shutdownServer() { if (!confirm('Cerrar el servidor web?')) return; try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) {} document.body.innerHTML = 'Servidor cerrado. Ya puedes cerrar esta pestana.'; }
 renderExpansions();
+
+
+
 
 
 
