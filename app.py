@@ -1,4 +1,5 @@
-﻿from datetime import datetime
+﻿from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -12,6 +13,31 @@ from parser_engine import (
     SNIFF_EXTS, ARCHIVE_EXTS, ON_DEMAND_CACHE, PARSE_PROGRESS,
     inspect_archive_contents, process_single_entry, load_packets_list_on_demand
 )
+
+import builtins
+import asyncio
+import sys
+
+_orig_print = builtins.print
+def ts_print(*args, **kwargs):
+    now = datetime.now().strftime("%H:%M:%S")
+    if args and isinstance(args[0], str) and args[0].startswith("[") and len(args[0]) > 9 and args[0][9] == "]":
+        _orig_print(*args, **kwargs)
+    else:
+        _orig_print(f"[{now}]", *args, **kwargs)
+
+builtins.print = ts_print
+
+if sys.platform == "win32":
+    def _silence_win_sock_err(loop, context):
+        exc = context.get("exception")
+        if isinstance(exc, OSError) and getattr(exc, "winerror", None) == 10022:
+            return
+        loop.default_exception_handler(context)
+    try:
+        asyncio.get_event_loop().set_exception_handler(_silence_win_sock_err)
+    except Exception:
+        pass
 
 app = FastAPI()
 os.makedirs("logos", exist_ok=True)
@@ -45,8 +71,17 @@ def api_get_settings():
 
 @app.post("/api/settings")
 def api_save_settings(settings: SettingsModel):
-    save_config(settings.wpp_path, settings.sniffs_dir, settings.temp_dir)
+    save_config(settings.wpp_path, settings.sniffs_dir, settings.temp_dir, settings.workers)
     return {"status": "ok"}
+
+CANCEL_REQUESTED = False
+
+@app.post("/api/cancel-parse")
+def cancel_parse():
+    global CANCEL_REQUESTED
+    CANCEL_REQUESTED = True
+    print(">>> Cancelacion solicitada por el usuario. Deteniendo tras el archivo actual...", flush=True)
+    return {"status": "cancelling"}
 
 @app.get("/api/progress")
 def get_parse_progress():
@@ -122,7 +157,9 @@ def parse_sniff(filename: str = Query(...)):
     return {"status": "ok", "files_processed": 1, "packets_imported": count, "elapsed_seconds": elapsed, "processed_files": [filename], "errors": []}
 
 @app.post("/api/parse-selected")
-def parse_selected_items(req: BatchParseRequest):
+def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(True)):
+    global CANCEL_REQUESTED
+    CANCEL_REQUESTED = False
     cfg = load_config()
     base_dir = os.path.normpath(cfg["sniffs_dir"])
     files = []
@@ -136,25 +173,84 @@ def parse_selected_items(req: BatchParseRequest):
                     if f.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
                         files.append(os.path.relpath(os.path.join(r, f), base_dir))
     unique_files = list(dict.fromkeys(files))
+
+    skipped_count = 0
+    if skip_existing:
+        conn = get_db()
+        imported = {r["filename"] for r in conn.execute("SELECT filename FROM sniff_files").fetchall()}
+        conn.close()
+        imported_bases = imported | {k.split(" -> ", 1)[0] for k in imported if " -> " in k}
+        pending_files = [f for f in unique_files if f not in imported_bases]
+        skipped_count = len(unique_files) - len(pending_files)
+        unique_files = pending_files
+
     t0 = datetime.now()
-    print(f"[{t0.strftime('%H:%M:%S')}] >>> INICIO bloque: {len(unique_files)} archivos", flush=True)
-    PARSE_PROGRESS.update({"active": True, "current": 0, "total": len(unique_files), "current_file": "", "packets": 0})
-    total_pkts, ok, errors = 0, 0, []
+    if skipped_count > 0:
+        print(f">>> Omitidos {skipped_count} archivos que ya estaban indexados.", flush=True)
+    print(f">>> INICIO bloque: {len(unique_files)} archivos pendientes", flush=True)
+
+    workers = max(1, min(64, int(cfg.get("workers", 8))))
+    print(f">>> INICIO bloque paralelo ({workers} hilos): {len(unique_files)} archivos pendientes", flush=True)
+    PARSE_PROGRESS.update({"active": True, "current": 0, "total": len(unique_files), "sub_pct": 0.05, "current_file": "", "packets": 0})
+    total_pkts, ok, errors, processed_list = 0, 0, [], []
+    cancelled = False
+    progress_lock = threading.Lock()
+
+    def worker_task(rp: str):
+        if CANCEL_REQUESTED:
+            return rp, None, "CANCELLED"
+        pkts = process_single_entry(rp, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"])
+        return rp, pkts, None
+
     try:
-        for idx, rp in enumerate(unique_files, 1):
-            PARSE_PROGRESS["current"], PARSE_PROGRESS["current_file"] = idx, rp
-            try:
-                p = process_single_entry(rp, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"])
-                total_pkts += p
-                PARSE_PROGRESS["packets"] = total_pkts
-                ok += 1
-            except Exception as ex:
-                errors.append(f"{rp}: {getattr(ex, 'detail', str(ex))}")
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            futures = {executor.submit(worker_task, rp): rp for rp in unique_files}
+            for fut in as_completed(futures):
+                rp = futures[fut]
+                if CANCEL_REQUESTED:
+                    cancelled = True
+                try:
+                    _, p, err_flag = fut.result()
+                    if err_flag == "CANCELLED":
+                        continue
+                    with progress_lock:
+                        PARSE_PROGRESS["current"] += 1
+                        PARSE_PROGRESS["current_file"] = rp
+                        total_pkts += p
+                        PARSE_PROGRESS["packets"] = total_pkts
+                        ok += 1
+                        processed_list.append(rp)
+
+                        cur_n = PARSE_PROGRESS["current"]
+                        tot_n = max(1, PARSE_PROGRESS["total"])
+                        pct = (cur_n / tot_n) * 100
+                        elapsed = max(0.1, (datetime.now() - t0).total_seconds())
+                        rate = cur_n / elapsed
+                        eta_sec = int((tot_n - cur_n) / rate) if rate > 0 else 0
+                        eta_str = f"{eta_sec // 60}m {eta_sec % 60}s" if eta_sec >= 60 else f"{eta_sec}s"
+                        short_name = (rp[:42] + "...") if len(rp) > 45 else rp
+                        print(f"{cur_n}/{tot_n} ({pct:5.1f}%) | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
+                except Exception as ex:
+                    with progress_lock:
+                        PARSE_PROGRESS["current"] += 1
+                        errors.append(f"{rp}: {getattr(ex, 'detail', str(ex))}")
+                        print(f"{PARSE_PROGRESS['current']}/{PARSE_PROGRESS['total']} | ERROR: {getattr(ex, 'detail', str(ex))} | {rp}", flush=True)
     finally:
         PARSE_PROGRESS["active"] = False
+        CANCEL_REQUESTED = False
     elapsed_b = round((datetime.now() - t0).total_seconds(), 2)
-    print(f"[{datetime.now().strftime('%H:%M:%S')}] <<< FIN bloque: {ok}/{len(unique_files)} ({total_pkts:,} pkts en {elapsed_b:.2f}s)", flush=True)
-    return {"status": "ok", "files_processed": ok, "packets_imported": total_pkts, "elapsed_seconds": elapsed_b, "processed_files": unique_files, "errors": errors}
+    status_lbl = "CANCELADO" if cancelled else "FIN"
+    print(f"<<< {status_lbl} bloque: {ok}/{len(unique_files)} ({total_pkts:,} pkts en {elapsed_b:.2f}s)", flush=True)
+    return {
+        "status": "cancelled" if cancelled else "ok",
+        "cancelled": cancelled,
+        "files_processed": ok,
+        "skipped_existing": skipped_count,
+        "packets_imported": total_pkts,
+        "elapsed_seconds": elapsed_b,
+        "processed_files": processed_list,
+        "errors": errors
+    }
 @app.post("/api/parse-all")
 def parse_all_sniffs(only_new: bool = Query(True), subpath: str = Query("")):
     cfg = load_config()
@@ -325,6 +421,13 @@ def shutdown_server():
 def index():
     with open("index.html", "r", encoding="utf-8") as f:
         return f.read()
+
+
+
+
+
+
+
 
 
 

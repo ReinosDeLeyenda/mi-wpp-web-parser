@@ -1,4 +1,5 @@
-﻿import sqlite3
+﻿import struct
+import sqlite3
 import subprocess
 import zipfile
 import gzip
@@ -14,7 +15,7 @@ RAW_SNIFF_EXTS = (".pkt", ".bin")
 SNIFF_EXTS = RAW_SNIFF_EXTS + SQLITE_EXTS
 ARCHIVE_EXTS = (".zip", ".7z", ".rar", ".gz")
 ON_DEMAND_CACHE = {}
-PARSE_PROGRESS = {"active": False, "current": 0, "total": 0, "current_file": "", "packets": 0}
+PARSE_PROGRESS = {"active": False, "current": 0, "total": 0, "sub_pct": 0.0, "current_file": "", "packets": 0}
 
 IGNORED_OPCODES = {
     "SMSG_ON_MONSTER_MOVE", "SMSG_MOVE_UPDATE", "CMSG_MOVE_HEARTBEAT",
@@ -119,6 +120,84 @@ def is_valid_sqlite_sniff(db_path: str) -> bool:
     except Exception:
         return False
 
+def is_raw_binary_sqlite(db_path: str) -> bool:
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        tables = {r[0].lower() for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        if "header" in tables and "packets" in tables:
+            cols = {r[1].lower() for r in conn.execute("PRAGMA table_info(packets)").fetchall()}
+            conn.close()
+            return {"direction", "opcode", "data"}.issubset(cols)
+        conn.close()
+    except Exception:
+        pass
+    return False
+
+def convert_raw_sqlite_to_pkt(db_path: str, out_pkt_path: str) -> str:
+    """Convierte una BD SQLite con paquetes binarios crudos al formato estandar PKT 3.1 de WPP."""
+    from datetime import datetime
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    hdr = {str(r[0]).lower(): str(r[1]) for r in conn.execute("SELECT key, value FROM header").fetchall()}
+    build = 0
+    for k in ("build", "clientbuild", "client_build", "version"):
+        if k in hdr:
+            m = re.search(r"(\d{4,6})", hdr[k])
+            if m:
+                build = int(m.group(1))
+                break
+    if build == 0:
+        m = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", os.path.basename(db_path))
+        if m:
+            build = int(m.group(1))
+
+    # Cabecera PKT 3.1 (66 bytes)
+    # Magic 'PKT' (3B) + Version 0x0301 (2B) + SnifferId 'S' (1B) + Build (4B) + Locale 'enUS' (4B) + SessionKey (40B) + StartTime (4B) + TickCount (4B) + OptionalDataLen (4B)
+    first_row = conn.execute("SELECT timestamp FROM packets ORDER BY id ASC LIMIT 1").fetchone()
+    start_unix = 0
+    if first_row and first_row[0]:
+        try:
+            dt = datetime.fromisoformat(str(first_row[0]).replace("Z", ""))
+            start_unix = int(dt.timestamp())
+        except Exception:
+            pass
+
+    header_bytes = struct.pack(
+        "<3sHcI4s40sIII",
+        b"PKT",
+        0x0301,
+        b"S",
+        build,
+        b"enUS",
+        b"\x00" * 40,
+        start_unix,
+        0,
+        0
+    )
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_pkt_path)), exist_ok=True)
+    with open(out_pkt_path, "wb") as f_out:
+        f_out.write(header_bytes)
+        cur = conn.execute("SELECT timestamp, direction, opcode, data FROM packets ORDER BY id ASC")
+        for ts, direction, opcode, data in cur:
+            if data is None:
+                continue
+            raw_bytes = bytes(data) if isinstance(data, (bytes, memoryview)) else str(data).encode("latin1")
+            dir_magic = b"SMSG" if int(direction or 0) == 1 else b"CMSG"
+            tick_ms = 0
+            if ts and start_unix:
+                try:
+                    dt = datetime.fromisoformat(str(ts).replace("Z", ""))
+                    tick_ms = max(0, int((dt.timestamp() - start_unix) * 1000))
+                except Exception:
+                    pass
+            # Bloque paquete PKT 3.1: Direction (4B) + ConnectionId (4B) + TickCount (4B) + OptionalDataLen (4B) + DataLen (4B) + Opcode (4B) + Payload
+            pkt_hdr = struct.pack("<4sIIIII", dir_magic, 0, tick_ms, 0, len(raw_bytes) + 4, int(opcode or 0))
+            f_out.write(pkt_hdr)
+            f_out.write(raw_bytes)
+
+    conn.close()
+    return out_pkt_path
+
 def read_sqlite_sniff_rows(db_path: str):
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
@@ -217,6 +296,20 @@ def extract_sniffs_from_archive(archive_path: str, work_dir: str) -> list:
                 res.append(fp)
     return res
 def index_sqlite_to_db(sqlite_path: str, db_filename: str) -> int:
+    if is_raw_binary_sqlite(sqlite_path):
+        cfg = load_config()
+        # Guardar el .pkt convertido de forma permanente en la carpeta de sniffs
+        clean_rel = re.sub(r"\.(7z|zip|rar|gz)\s*->\s*", os.sep, db_filename, flags=re.IGNORECASE)
+        perm_pkt = os.path.splitext(os.path.join(cfg["sniffs_dir"], clean_rel))[0] + ".pkt"
+        convert_raw_sqlite_to_pkt(sqlite_path, perm_pkt)
+        return parse_pkt_to_index(perm_pkt, db_filename, cfg["wpp_path"])
+    if is_raw_binary_sqlite(sqlite_path):
+        cfg = load_config()
+        # Guardar el .pkt convertido de forma permanente en la carpeta de sniffs
+        clean_rel = re.sub(r"\.(7z|zip|rar|gz)\s*->\s*", os.sep, db_filename, flags=re.IGNORECASE)
+        perm_pkt = os.path.splitext(os.path.join(cfg["sniffs_dir"], clean_rel))[0] + ".pkt"
+        convert_raw_sqlite_to_pkt(sqlite_path, perm_pkt)
+        return parse_pkt_to_index(perm_pkt, db_filename, cfg["wpp_path"])
     rows, build_hint = read_sqlite_sniff_rows(sqlite_path)
     exp_code, patch_code = detect_expansion_and_patch(f"{db_filename} {build_hint}")
     conn = get_db()
@@ -256,8 +349,15 @@ def index_txt_to_db(txt_path: str, db_filename: str) -> int:
         file_id = c.lastrowid
 
     opcode_cache, op_counts, entities_set, active, total = {}, {}, set(), False, 0
+    file_size = max(1, os.path.getsize(txt_path))
+    bytes_read = 0
+    line_idx = 0
     with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
         for line in f:
+            bytes_read += len(line)
+            line_idx += 1
+            if line_idx % 25000 == 0:
+                PARSE_PROGRESS["sub_pct"] = min(0.95, 0.50 + 0.45 * (bytes_read / file_size))
             match = HEADER_REGEX.match(line)
             if match:
                 direction, opcode, opcode_hex, timestamp, number = match.groups()
@@ -276,10 +376,17 @@ def index_txt_to_db(txt_path: str, db_filename: str) -> int:
     return total
 
 def parse_pkt_to_index(pkt_path: str, db_filename: str, wpp_path: str) -> int:
+    PARSE_PROGRESS["sub_pct"] = 0.25
     temp_txt = f"{os.path.splitext(pkt_path)[0]}_parsed.txt"
-    subprocess.run([wpp_path, pkt_path], check=True)
+    res = subprocess.run([wpp_path, pkt_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if res.returncode != 0 or not os.path.exists(temp_txt):
+        # Si es un .bin antiguo sin cabecera PKT, intentar detectar build en el nombre y forzarlo
+        m = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", db_filename)
+        if m:
+            subprocess.run([wpp_path, f"--ClientBuild={m.group(1)}", pkt_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    PARSE_PROGRESS["sub_pct"] = 0.50
     if not os.path.exists(temp_txt):
-        raise HTTPException(status_code=500, detail=f"WPP no genero _parsed.txt para {db_filename}.")
+        raise HTTPException(status_code=500, detail=f"WPP no pudo decodificar {os.path.basename(pkt_path)}")
     return index_txt_to_db(temp_txt, db_filename)
 
 def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir: str) -> int:
@@ -351,21 +458,32 @@ def load_packets_list_on_demand(file_id: int) -> list:
             if chosen.lower().endswith(SQLITE_EXTS): target_sqlite = chosen
             elif chosen.lower().endswith(".txt"): target_txt = chosen
             else:
-                subprocess.run([cfg["wpp_path"], chosen], check=True)
+                subprocess.run([cfg["wpp_path"], chosen], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 target_txt = f"{os.path.splitext(chosen)[0]}_parsed.txt"
         elif src_path.lower().endswith(SQLITE_EXTS):
             target_sqlite = src_path
         else:
             temp_pkt = os.path.join(work_dir, os.path.basename(src_path))
             shutil.copy2(src_path, temp_pkt)
-            subprocess.run([cfg["wpp_path"], temp_pkt], check=True)
+            subprocess.run([cfg["wpp_path"], temp_pkt], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             target_txt = f"{os.path.splitext(temp_pkt)[0]}_parsed.txt"
 
         if target_sqlite:
-            s_rows, _ = read_sqlite_sniff_rows(target_sqlite)
-            for pnum, pdir, pop, phex, pts, ppay in s_rows:
-                if pop not in IGNORED_OPCODES:
-                    packets_list.append({"id": pnum, "packet_number": pnum, "direction": pdir, "opcode": pop, "opcode_hex": phex, "timestamp": pts, "payload": ppay})
+            if is_raw_binary_sqlite(target_sqlite):
+                clean_rel = re.sub(r"\.(7z|zip|rar|gz)\s*->\s*", os.sep, db_filename, flags=re.IGNORECASE)
+                perm_pkt = os.path.splitext(os.path.join(cfg["sniffs_dir"], clean_rel))[0] + ".pkt"
+                if not os.path.isfile(perm_pkt):
+                    convert_raw_sqlite_to_pkt(target_sqlite, perm_pkt)
+                temp_pkt = os.path.join(work_dir, os.path.basename(perm_pkt))
+                shutil.copy2(perm_pkt, temp_pkt)
+                subprocess.run([cfg["wpp_path"], temp_pkt], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                target_txt = f"{os.path.splitext(temp_pkt)[0]}_parsed.txt"
+                target_sqlite = ""
+            else:
+                s_rows, _ = read_sqlite_sniff_rows(target_sqlite)
+                for pnum, pdir, pop, phex, pts, ppay in s_rows:
+                    if pop not in IGNORED_OPCODES:
+                        packets_list.append({"id": pnum, "packet_number": pnum, "direction": pdir, "opcode": pop, "opcode_hex": phex, "timestamp": pts, "payload": ppay})
         elif target_txt and os.path.exists(target_txt):
             cur, lines = None, []
             with open(target_txt, "r", encoding="utf-8", errors="replace") as f:
@@ -390,5 +508,10 @@ def load_packets_list_on_demand(file_id: int) -> list:
         return packets_list
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
+
+
+
+
+
 
 

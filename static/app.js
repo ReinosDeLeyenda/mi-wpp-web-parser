@@ -155,11 +155,11 @@ async function loadSettings() {
     try {
         const r = await fetch('/api/settings?t=' + Date.now(), { cache: 'no-store' });
         const d = await r.json();
-        setFieldPath('cfg_wpp', d.wpp_path); setFieldPath('cfg_sniffs', d.sniffs_dir); setFieldPath('cfg_temp', d.temp_dir);
+        setFieldPath('cfg_wpp', d.wpp_path); setFieldPath('cfg_sniffs', d.sniffs_dir); setFieldPath('cfg_temp', d.temp_dir); const wEl = document.getElementById('cfg_workers'); if (wEl) wEl.value = d.workers || 8;
         loadLocalSniffs('');
     } catch (e) { alert('Error cargando configuracion: ' + e); }
 }
-async function saveSettings() { await fetch('/api/settings', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ wpp_path: realPaths.cfg_wpp, sniffs_dir: realPaths.cfg_sniffs, temp_dir: realPaths.cfg_temp }) }); alert('Configuracion guardada'); loadLocalSniffs(''); }
+async function saveSettings() { await fetch('/api/settings', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ wpp_path: realPaths.cfg_wpp, sniffs_dir: realPaths.cfg_sniffs, temp_dir: realPaths.cfg_temp, workers: parseInt(document.getElementById('cfg_workers')?.value || '8', 10) }) }); alert('Configuracion guardada'); loadLocalSniffs(''); }
 async function changeFileExpansion(fileId, newExp) { await fetch(`/api/files/${fileId}/expansion?expansion=${newExp}`, { method: 'PATCH' }); renderExpansions(); if (selectedExpansion) loadMatchingFiles(); }
 function goUpFolder() { if (!currentSubpath) return; const parts = currentSubpath.split(/[\\/]/); parts.pop(); loadLocalSniffs(parts.join('\\')); }
 function updateSelectionUI() { const checked = document.querySelectorAll('.item-chk:checked'); const btn = document.getElementById('btn-parse-selected'); if (btn) { btn.disabled = checked.length === 0; btn.innerText = checked.length > 0 ? `Parsear Seleccionados (${checked.length})` : 'Parsear Seleccionados'; } }
@@ -251,6 +251,12 @@ function showParseSummary(data) {
     `;
 
     let detailHtml = '';
+    if (data.cancelled) {
+        detailHtml += `<div style="color:#ffb74d; font-weight:bold; margin-bottom:6px;">⚠ Proceso detenido por el usuario. Los ${filesCount} archivos completados ya estan guardados; al volver a ejecutar se continuara por los restantes.</div>`;
+    }
+    if (data.skipped_existing > 0) {
+        detailHtml += `<div style="color:#64b5f6; margin-bottom:6px;">ℹ Se omitieron ${data.skipped_existing} archivos que ya estaban indexados previamente.</div>`;
+    }
     if (errCount > 0) {
         detailHtml += `<div style="color:#e57373; font-weight:bold; margin-bottom:6px;">Archivos omitidos por error:</div>`;
         detailHtml += data.errors.map(e => `<div style="color:#ffab91; margin-bottom:3px;">• ${esc(e)}</div>`).join('');
@@ -266,16 +272,20 @@ function showParseSummary(data) {
     box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
+async function cancelParse(btn) {
+    if (btn) { btn.disabled = true; btn.innerText = 'Deteniendo...'; }
+    await fetch('/api/cancel-parse', { method: 'POST' });
+}
 function startProgressPolling() {
     const box = document.getElementById('parse-progress-box'), txt = document.getElementById('progress-text'), cnt = document.getElementById('progress-counter'), fill = document.getElementById('progress-fill');
     if (!box) return;
-    box.classList.remove('hidden'); txt.innerText = 'Escaneando archivos...'; cnt.innerText = '0 / 0 (0%)'; fill.style.width = '0%';
+    box.classList.remove('hidden'); const cBtn = document.getElementById('btn-cancel-parse'); if (cBtn) { cBtn.disabled = false; cBtn.innerText = 'Cancelar'; } txt.innerText = 'Escaneando archivos...'; cnt.innerText = '0 / 0 (0%)'; fill.style.width = '0%';
     progressInterval = setInterval(async () => {
         try {
             const r = await fetch('/api/progress?t=' + Date.now(), { cache: 'no-store' });
             const p = await r.json();
             if (p.total > 0) {
-                const pct = Math.min(100, Math.round((p.current / p.total) * 100));
+                const effective = Math.max(0, (p.current - 1) + (p.sub_pct || 0)); const pct = Math.min(99, Math.round((effective / p.total) * 100));
                 txt.innerText = `Procesando: ${p.current_file} (${p.packets.toLocaleString()} paquetes)`;
                 cnt.innerText = `${p.current} / ${p.total} (${pct}%)`;
                 fill.style.width = pct + '%';
@@ -393,6 +403,9 @@ function prevPage() { if (currentOffset >= limit) loadPackets(currentOffset - li
 function nextPage() { loadPackets(currentOffset + limit); }
 async function shutdownServer() { if (!confirm('Cerrar el servidor web?')) return; try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) {} document.body.innerHTML = 'Servidor cerrado. Ya puedes cerrar esta pestana.'; }
 renderExpansions();
+
+
+
 
 
 

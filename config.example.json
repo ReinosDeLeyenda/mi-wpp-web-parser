@@ -1,5 +1,6 @@
 ﻿{
     "wpp_path": "C:\\Tools\\WowPacketParser\\WowPacketParser.exe",
     "sniffs_dir": "D:\\WoW\\Sniffs",
-    "temp_dir": "C:\\Tools\\WPPSniffExplorer\\temp"
+    "temp_dir": "C:\\Tools\\WPPSniffExplorer\\temp",
+    "workers": 8
 }

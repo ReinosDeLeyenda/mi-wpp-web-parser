@@ -11,4 +11,4 @@ if errorlevel 1 (
 
 echo Iniciando navegador y servidor web...
 start "" "http://127.0.0.1:8000"
-python -m uvicorn app:app --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 1 --no-access-log
+python -m uvicorn app:app --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 1 --no-access-log --log-config log_config.json
