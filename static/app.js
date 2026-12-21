@@ -155,7 +155,11 @@ async function loadSettings() {
     try {
         const r = await fetch('/api/settings?t=' + Date.now(), { cache: 'no-store' });
         const d = await r.json();
-        setFieldPath('cfg_wpp', d.wpp_path); setFieldPath('cfg_sniffs', d.sniffs_dir); setFieldPath('cfg_temp', d.temp_dir); const wEl = document.getElementById('cfg_workers'); if (wEl) wEl.value = d.workers || 8;
+        if (d.config_error) {
+            alert('Aviso de integridad en config.json:\n' + d.config_error + '\n\nRevisa las comas/llaves del archivo o guarda las rutas de nuevo.');
+        }
+        setFieldPath('cfg_wpp', d.wpp_path); setFieldPath('cfg_sniffs', d.sniffs_dir); setFieldPath('cfg_temp', d.temp_dir);
+        const wEl = document.getElementById('cfg_workers'); if (wEl) wEl.value = d.workers || 8;
         loadLocalSniffs('');
     } catch (e) { alert('Error cargando configuracion: ' + e); }
 }
@@ -372,6 +376,10 @@ async function checkDuplicates() {
 async function deleteSingleDuplicate(id, fn, btn) { if (!confirm(`Eliminar '${fn}'?`)) return; btn.disabled = true; const r = await fetch(`/api/files/${id}`, { method: 'DELETE' }); if (r.ok) { checkDuplicates(); renderExpansions(); if (selectedExpansion) loadMatchingFiles(); } }
 async function deleteAllSuggestedDuplicates(btn) { if (currentDuplicateIds.length === 0 || !confirm(`Eliminar ${currentDuplicateIds.length} duplicados?`)) return; btn.disabled = true; for (const id of currentDuplicateIds) { await fetch(`/api/files/${id}`, { method: 'DELETE' }); } btn.disabled = false; checkDuplicates(); renderExpansions(); if (selectedExpansion) loadMatchingFiles(); }
 
+function downloadCurrentSniff() {
+    if (!selectedFileId) return;
+    window.location.href = `/api/download/${selectedFileId}`;
+}
 async function loadPackets(offset) {
     currentOffset = offset;
     const params = new URLSearchParams({ expansion: selectedExpansion, patch: selectedPatch, file_id: selectedFileId, opcode: document.getElementById('opcode').value, search: document.getElementById('search').value, direction: document.getElementById('direction').value, limit, offset });
@@ -411,4 +419,16 @@ renderExpansions();
 
 
 
+
+
+
+
+fetch('/api/settings?t=' + Date.now(), { cache: 'no-store' })
+    .then(r => r.json())
+    .then(d => {
+        if (d.config_error) {
+            alert('Aviso de integridad en config.json:\n' + d.config_error + '\n\nRevisa el archivo o guarda las rutas de nuevo en Configuracion.');
+        }
+    })
+    .catch(() => {});
 

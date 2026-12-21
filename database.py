@@ -45,26 +45,37 @@ def get_db():
     return conn
 
 def load_config():
-    default_cfg = {"wpp_path": "", "sniffs_dir": "", "temp_dir": os.path.abspath("temp"), "workers": 8}
+    default_cfg = {"wpp_path": "", "sniffs_dir": "", "temp_dir": os.path.abspath("temp"), "workers": 8, "config_error": ""}
     if os.path.isfile(CONFIG_PATH):
         try:
             with open(CONFIG_PATH, "r", encoding="utf-8-sig") as f:
-                return {**default_cfg, **json.load(f)}
-        except Exception:
-            pass
+                raw = f.read().strip()
+            if not raw:
+                return {**default_cfg, "config_error": "config.json esta vacio."}
+            data = json.loads(raw)
+            if not isinstance(data, dict):
+                return {**default_cfg, "config_error": "config.json no tiene un objeto JSON valido."}
+            return {**default_cfg, **data, "config_error": ""}
+        except json.JSONDecodeError as e:
+            err_msg = f"Error de sintaxis en config.json (linea {e.lineno}, columna {e.colno}): {e.msg}"
+            print(f"[ERROR CONFIG] {err_msg}", flush=True)
+            return {**default_cfg, "config_error": err_msg}
+        except Exception as e:
+            return {**default_cfg, "config_error": f"No se pudo leer config.json: {e}"}
+
     try:
         conn = get_db()
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
         conn.close()
         if rows:
-            migrated = {**default_cfg, **{r["key"]: r["value"] for r in rows}}
+            migrated = {"wpp_path": "", "sniffs_dir": "", "temp_dir": os.path.abspath("temp"), "workers": 8}
+            migrated.update({r["key"]: r["value"] for r in rows})
             with open(CONFIG_PATH, "w", encoding="utf-8") as f:
                 json.dump(migrated, f, indent=4, ensure_ascii=False)
-            return migrated
+            return {**default_cfg, **migrated}
     except Exception:
         pass
     return default_cfg
-
 def save_config(wpp_path: str, sniffs_dir: str, temp_dir: str, workers: int = 8):
     data = {
         "wpp_path": wpp_path.strip('" '),
@@ -96,3 +107,4 @@ def save_grouped_index(file_id: int, op_counts: dict, entities_set: set, conn):
         if entities_set:
             c.executemany("INSERT INTO file_entities (file_id, entity) VALUES (?, ?)", [(file_id, ent) for ent in entities_set])
         conn.commit()
+

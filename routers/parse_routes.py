@@ -1,0 +1,225 @@
+﻿from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
+from fastapi import APIRouter, Query, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+import threading
+import shutil
+import os
+
+from database import get_db, load_config
+from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS, ON_DEMAND_CACHE, PARSE_PROGRESS, inspect_archive_contents, process_single_entry, extract_sniffs_from_archive
+
+router = APIRouter()
+CANCEL_REQUESTED = False
+
+class BatchParseRequest(BaseModel):
+    paths: list[str]
+
+@router.post("/api/cancel-parse")
+def cancel_parse():
+    global CANCEL_REQUESTED
+    CANCEL_REQUESTED = True
+    print(">>> Cancelacion solicitada. Deteniendo tras el archivo actual...", flush=True)
+    return {"status": "cancelling"}
+
+@router.get("/api/progress")
+def get_parse_progress():
+    return PARSE_PROGRESS
+
+@router.get("/api/local-sniffs")
+def list_local_sniffs(subpath: str = Query("")):
+    cfg = load_config()
+    sniffs_dir = cfg["sniffs_dir"]
+    if not sniffs_dir or not os.path.exists(sniffs_dir):
+        return {"error": f"No se puede acceder a la ruta: {sniffs_dir}", "folders": [], "files": []}
+    target_dir = os.path.normpath(os.path.join(sniffs_dir, subpath)) if subpath else os.path.normpath(sniffs_dir)
+    if not os.path.isdir(target_dir):
+        return {"error": f"Subcarpeta no valida: {target_dir}", "folders": [], "files": []}
+
+    conn = get_db()
+    imported = {r["filename"]: {"id": r["id"], "expansion": r["expansion"]} for r in conn.execute("SELECT id, filename, expansion FROM sniff_files").fetchall()}
+    conn.close()
+    sep = " -" + chr(62) + " "
+    imported_bases = set(imported.keys()) | {k.split(sep, 1)[0] for k in imported.keys() if sep in k}
+
+    folders, files = [], []
+    for entry in sorted(os.scandir(target_dir), key=lambda e: e.name.lower()):
+        rel_path = os.path.relpath(entry.path, sniffs_dir)
+        if entry.is_dir():
+            sub_cnt, imp_cnt, extra_in_archives = 0, 0, 0
+            try:
+                prefix_dir = rel_path + os.sep
+                by_archive = {}
+                for k in imported.keys():
+                    if k.startswith(prefix_dir) and sep in k:
+                        arch_key = k.split(sep, 1)[0]
+                        by_archive[arch_key] = by_archive.get(arch_key, 0) + 1
+                extra_in_archives = sum(max(0, cnt - 1) for cnt in by_archive.values())
+                for root_d, _, fnames in os.walk(entry.path):
+                    for fn in fnames:
+                        if fn.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+                            sub_cnt += 1
+                            if os.path.relpath(os.path.join(root_d, fn), sniffs_dir) in imported_bases:
+                                imp_cnt += 1
+                    if sub_cnt >= 10000:
+                        break
+            except Exception:
+                pass
+            folders.append({"name": entry.name, "rel_path": rel_path, "items_count": sub_cnt, "imported_count": imp_cnt, "extra_in_archives": extra_in_archives})
+        elif entry.is_file() and entry.name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+            is_arch = entry.name.lower().endswith(ARCHIVE_EXTS)
+            info = imported.get(rel_path)
+            files.append({
+                "name": entry.name, "filename": rel_path, "is_archive": is_arch,
+                "archive_summary": inspect_archive_contents(entry.path) if is_arch else "",
+                "size_mb": round(entry.stat().st_size / (1024 * 1024), 2),
+                "imported": rel_path in imported_bases, "file_id": info["id"] if info else None,
+                "expansion": info["expansion"] if info else "all"
+            })
+    return {"current_subpath": subpath, "folders": folders, "files": files}
+@router.post("/api/parse")
+def parse_sniff(filename: str = Query(...)):
+    cfg = load_config()
+    t0 = datetime.now()
+    print(f">>> INICIO indexado: {filename}", flush=True)
+    count = process_single_entry(filename, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"])
+    elapsed = round((datetime.now() - t0).total_seconds(), 2)
+    print(f"<<< FIN indexado: {filename} ({count:,} pkts en {elapsed:.2f}s)", flush=True)
+    return {"status": "ok", "files_processed": 1, "packets_imported": count, "elapsed_seconds": elapsed, "processed_files": [filename], "errors": []}
+
+@router.post("/api/parse-selected")
+def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(True)):
+    global CANCEL_REQUESTED
+    CANCEL_REQUESTED = False
+    cfg = load_config()
+    if not cfg.get("wpp_path") or not os.path.isfile(cfg["wpp_path"]):
+        raise HTTPException(status_code=400, detail=f"Ejecutable WowPacketParser.exe no encontrado en: {cfg.get('wpp_path')}")
+    base_dir = os.path.normpath(cfg["sniffs_dir"])
+    files = []
+    for rel in req.paths:
+        ft = os.path.normpath(os.path.join(base_dir, rel))
+        if os.path.isfile(ft) and ft.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+            files.append(os.path.relpath(ft, base_dir))
+        elif os.path.isdir(ft):
+            for r, _, fs in os.walk(ft):
+                for f in sorted(fs):
+                    if f.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+                        files.append(os.path.relpath(os.path.join(r, f), base_dir))
+    unique_files = list(dict.fromkeys(files))
+
+    sep = " -" + chr(62) + " "
+    skipped_count = 0
+    if skip_existing:
+        conn = get_db()
+        imported = {r["filename"] for r in conn.execute("SELECT filename FROM sniff_files").fetchall()}
+        conn.close()
+        imported_bases = imported | {k.split(sep, 1)[0] for k in imported if sep in k}
+        pending = [f for f in unique_files if f not in imported_bases]
+        skipped_count = len(unique_files) - len(pending)
+        unique_files = pending
+
+    t0 = datetime.now()
+    workers = max(1, min(64, int(cfg.get("workers", 8))))
+    print(f">>> INICIO bloque ({workers} hilos): {len(unique_files)} pendientes (omitidos: {skipped_count})", flush=True)
+    PARSE_PROGRESS.update({"active": True, "current": 0, "total": len(unique_files), "sub_pct": 0.05, "current_file": "", "packets": 0})
+    total_pkts, ok, errors, processed_list, cancelled = 0, 0, [], [], False
+    progress_lock = threading.Lock()
+
+    def worker_task(rp: str):
+        if CANCEL_REQUESTED:
+            return rp, None, "CANCELLED"
+        return rp, process_single_entry(rp, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"]), None
+
+    try:
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            futures = {executor.submit(worker_task, rp): rp for rp in unique_files}
+            for fut in as_completed(futures):
+                rp = futures[fut]
+                if CANCEL_REQUESTED:
+                    cancelled = True
+                try:
+                    _, p, flag = fut.result()
+                    if flag == "CANCELLED":
+                        continue
+                    with progress_lock:
+                        PARSE_PROGRESS["current"] += 1
+                        PARSE_PROGRESS["current_file"] = rp
+                        total_pkts += p
+                        PARSE_PROGRESS["packets"] = total_pkts
+                        ok += 1
+                        processed_list.append(rp)
+                        cur_n, tot_n = PARSE_PROGRESS["current"], max(1, PARSE_PROGRESS["total"])
+                        pct = (cur_n / tot_n) * 100
+                        rate = cur_n / max(0.1, (datetime.now() - t0).total_seconds())
+                        eta_sec = int((tot_n - cur_n) / rate) if rate > 0 else 0
+                        eta_str = f"{eta_sec // 60}m {eta_sec % 60}s" if eta_sec >= 60 else f"{eta_sec}s"
+                        short_name = (rp[:42] + "...") if len(rp) > 45 else rp
+                        print(f"{cur_n}/{tot_n} ({pct:5.1f}%) | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
+                except Exception as ex:
+                    with progress_lock:
+                        PARSE_PROGRESS["current"] += 1
+                        errors.append(f"{rp}: {getattr(ex, 'detail', str(ex))}")
+                        print(f"{PARSE_PROGRESS['current']}/{PARSE_PROGRESS['total']} | ERROR: {getattr(ex, 'detail', str(ex))} | {rp}", flush=True)
+    finally:
+        PARSE_PROGRESS["active"] = False
+        CANCEL_REQUESTED = False
+
+    elapsed_b = round((datetime.now() - t0).total_seconds(), 2)
+    return {"status": "cancelled" if cancelled else "ok", "cancelled": cancelled, "files_processed": ok, "skipped_existing": skipped_count, "packets_imported": total_pkts, "elapsed_seconds": elapsed_b, "processed_files": processed_list, "errors": errors}
+@router.post("/api/parse-all")
+def parse_all_sniffs(only_new: bool = Query(True), subpath: str = Query("")):
+    cfg = load_config()
+    target_dir = os.path.normpath(os.path.join(cfg["sniffs_dir"], subpath)) if subpath else os.path.normpath(cfg["sniffs_dir"])
+    conn = get_db()
+    imported = {r["filename"] for r in conn.execute("SELECT filename FROM sniff_files").fetchall()}
+    conn.close()
+    sep = " -" + chr(62) + " "
+    imported_bases = imported | {k.split(sep, 1)[0] for k in imported if sep in k}
+    cands = [os.path.relpath(e.path, cfg["sniffs_dir"]) for e in sorted(os.scandir(target_dir), key=lambda x: x.name.lower()) if e.is_file() and e.name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and not (only_new and os.path.relpath(e.path, cfg["sniffs_dir"]) in imported_bases)]
+    return parse_selected_items(BatchParseRequest(paths=cands), skip_existing=only_new)
+
+@router.get("/api/download/{file_id}")
+def download_sniff_file(file_id: int):
+    conn = get_db()
+    row = conn.execute("SELECT filename FROM sniff_files WHERE id = ?", (file_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Archivo no encontrado en BD.")
+    db_filename = row["filename"]
+    cfg = load_config()
+    sep = " -" + chr(62) + " "
+    arch_rel, inner_name = db_filename.split(sep, 1) if sep in db_filename else (db_filename, None)
+    src_path = os.path.abspath(os.path.join(cfg["sniffs_dir"], arch_rel))
+    if not os.path.isfile(src_path):
+        raise HTTPException(status_code=404, detail=f"No encontrado: {src_path}")
+    if not inner_name:
+        return FileResponse(path=src_path, filename=os.path.basename(src_path), media_type="application/octet-stream")
+    dl_dir = os.path.abspath(os.path.join(cfg["temp_dir"], f"dl_{file_id}"))
+    shutil.rmtree(dl_dir, ignore_errors=True)
+    os.makedirs(dl_dir, exist_ok=True)
+    extracted = extract_sniffs_from_archive(src_path, dl_dir)
+    chosen = next((x for x in extracted if os.path.basename(x) == inner_name), extracted[0] if extracted else None)
+    if not chosen:
+        raise HTTPException(status_code=404, detail="No se pudo extraer el archivo interno.")
+    return FileResponse(path=chosen, filename=os.path.basename(chosen), media_type="application/octet-stream")
+
+@router.delete("/api/files/{file_id}")
+def delete_sniff_file(file_id: int):
+    ON_DEMAND_CACHE.pop(file_id, None)
+    conn = get_db()
+    conn.execute("DELETE FROM file_opcodes WHERE file_id = ?", (file_id,))
+    conn.execute("DELETE FROM file_entities WHERE file_id = ?", (file_id,))
+    conn.execute("DELETE FROM sniff_files WHERE id = ?", (file_id,))
+    conn.commit()
+    conn.execute("VACUUM")
+    conn.close()
+    return {"status": "ok"}
+
+@router.patch("/api/files/{file_id}/expansion")
+def update_file_expansion(file_id: int, expansion: str = Query(...)):
+    conn = get_db()
+    conn.execute("UPDATE sniff_files SET expansion = ? WHERE id = ?", (expansion, file_id))
+    conn.commit()
+    conn.close()
+    return {"status": "ok"}

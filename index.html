@@ -36,7 +36,8 @@
 <div class="config-grid">
 <div class="field"><label>Ejecutable WowPacketParser.exe</label><div class="input-group"><input type="text" id="cfg_wpp" readonly><button class="secondary" onclick="pickFile('cfg_wpp')">Examinar...</button></div></div>
 <div class="field"><label>Carpeta origen de sniffs</label><div class="input-group"><input type="text" id="cfg_sniffs" readonly><button class="secondary" onclick="pickFolder('cfg_sniffs')">Examinar...</button></div></div>
-<div class="field"><label>Carpeta destino temporales</label><div class="input-group"><input type="text" id="cfg_temp" readonly><button class="secondary" onclick="pickFolder('cfg_temp')">Examinar...</button></div></div>`r`n<div class="field"><label>Hilos (1-64)</label><input type="number" id="cfg_workers" min="1" max="64" value="8" style="width:100%; box-sizing:border-box;"></div>
+<div class="field"><label>Carpeta destino temporales</label><div class="input-group"><input type="text" id="cfg_temp" readonly><button class="secondary" onclick="pickFolder('cfg_temp')">Examinar...</button></div></div>
+<div class="field"><label>Hilos (1-64)</label><input type="number" id="cfg_workers" min="1" max="64" value="8" style="width:100%; box-sizing:border-box;"></div>
 <button onclick="saveSettings()">Guardar Rutas</button>
 </div>
 <div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px; margin-bottom:10px;">
@@ -87,7 +88,7 @@
 <div id="packets-section" class="hidden">
 <div style="display:flex; justify-content:space-between; align-items:center; background:#1c2029; padding:10px 14px; border-radius:8px; margin-bottom:12px; border:1px solid #333a48;">
 <span id="selected-file-title" style="font-weight:bold; color:#f8b700;"></span>
-<button class="secondary" style="padding:5px 12px; font-size:12px;" onclick="backToFilesList()">Volver a la lista de archivos</button>
+<div class="actions-group"><button id="btn-download-sniff" style="padding:5px 12px; font-size:12px; background:#2e7d32;" onclick="downloadCurrentSniff()">Descargar Sniff</button><button class="secondary" style="padding:5px 12px; font-size:12px;" onclick="backToFilesList()">Volver a la lista de archivos</button></div>
 </div>
 <div id="results"></div>
 <div style="margin-top:20px;">
@@ -97,9 +98,13 @@
 </div>
 </div>
 </div>
-<script src="/static/app.js?v=23"></script>
+<script src="/static/app.js?v=27"></script>
 </body>
 </html>
+
+
+
+
 
 
 
