@@ -1,9 +1,9 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
 <title>WPP Sniff Explorer</title>
-<link rel="stylesheet" href="/static/styles.css?v=5">
+<link rel="stylesheet" href="/static/styles.css?v=6">
 </head>
 <body>
 <div class="topbar">
@@ -13,7 +13,8 @@
 </div>
 <div class="actions-group">
 <button id="btn-back-home" class="secondary hidden" onclick="showHome()">Cambiar Expansion</button>
-<button class="secondary" onclick="checkDuplicates()">Buscar Duplicados</button><button class="secondary" onclick="toggleConfig()">Configuracion e Importacion</button>
+<button class="secondary" onclick="checkDuplicates()">Buscar Duplicados</button>
+<button class="secondary" onclick="toggleConfig()">Configuracion e Importacion</button>
 <button class="danger" onclick="shutdownServer()">Apagar</button>
 </div>
 </div>
@@ -28,6 +29,7 @@
 </div>
 <div id="duplicates-list">Analizando base de datos...</div>
 </div>
+
 <div id="config-panel" class="panel hidden">
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
 <h3 style="margin:0;">Rutas del Sistema</h3>
@@ -51,7 +53,10 @@
 <div id="parse-progress-box" class="hidden" style="background:#12151c; border:1px solid #2e7d32; border-radius:8px; padding:12px; margin-bottom:12px;">
 <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:6px;">
 <span id="progress-text" style="color:#81c784; font-weight:bold;">Preparando archivos...</span>
+<div style="display:flex; align-items:center; gap:12px;">
 <span id="progress-counter" style="color:#f8b700; font-family:monospace;">0 / 0 (0%)</span>
+<button id="btn-cancel-parse" class="danger" style="padding:3px 10px; font-size:12px;" onclick="cancelParse(this)">Cancelar</button>
+</div>
 </div>
 <div style="width:100%; height:14px; background:#222630; border-radius:7px; overflow:hidden;">
 <div id="progress-fill" style="width:0%; height:100%; background:linear-gradient(90deg, #2e7d32, #66bb6a); transition:width 0.3s ease;"></div>
@@ -59,20 +64,25 @@
 </div>
 <div id="local-sniffs-list">Cargando...</div>
 </div>
-
-<div class="panel filters">
-<div class="autocomplete-wrap" style="flex: 2; min-width: 360px;">
-<input type="text" id="opcode" autocomplete="off" style="width: 100%; box-sizing: border-box; font-family: monospace;" placeholder="Opcode o ID Hex (ej. SPELL_, SMSG_SPELL_START o 0x2BB8)" oninput="onOpcodeInput()" onfocus="onOpcodeInput()">
-<div id="opcode-dropdown" class="autocomplete-list hidden"></div>
-</div>
-<datalist id="opcode-suggestions"></datalist>
-<input type="text" id="search" style="flex: 1.5; min-width: 240px;" placeholder="Buscar texto en tiempo real (GUID, Entry...)" oninput="debouncedSearch()">
-<select id="direction" onchange="runSearch()">
-<option value="">Todas las direcciones</option>
-<option value="ServerToClient">ServerToClient (SMSG)</option>
-<option value="ClientToServer">ClientToServer (CMSG)</option>
-</select>
-<button class="secondary" onclick="clearSearch()">Limpiar filtros</button>
+<div class="panel" style="padding:14px 18px; margin-bottom:18px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+        <div style="display:flex; align-items:center; gap:10px;">
+            <strong style="color:#f8b700; font-size:14px;">Sniff Search</strong>
+            <button type="button" class="secondary" style="padding:3px 10px; font-size:12px;" onclick="addSearchRow('AND')">+ Add Search</button>
+            <button type="button" class="secondary" style="padding:3px 10px; font-size:12px;" onclick="removeLastSearchRow()">Remove Last</button>
+        </div>
+        <div class="actions-group">
+            <select id="direction" onchange="runSearch()" style="padding:5px 10px; font-size:12px;">
+                <option value="">Todas las direcciones</option>
+                <option value="ServerToClient">ServerToClient (SMSG)</option>
+                <option value="ClientToServer">ClientToServer (CMSG)</option>
+            </select>
+            <button type="button" class="secondary" style="padding:5px 12px; font-size:12px;" onclick="clearSearch()">Limpiar filtros</button>
+        </div>
+    </div>
+    <div id="search-rows-container" style="display:flex; flex-direction:column; gap:8px;"></div>
+    <input type="hidden" id="opcode" value="">
+    <input type="hidden" id="search" value="">
 </div>
 
 <div id="home-view">
@@ -99,30 +109,7 @@
 </div>
 </div>
 </div>
-<script src="/static/app.js?v=30"></script>
-<div id="toast-container"></div></body>
+<div id="toast-container"></div>
+<script src="/static/app.js?v=38"></script>
+</body>
 </html>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

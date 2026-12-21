@@ -1,17 +1,93 @@
 ﻿from fastapi import APIRouter, Query
+import re
 import os
 from database import get_db, load_config
 from parser_engine import load_packets_list_on_demand
 
 router = APIRouter()
 
+def build_boolean_sql(query_str: str, table_alias: str, column_name: str, is_opcode: bool = False):
+    """Convierte expresiones con AND, OR, NOT en subconsultas EXISTS / NOT EXISTS sobre SQLite."""
+    q = (query_str or "").strip()
+    if not q:
+        return "", []
+
+    # Dividir por OR (case-insensitive)
+    or_groups = [g.strip() for g in re.split(r"\s+\bOR\b\s+", q, flags=re.IGNORECASE) if g.strip()]
+    or_clauses, params = [], []
+
+    for grp in or_groups:
+        # Dividir cada grupo OR por AND (o espacios entre tokens que no sean NOT)
+        tokens = [t.strip() for t in re.split(r"\s+\bAND\b\s+", grp, flags=re.IGNORECASE) if t.strip()]
+        and_clauses = []
+        for tok in tokens:
+            is_not = False
+            if re.match(r"^NOT\s+", tok, flags=re.IGNORECASE):
+                is_not = True
+                tok = re.sub(r"^NOT\s+", "", tok, flags=re.IGNORECASE).strip()
+            elif tok.startswith("-") and len(tok) > 1:
+                is_not = True
+                tok = tok[1:].strip()
+
+            if not tok:
+                continue
+
+            if is_opcode:
+                sub = f"EXISTS (SELECT 1 FROM file_opcodes fo JOIN opcodes o ON fo.opcode_id = o.id WHERE fo.file_id = f.id AND (o.opcode LIKE ? OR o.opcode_hex LIKE ?))"
+                params.extend([f"%{tok}%", f"%{tok}%"])
+            else:
+                # Si el usuario pone "Spell:1234" o "Unit:500" (alias de Entry), buscar tambien variantes equivalentes
+                sub = f"EXISTS (SELECT 1 FROM file_entities fe WHERE fe.file_id = f.id AND fe.entity LIKE ?)"
+                params.append(f"%{tok}%")
+
+            and_clauses.append(f"NOT {sub}" if is_not else sub)
+
+        if and_clauses:
+            or_clauses.append("(" + " AND ".join(and_clauses) + ")")
+
+    if not or_clauses:
+        return "", []
+    return " AND (" + " OR ".join(or_clauses) + ")", params
+
+def match_boolean_text(query_str: str, text_target: str) -> bool:
+    """Evalua AND, OR, NOT sobre un texto en memoria (para filtrar paquetes dentro de un sniff abierto)."""
+    q = (query_str or "").strip()
+    if not q:
+        return True
+    target_low = text_target.lower()
+    or_groups = [g.strip() for g in re.split(r"\s+\bOR\b\s+", q, flags=re.IGNORECASE) if g.strip()]
+    for grp in or_groups:
+        tokens = [t.strip() for t in re.split(r"\s+\bAND\b\s+", grp, flags=re.IGNORECASE) if t.strip()]
+        all_ok = True
+        for tok in tokens:
+            is_not = False
+            if re.match(r"^NOT\s+", tok, flags=re.IGNORECASE):
+                is_not = True
+                tok = re.sub(r"^NOT\s+", "", tok, flags=re.IGNORECASE).strip()
+            elif tok.startswith("-") and len(tok) > 1:
+                is_not = True
+                tok = tok[1:].strip()
+            if not tok:
+                continue
+            found = tok.lower() in target_low
+            if (is_not and found) or (not is_not and not found):
+                all_ok = False
+                break
+        if all_ok:
+            return True
+    return False
+
 @router.get("/api/opcode-suggestions")
 def get_opcode_suggestions(q: str = Query("")):
     term = q.strip()
-    if not term:
+    # Extraer la ultima palabra tras AND/OR/NOT para autocompletar incluso en busquedas compuestas
+    last_tok = re.split(r"\b(?:AND|OR|NOT)\b", term, flags=re.IGNORECASE)[-1].strip()
+    if last_tok.startswith("-"):
+        last_tok = last_tok[1:].strip()
+    if not last_tok:
         return {"suggestions": list()}
     conn = get_db()
-    rows = [dict(r) for r in conn.execute("SELECT DISTINCT opcode, opcode_hex, direction FROM opcodes WHERE opcode LIKE ? OR opcode_hex LIKE ? ORDER BY CASE WHEN opcode LIKE ? THEN 0 ELSE 1 END, opcode ASC LIMIT 30", (f"%{term}%", f"%{term}%", f"{term}%")).fetchall()]
+    rows = [dict(r) for r in conn.execute("SELECT DISTINCT opcode, opcode_hex, direction FROM opcodes WHERE opcode LIKE ? OR opcode_hex LIKE ? ORDER BY CASE WHEN opcode LIKE ? THEN 0 ELSE 1 END, opcode ASC LIMIT 30", (f"%{last_tok}%", f"%{last_tok}%", f"{last_tok}%")).fetchall()]
     conn.close()
     return {"suggestions": rows}
 
@@ -25,22 +101,18 @@ def get_expansion_counts(opcode: str = Query(""), search: str = Query(""), direc
         counts["all"] = c.execute("SELECT COUNT(*) FROM sniff_files").fetchone()[0]
         conn.close()
         return {"counts": counts, "filtered": False}
-    q = "SELECT DISTINCT f.id, f.expansion FROM sniff_files f"
+
+    q = "SELECT f.id, f.expansion FROM sniff_files f WHERE 1=1"
     p = list()
-    if opcode.strip() or direction.strip():
-        q += " JOIN file_opcodes fo ON f.id = fo.file_id JOIN opcodes o ON fo.opcode_id = o.id"
-    if search.strip():
-        q += " JOIN file_entities fe ON f.id = fe.file_id"
-    q += " WHERE 1=1"
-    if opcode.strip():
-        q += " AND (o.opcode LIKE ? OR o.opcode_hex LIKE ?)"
-        p.extend([f"%{opcode.strip()}%", f"%{opcode.strip()}%"])
+    op_sql, op_p = build_boolean_sql(opcode, "fo", "opcode", is_opcode=True)
+    ent_sql, ent_p = build_boolean_sql(search, "fe", "entity", is_opcode=False)
+    q += op_sql + ent_sql
+    p.extend(op_p + ent_p)
+
     if direction.strip():
-        q += " AND o.direction = ?"
+        q += " AND EXISTS (SELECT 1 FROM file_opcodes fo2 JOIN opcodes o2 ON fo2.opcode_id = o2.id WHERE fo2.file_id = f.id AND o2.direction = ?)"
         p.append(direction.strip())
-    if search.strip():
-        q += " AND fe.entity LIKE ?"
-        p.append(f"%{search.strip()}%")
+
     counts = {"all": 0}
     for r in c.execute(q, p).fetchall():
         counts[r["expansion"]] = counts.get(r["expansion"], 0) + 1
@@ -60,11 +132,9 @@ def get_patch_counts(expansion: str = Query("")):
 def search_files_with_matches(expansion: str = Query(""), patch: str = Query(""), opcode: str = Query(""), search: str = Query(""), direction: str = Query("")):
     conn = get_db()
     c = conn.cursor()
-    has_op, has_ent = bool(opcode.strip() or direction.strip()), bool(search.strip())
-    q = "SELECT f.id, f.filename, f.expansion, f.patch, f.parsed_at, SUM(fo.pkt_count) as match_count FROM sniff_files f JOIN file_opcodes fo ON f.id = fo.file_id JOIN opcodes o ON fo.opcode_id = o.id" if has_op else "SELECT f.id, f.filename, f.expansion, f.patch, f.parsed_at, COALESCE((SELECT SUM(pkt_count) FROM file_opcodes WHERE file_id = f.id), 0) as match_count FROM sniff_files f"
-    if has_ent:
-        q += " JOIN file_entities fe ON f.id = fe.file_id"
-    q += " WHERE 1=1"
+    has_filter = bool(opcode.strip() or search.strip() or direction.strip())
+
+    q = "SELECT f.id, f.filename, f.expansion, f.patch, f.parsed_at, COALESCE((SELECT SUM(pkt_count) FROM file_opcodes WHERE file_id = f.id), 0) as match_count FROM sniff_files f WHERE 1=1"
     p = list()
     if expansion and expansion != "all":
         q += " AND f.expansion = ?"
@@ -72,19 +142,21 @@ def search_files_with_matches(expansion: str = Query(""), patch: str = Query("")
     if patch:
         q += " AND f.patch = ?"
         p.append(patch)
-    if opcode.strip():
-        q += " AND (o.opcode LIKE ? OR o.opcode_hex LIKE ?)"
-        p.extend([f"%{opcode.strip()}%", f"%{opcode.strip()}%"])
+
+    op_sql, op_p = build_boolean_sql(opcode, "fo", "opcode", is_opcode=True)
+    ent_sql, ent_p = build_boolean_sql(search, "fe", "entity", is_opcode=False)
+    q += op_sql + ent_sql
+    p.extend(op_p + ent_p)
+
     if direction.strip():
-        q += " AND o.direction = ?"
+        q += " AND EXISTS (SELECT 1 FROM file_opcodes fo2 JOIN opcodes o2 ON fo2.opcode_id = o2.id WHERE fo2.file_id = f.id AND o2.direction = ?)"
         p.append(direction.strip())
-    if has_ent:
-        q += " AND fe.entity LIKE ?"
-        p.append(f"%{search.strip()}%")
-    q += " GROUP BY f.id ORDER BY f.filename ASC"
+
+    q += " ORDER BY f.filename ASC"
     res = [dict(r) for r in c.execute(q, p).fetchall()]
     conn.close()
-    return {"files": res, "filtered": has_op or has_ent}
+    return {"files": res, "filtered": has_filter}
+
 @router.get("/api/packets")
 def search_packets(file_id: str = Query(""), opcode: str = Query(""), search: str = Query(""), direction: str = Query(""), limit: int = Query(50, le=500), offset: int = Query(0)):
     if not file_id:
@@ -93,8 +165,12 @@ def search_packets(file_id: str = Query(""), opcode: str = Query(""), search: st
     print(f">>> Abriendo sniff ID={fid} bajo demanda...", flush=True)
     all_pkts = load_packets_list_on_demand(fid)
     print(f"<<< Sniff ID={fid} cargado: {len(all_pkts):,} paquetes.", flush=True)
-    op_low, s_low = opcode.strip().lower(), search.strip().lower()
-    matched = [pkt for pkt in all_pkts if (not op_low or op_low in pkt["opcode"].lower() or op_low in pkt["opcode_hex"].lower()) and (not direction or pkt["direction"] == direction) and (not s_low or s_low in pkt["payload"].lower())]
+    matched = [
+        pkt for pkt in all_pkts
+        if match_boolean_text(opcode, f"{pkt['opcode']} {pkt['opcode_hex']}")
+        and (not direction or pkt["direction"] == direction)
+        and match_boolean_text(search, pkt["payload"])
+    ]
     return {"packets": matched[offset : offset + limit], "total_in_file": len(all_pkts), "total_matched": len(matched)}
 
 @router.get("/api/duplicates")

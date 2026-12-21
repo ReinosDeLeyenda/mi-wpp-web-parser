@@ -1,4 +1,4 @@
-﻿function showToast(msg, type = 'info', duration = 6000) {
+function showToast(msg, type = 'info', duration = 6000) {
     const container = document.getElementById('toast-container');
     if (!container) { console.warn(msg); return; }
     const div = document.createElement('div');
@@ -131,7 +131,7 @@ function showHome() {
     renderExpansions();
 }
 
-function clearSearch() { document.getElementById('opcode').value = ''; document.getElementById('search').value = ''; document.getElementById('direction').value = ''; runSearch(); }
+function clearSearch() { document.getElementById('opcode').value = ''; document.getElementById('search').value = ''; document.getElementById('direction').value = ''; const et = document.getElementById('entity_type'); if (et) et.value = ''; const co = document.getElementById('common_opcodes'); if (co) co.value = ''; runSearch(); }
 function runSearch() { if (!selectedExpansion) renderExpansions(); else if (selectedFileId) loadPackets(0); else loadMatchingFiles(); }
 function backToFilesList() { selectedFileId = ''; selectedFileName = ''; document.getElementById('packets-section').classList.add('hidden'); document.getElementById('files-list-section').classList.remove('hidden'); loadMatchingFiles(); }
 function openParsedFile(fileId, fileName) { selectedFileId = fileId; selectedFileName = fileName; document.getElementById('files-list-section').classList.add('hidden'); document.getElementById('packets-section').classList.remove('hidden'); document.getElementById('selected-file-title').innerText = `Archivo: ${fileName}`; loadPackets(0); }
@@ -445,4 +445,189 @@ fetch('/api/settings?t=' + Date.now(), { cache: 'no-store' })
     .catch(() => {});
 
 
+const ENTRY_TYPES = [
+    { val: '', label: 'None (Texto libre)', ph: 'Texto libre (GUID, texto...)' },
+    { val: 'Spell:', label: 'Spell', ph: 'ID de Spell (ej. 133)...' },
+    { val: 'Map:', label: 'Map', ph: 'ID de Map (ej. 571)...' },
+    { val: 'LFGDungeon:', label: 'LFGDungeon', ph: 'ID de LFGDungeon...' },
+    { val: 'Battleground:', label: 'Battleground', ph: 'ID de Battleground...' },
+    { val: 'Entry:', label: 'Unit', ph: 'Entry de Criatura / NPC...' },
+    { val: 'GameObject:', label: 'GameObject', ph: 'Entry de GameObject...' },
+    { val: 'Item:', label: 'Item', ph: 'ID de Item...' },
+    { val: 'Quest:', label: 'Quest', ph: 'ID de Quest...' },
+    { val: 'PageText:', label: 'PageText', ph: 'ID de PageText...' },
+    { val: 'NpcText:', label: 'NpcText', ph: 'ID de NpcText...' },
+    { val: 'Gossip:', label: 'Gossip', ph: 'ID de Gossip...' },
+    { val: 'Zone:', label: 'Zone', ph: 'ID de Zone...' },
+    { val: 'Area:', label: 'Area', ph: 'ID de Area...' },
+    { val: 'Phase:', label: 'Phase', ph: 'ID de Phase...' },
+    { val: 'Player:', label: 'Player', ph: 'Nombre o GUID de Player...' },
+    { val: 'OPCODE_NAME', label: 'Opcode Name', ph: 'Nombre de Opcode (ej. SMSG_SPELL_GO)...' },
+    { val: 'OPCODE_NUM', label: 'Opcode Number', ph: 'ID Hex o Numero (ej. 0x01EC)...' }
+];
 
+let searchRowsState = [{ type: '', value: '', op: '' }];
+
+function renderSearchRows() {
+    const container = document.getElementById('search-rows-container');
+    if (!container) return;
+    container.innerHTML = '';
+
+    searchRowsState.forEach((row, idx) => {
+        const div = document.createElement('div');
+        div.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
+
+        const selType = document.createElement('select');
+        selType.style.cssText = 'width:185px; flex-shrink:0;';
+        ENTRY_TYPES.forEach(t => {
+            const opt = document.createElement('option');
+            opt.value = t.val;
+            opt.textContent = t.label;
+            if (t.val === row.type) opt.selected = true;
+            selType.appendChild(opt);
+        });
+        selType.onchange = () => {
+            searchRowsState[idx].type = selType.value;
+            renderSearchRows();
+            syncSearchQueries(true);
+        };
+
+        const wrap = document.createElement('div');
+        wrap.className = 'autocomplete-wrap';
+        wrap.style.cssText = 'flex:1; min-width:240px; position:relative;';
+
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.autocomplete = 'off';
+        inp.style.cssText = 'width:100%; box-sizing:border-box;' + ((row.type === 'OPCODE_NAME' || row.type === 'OPCODE_NUM') ? ' font-family:monospace;' : '');
+        const meta = ENTRY_TYPES.find(t => t.val === row.type) || ENTRY_TYPES[0];
+        inp.placeholder = meta.ph;
+        inp.value = row.value;
+
+        const dd = document.createElement('div');
+        dd.className = 'autocomplete-list hidden';
+
+        inp.oninput = () => {
+            searchRowsState[idx].value = inp.value;
+            if (row.type === 'OPCODE_NAME' || row.type === 'OPCODE_NUM') {
+                fetchRowOpcodeSuggestions(inp.value, dd, idx, inp);
+            } else {
+                dd.classList.add('hidden');
+            }
+            syncSearchQueries(false);
+        };
+        inp.onfocus = () => {
+            if ((row.type === 'OPCODE_NAME' || row.type === 'OPCODE_NUM') && inp.value.trim()) {
+                fetchRowOpcodeSuggestions(inp.value, dd, idx, inp);
+            }
+        };
+        document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) dd.classList.add('hidden'); });
+
+        wrap.appendChild(inp);
+        wrap.appendChild(dd);
+
+        const selOp = document.createElement('select');
+        selOp.style.cssText = 'width:120px; flex-shrink:0; border-color:' + (row.op ? '#f8b700' : '#333a48') + ';';
+        [['', '-- Fin --'], ['AND', 'AND'], ['OR', 'OR'], ['NOT', 'AND NOT']].forEach(([v, lbl]) => {
+            const o = document.createElement('option');
+            o.value = v;
+            o.textContent = lbl;
+            if (v === row.op) o.selected = true;
+            selOp.appendChild(o);
+        });
+        selOp.onchange = () => {
+            searchRowsState[idx].op = selOp.value;
+            if (selOp.value && idx === searchRowsState.length - 1) {
+                searchRowsState.push({ type: '', value: '', op: '' });
+            } else if (!selOp.value && idx < searchRowsState.length - 1) {
+                searchRowsState = searchRowsState.slice(0, idx + 1);
+            }
+            renderSearchRows();
+            syncSearchQueries(true);
+        };
+
+        div.appendChild(selType);
+        div.appendChild(wrap);
+        div.appendChild(selOp);
+        container.appendChild(div);
+    });
+}
+
+async function fetchRowOpcodeSuggestions(q, dd, idx, inp) {
+    const term = q.trim();
+    if (!term) { dd.classList.add('hidden'); return; }
+    try {
+        const r = await fetch('/api/opcode-suggestions?q=' + encodeURIComponent(term));
+        const d = await r.json();
+        if (!d.suggestions || d.suggestions.length === 0) { dd.classList.add('hidden'); return; }
+        dd.innerHTML = '';
+        d.suggestions.forEach(s => {
+            const item = document.createElement('div');
+            item.className = 'autocomplete-item';
+            const dirTag = s.direction === 'ServerToClient' ? '<span class="SMSG">SMSG</span>' : '<span class="CMSG">CMSG</span>';
+            item.innerHTML = `<span>${dirTag} <strong>${esc(s.opcode)}</strong></span><span style="color:#888; font-family:monospace;">${esc(s.opcode_hex)}</span>`;
+            item.onclick = () => {
+                const chosen = (searchRowsState[idx].type === 'OPCODE_NUM') ? s.opcode_hex : s.opcode;
+                searchRowsState[idx].value = chosen;
+                inp.value = chosen;
+                dd.classList.add('hidden');
+                syncSearchQueries(true);
+            };
+            dd.appendChild(item);
+        });
+        dd.classList.remove('hidden');
+    } catch (e) {}
+}
+
+function syncSearchQueries(immediate) {
+    let opParts = [];
+    let entParts = [];
+    let pendingOp = '';
+
+    searchRowsState.forEach(r => {
+        const val = r.value.trim();
+        if (!val) {
+            pendingOp = r.op || pendingOp;
+            return;
+        }
+        const isOp = (r.type === 'OPCODE_NAME' || r.type === 'OPCODE_NUM');
+        const term = isOp ? val : (r.type && !val.toLowerCase().startsWith(r.type.toLowerCase()) ? (r.type + val) : val);
+
+        if (isOp) {
+            if (opParts.length > 0) opParts.push(pendingOp || 'AND');
+            else if (pendingOp === 'NOT') opParts.push('NOT');
+            opParts.push(term);
+        } else {
+            if (entParts.length > 0) entParts.push(pendingOp || 'AND');
+            else if (pendingOp === 'NOT') entParts.push('NOT');
+            entParts.push(term);
+        }
+        pendingOp = r.op || 'AND';
+    });
+
+    document.getElementById('opcode').value = opParts.join(' ');
+    document.getElementById('search').value = entParts.join(' ');
+    if (immediate) runSearch();
+    else debouncedSearch();
+}
+
+function addSearchRow(op = 'AND') {
+    if (searchRowsState.length > 0 && !searchRowsState[searchRowsState.length - 1].op) {
+        searchRowsState[searchRowsState.length - 1].op = op;
+    }
+    searchRowsState.push({ type: '', value: '', op: '' });
+    renderSearchRows();
+}
+
+function removeLastSearchRow() {
+    if (searchRowsState.length > 1) {
+        searchRowsState.pop();
+        searchRowsState[searchRowsState.length - 1].op = '';
+        renderSearchRows();
+        syncSearchQueries(true);
+    }
+}
+
+window.addSearchRow = addSearchRow;
+window.removeLastSearchRow = removeLastSearchRow;
+renderSearchRows();
