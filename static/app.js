@@ -1,4 +1,16 @@
-﻿let EXPANSIONS = [];
+﻿function showToast(msg, type = 'info', duration = 6000) {
+    const container = document.getElementById('toast-container');
+    if (!container) { console.warn(msg); return; }
+    const div = document.createElement('div');
+    div.className = `toast-msg ${type}`;
+    div.innerHTML = `<div style="white-space:pre-line; line-height:1.4;">${esc(msg)}</div><button class="toast-close" onclick="this.parentElement.remove()">✕</button>`;
+    container.appendChild(div);
+    if (duration > 0) {
+        setTimeout(() => { if (div.parentElement) div.remove(); }, duration);
+    }
+}
+
+let EXPANSIONS = [];
 let SUB_PATCHES = {};
 let versionsLoadedPromise = fetch('/api/versions?t=' + Date.now(), { cache: 'no-store' })
     .then(r => r.json())
@@ -156,14 +168,14 @@ async function loadSettings() {
         const r = await fetch('/api/settings?t=' + Date.now(), { cache: 'no-store' });
         const d = await r.json();
         if (d.config_error) {
-            alert('Aviso de integridad en config.json:\n' + d.config_error + '\n\nRevisa las comas/llaves del archivo o guarda las rutas de nuevo.');
+            showToast('Aviso de integridad en config.json:\n' + d.config_error, 'error', 12000);
         }
         setFieldPath('cfg_wpp', d.wpp_path); setFieldPath('cfg_sniffs', d.sniffs_dir); setFieldPath('cfg_temp', d.temp_dir);
         const wEl = document.getElementById('cfg_workers'); if (wEl) wEl.value = d.workers || 8; const rEl = document.getElementById('cfg_ram'); if (rEl) rEl.value = d.max_ram_gb || 8;
         loadLocalSniffs('');
-    } catch (e) { alert('Error cargando configuracion: ' + e); }
+    } catch (e) { showToast('Error cargando configuracion: ' + e, 'error'); }
 }
-async function saveSettings() { await fetch('/api/settings', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ wpp_path: realPaths.cfg_wpp, sniffs_dir: realPaths.cfg_sniffs, temp_dir: realPaths.cfg_temp, workers: parseInt(document.getElementById('cfg_workers')?.value || '8', 10), max_ram_gb: parseFloat(document.getElementById('cfg_ram')?.value || '8') }) }); alert('Configuracion guardada'); loadLocalSniffs(''); }
+async function saveSettings() { await fetch('/api/settings', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ wpp_path: realPaths.cfg_wpp, sniffs_dir: realPaths.cfg_sniffs, temp_dir: realPaths.cfg_temp, workers: parseInt(document.getElementById('cfg_workers')?.value || '8', 10), max_ram_gb: parseFloat(document.getElementById('cfg_ram')?.value || '8') }) }); showToast('Configuracion guardada'); loadLocalSniffs(''); }
 async function changeFileExpansion(fileId, newExp) { await fetch(`/api/files/${fileId}/expansion?expansion=${newExp}`, { method: 'PATCH' }); renderExpansions(); if (selectedExpansion) loadMatchingFiles(); }
 function goUpFolder() { if (!currentSubpath) return; const parts = currentSubpath.split(/[\\/]/); parts.pop(); loadLocalSniffs(parts.join('\\')); }
 function updateSelectionUI() { const checked = document.querySelectorAll('.item-chk:checked'); const btn = document.getElementById('btn-parse-selected'); if (btn) { btn.disabled = checked.length === 0; btn.innerText = checked.length > 0 ? `Parsear Seleccionados (${checked.length})` : 'Parsear Seleccionados'; } }
@@ -312,7 +324,7 @@ async function parseSelected(btn) {
     try {
         const r = await fetch('/api/parse-selected', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ paths }) });
         const d = await r.json();
-        if (!r.ok) alert('Error: ' + (d.detail || 'Fallo al procesar'));
+        if (!r.ok) showToast('Error: ' + (d.detail || 'Fallo al procesar'));
         else {
             showParseSummary(d);
             loadLocalSniffs(currentSubpath); renderExpansions(); if (selectedExpansion) loadMatchingFiles();
@@ -325,7 +337,7 @@ async function parseSniff(fn, btn) {
     startProgressPolling();
     try {
         const r = await fetch('/api/parse?filename=' + encodeURIComponent(fn), { method: 'POST' }); const d = await r.json();
-        if (!r.ok) alert('Error: ' + d.detail);
+        if (!r.ok) showToast('Error: ' + d.detail);
         else {
             showParseSummary(d);
             loadLocalSniffs(currentSubpath); renderExpansions(); if (selectedExpansion) loadMatchingFiles();
@@ -339,7 +351,7 @@ async function parseAll(onlyNew, btn) {
     startProgressPolling();
     try {
         const r = await fetch(`/api/parse-all?only_new=${onlyNew}&subpath=${encodeURIComponent(currentSubpath)}`, { method: 'POST' }); const d = await r.json();
-        if (!r.ok) alert('Error: ' + d.detail);
+        if (!r.ok) showToast('Error: ' + d.detail);
         else {
             showParseSummary(d);
             loadLocalSniffs(currentSubpath); renderExpansions(); if (selectedExpansion) loadMatchingFiles();
@@ -427,9 +439,10 @@ fetch('/api/settings?t=' + Date.now(), { cache: 'no-store' })
     .then(r => r.json())
     .then(d => {
         if (d.config_error) {
-            alert('Aviso de integridad en config.json:\n' + d.config_error + '\n\nRevisa el archivo o guarda las rutas de nuevo en Configuracion.');
+            showToast('Aviso de integridad en config.json:\n' + d.config_error, 'error', 12000);
         }
     })
     .catch(() => {});
+
 
 

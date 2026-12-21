@@ -115,6 +115,16 @@ def shutdown_server():
     threading.Thread(target=lambda: (time.sleep(0.3), os._exit(0)), daemon=True).start()
     return {"status": "shutting_down"}
 
+@app.on_event("startup")
+async def _configure_win_loop():
+    if sys.platform == "win32":
+        loop = asyncio.get_running_loop()
+        def _silence_win_sock_err(l, context):
+            exc = context.get("exception")
+            if isinstance(exc, OSError) and getattr(exc, "winerror", None) == 10022:
+                return
+            l.default_exception_handler(context)
+        loop.set_exception_handler(_silence_win_sock_err)
 app.include_router(parse_routes.router)
 app.include_router(search_routes.router)
 
@@ -122,4 +132,5 @@ app.include_router(search_routes.router)
 def index():
     with open("index.html", "r", encoding="utf-8") as f:
         return f.read()
+
 
