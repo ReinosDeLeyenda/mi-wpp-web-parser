@@ -1,4 +1,24 @@
-﻿from concurrent.futures import ThreadPoolExecutor, as_completed
+﻿import gc
+import time
+
+def get_process_ram_gb() -> float:
+    try:
+        if os.name == "nt":
+            import ctypes
+            class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+                _fields_ = [("cb", ctypes.c_ulong), ("PageFaultCount", ctypes.c_ulong),
+                            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                            ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+            pmc = PROCESS_MEMORY_COUNTERS()
+            pmc.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
+            if ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(), ctypes.byref(pmc), pmc.cb):
+                return pmc.WorkingSetSize / (1024 ** 3)
+    except Exception:
+        pass
+    return 0.0
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from fastapi import APIRouter, Query, HTTPException
 from fastapi.responses import FileResponse
@@ -120,7 +140,8 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
         unique_files = pending
 
     t0 = datetime.now()
-    workers = max(1, min(64, int(cfg.get("workers", 8))))
+    workers = max(1, int(cfg.get("workers", 8)))
+    max_ram_gb = max(1.0, float(cfg.get("max_ram_gb", 8.0)))
     print(f">>> INICIO bloque ({workers} hilos): {len(unique_files)} pendientes (omitidos: {skipped_count})", flush=True)
     PARSE_PROGRESS.update({"active": True, "current": 0, "total": len(unique_files), "sub_pct": 0.05, "current_file": "", "packets": 0})
     total_pkts, ok, errors, processed_list, cancelled = 0, 0, [], [], False
@@ -223,3 +244,4 @@ def update_file_expansion(file_id: int, expansion: str = Query(...)):
     conn.commit()
     conn.close()
     return {"status": "ok"}
+

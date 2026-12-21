@@ -11,21 +11,40 @@ from parsers.txt_pkt_handler import IGNORED_OPCODES, HEADER_REGEX, ENTITY_REGEX,
 ON_DEMAND_CACHE = {}
 PARSE_PROGRESS = {"active": False, "current": 0, "total": 0, "sub_pct": 0.0, "current_file": "", "packets": 0}
 
-def _upsert_sniff_file(db_filename: str, exp_code: str, patch_code: str) -> int:
+def _commit_parsed_data(db_filename: str, exp_code: str, patch_code: str, raw_op_counts: dict, entities_set: set):
+    """Abre SQLite unicamente unos milisegundos bajo DB_WRITE_LOCK para guardar todo el archivo."""
     with DB_WRITE_LOCK:
         conn = get_db()
-        c = conn.cursor()
-        c.execute("SELECT id FROM sniff_files WHERE filename = ?", (db_filename,))
-        row = c.fetchone()
-        if row:
-            c.execute("UPDATE sniff_files SET expansion = ?, patch = ? WHERE id = ?", (exp_code, patch_code, row[0]))
-            fid = row[0]
-        else:
-            c.execute("INSERT INTO sniff_files (filename, expansion, patch) VALUES (?, ?, ?)", (db_filename, exp_code, patch_code))
-            fid = c.lastrowid
-        conn.commit()
-        conn.close()
-        return fid
+        try:
+            c = conn.cursor()
+            c.execute("SELECT id FROM sniff_files WHERE filename = ?", (db_filename,))
+            row = c.fetchone()
+            if row:
+                c.execute("UPDATE sniff_files SET expansion = ?, patch = ? WHERE id = ?", (exp_code, patch_code, row[0]))
+                file_id = row[0]
+            else:
+                c.execute("INSERT INTO sniff_files (filename, expansion, patch) VALUES (?, ?, ?)", (db_filename, exp_code, patch_code))
+                file_id = c.lastrowid
+
+            opcode_cache = {}
+            op_counts_by_id = {}
+            for (direction, opcode, opcode_hex), cnt in raw_op_counts.items():
+                key = (direction, opcode, opcode_hex)
+                if key not in opcode_cache:
+                    c.execute("INSERT OR IGNORE INTO opcodes (direction, opcode, opcode_hex) VALUES (?, ?, ?)", key)
+                    c.execute("SELECT id FROM opcodes WHERE direction=? AND opcode=? AND opcode_hex=?", key)
+                    opcode_cache[key] = c.fetchone()[0]
+                op_counts_by_id[opcode_cache[key]] = cnt
+
+            c.execute("DELETE FROM file_opcodes WHERE file_id = ?", (file_id,))
+            c.execute("DELETE FROM file_entities WHERE file_id = ?", (file_id,))
+            if op_counts_by_id:
+                c.executemany("INSERT INTO file_opcodes (file_id, opcode_id, pkt_count) VALUES (?, ?, ?)", [(file_id, oid, cnt) for oid, cnt in op_counts_by_id.items()])
+            if entities_set:
+                c.executemany("INSERT INTO file_entities (file_id, entity) VALUES (?, ?)", [(file_id, ent) for ent in entities_set])
+            conn.commit()
+        finally:
+            conn.close()
 
 def index_sqlite_to_db(sqlite_path: str, db_filename: str) -> int:
     if is_raw_binary_sqlite(sqlite_path):
@@ -38,27 +57,22 @@ def index_sqlite_to_db(sqlite_path: str, db_filename: str) -> int:
 
     rows, build_hint = read_sqlite_sniff_rows(sqlite_path)
     exp_code, patch_code = detect_expansion_and_patch(f"{db_filename} {build_hint}")
-    file_id = _upsert_sniff_file(db_filename, exp_code, patch_code)
-    conn = get_db()
-    c = conn.cursor()
-    opcode_cache, op_counts, entities_set, total = {}, {}, set(), 0
+    raw_op_counts, entities_set, total = {}, set(), 0
     for _, direction, opcode, opcode_hex, _, payload in rows:
-        if opcode in IGNORED_OPCODES: continue
-        op_id = get_or_create_opcode(c, opcode_cache, direction, opcode, opcode_hex)
-        op_counts[op_id] = op_counts.get(op_id, 0) + 1
+        if opcode in IGNORED_OPCODES:
+            continue
+        k_op = (direction, opcode, opcode_hex)
+        raw_op_counts[k_op] = raw_op_counts.get(k_op, 0) + 1
         for k, v in ENTITY_REGEX.findall(payload):
             entities_set.add(f"{k}:{v}")
         total += 1
-    save_grouped_index(file_id, op_counts, entities_set, conn)
-    conn.close()
+
+    _commit_parsed_data(db_filename, exp_code, patch_code, raw_op_counts, entities_set)
     return total
 
 def index_txt_to_db(txt_path: str, db_filename: str) -> int:
     exp_code, patch_code = detect_expansion_from_header(txt_path, db_filename)
-    file_id = _upsert_sniff_file(db_filename, exp_code, patch_code)
-    conn = get_db()
-    c = conn.cursor()
-    opcode_cache, op_counts, entities_set, active, total = {}, {}, set(), False, 0
+    raw_op_counts, entities_set, active, total = {}, set(), False, 0
     file_size = max(1, os.path.getsize(txt_path))
     bytes_read, line_idx = 0, 0
     with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
@@ -73,15 +87,15 @@ def index_txt_to_db(txt_path: str, db_filename: str) -> int:
                 if opcode in IGNORED_OPCODES:
                     active = False
                     continue
-                op_id = get_or_create_opcode(c, opcode_cache, direction, opcode, opcode_hex)
-                op_counts[op_id] = op_counts.get(op_id, 0) + 1
+                k_op = (direction, opcode, opcode_hex)
+                raw_op_counts[k_op] = raw_op_counts.get(k_op, 0) + 1
                 active = True
                 total += 1
             elif active:
                 for k, v in ENTITY_REGEX.findall(line):
                     entities_set.add(f"{k}:{v}")
-    save_grouped_index(file_id, op_counts, entities_set, conn)
-    conn.close()
+
+    _commit_parsed_data(db_filename, exp_code, patch_code, raw_op_counts, entities_set)
     return total
 def extract_sniffs_from_archive(archive_path: str, work_dir: str) -> list:
     res = []

@@ -2,7 +2,7 @@
 .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #262a33; padding-bottom: 15px; }
 .panel { background: #181b22; padding: 15px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #2a2f3a; }
 .filters { display: flex; flex-wrap: wrap; gap: 10px; }
-.config-grid { display: grid; grid-template-columns: 1.2fr 1fr 1fr 110px auto; gap: 12px; align-items: end; }
+.config-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: end; margin-bottom: 20px; } @media (max-width: 760px) { .config-grid { grid-template-columns: 1fr; } }
 .field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: #aaa; }
 .input-group { display: flex; gap: 5px; }
 .input-group input { flex: 1; min-width: 0; }
@@ -30,7 +30,7 @@ button:disabled { background: #444; cursor: not-allowed; }
 pre { background: #101217; padding: 10px; border-radius: 4px; overflow-x: auto; font-size: 13px; color: #ccc; display: none; margin-top: 10px; }
 .packet.open pre { display: block; }
 .sniff-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #262a33; }
-.actions-group { display: flex; gap: 8px; align-items: center; }
+.actions-group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .badge { padding: 2px 8px; border-radius: 12px; font-size: 12px; background: #2e7d32; color: #fff; margin-left: 8px; }
 .hidden { display: none; }
 
@@ -42,3 +42,17 @@ pre { background: #101217; padding: 10px; border-radius: 4px; overflow-x: auto; 
 
 .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #f8b700; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: middle; margin-right: 8px; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+
+
+.input-group input { min-width: 0; }
+.sniff-item { flex-wrap: wrap; gap: 8px; }
+@media (max-width: 1280px) {
+    .container { padding: 14px; }
+    .search-box { gap: 8px; }
+    .search-box > div, .search-box > select, .search-box > button { flex: 1 1 180px; }
+    .expansion-grid { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 10px; }
+    .expansion-card img { height: 70px; }
+}
+
+

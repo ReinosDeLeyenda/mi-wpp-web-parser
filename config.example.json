@@ -2,5 +2,6 @@
     "wpp_path": "C:\\Tools\\WowPacketParser\\WowPacketParser.exe",
     "sniffs_dir": "D:\\WoW\\Sniffs",
     "temp_dir": "C:\\Tools\\WPPSniffExplorer\\temp",
-    "workers": 8
+    "workers": 8,
+    "max_ram_gb": 8
 }

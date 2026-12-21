@@ -159,11 +159,11 @@ async function loadSettings() {
             alert('Aviso de integridad en config.json:\n' + d.config_error + '\n\nRevisa las comas/llaves del archivo o guarda las rutas de nuevo.');
         }
         setFieldPath('cfg_wpp', d.wpp_path); setFieldPath('cfg_sniffs', d.sniffs_dir); setFieldPath('cfg_temp', d.temp_dir);
-        const wEl = document.getElementById('cfg_workers'); if (wEl) wEl.value = d.workers || 8;
+        const wEl = document.getElementById('cfg_workers'); if (wEl) wEl.value = d.workers || 8; const rEl = document.getElementById('cfg_ram'); if (rEl) rEl.value = d.max_ram_gb || 8;
         loadLocalSniffs('');
     } catch (e) { alert('Error cargando configuracion: ' + e); }
 }
-async function saveSettings() { await fetch('/api/settings', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ wpp_path: realPaths.cfg_wpp, sniffs_dir: realPaths.cfg_sniffs, temp_dir: realPaths.cfg_temp, workers: parseInt(document.getElementById('cfg_workers')?.value || '8', 10) }) }); alert('Configuracion guardada'); loadLocalSniffs(''); }
+async function saveSettings() { await fetch('/api/settings', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ wpp_path: realPaths.cfg_wpp, sniffs_dir: realPaths.cfg_sniffs, temp_dir: realPaths.cfg_temp, workers: parseInt(document.getElementById('cfg_workers')?.value || '8', 10), max_ram_gb: parseFloat(document.getElementById('cfg_ram')?.value || '8') }) }); alert('Configuracion guardada'); loadLocalSniffs(''); }
 async function changeFileExpansion(fileId, newExp) { await fetch(`/api/files/${fileId}/expansion?expansion=${newExp}`, { method: 'PATCH' }); renderExpansions(); if (selectedExpansion) loadMatchingFiles(); }
 function goUpFolder() { if (!currentSubpath) return; const parts = currentSubpath.split(/[\\/]/); parts.pop(); loadLocalSniffs(parts.join('\\')); }
 function updateSelectionUI() { const checked = document.querySelectorAll('.item-chk:checked'); const btn = document.getElementById('btn-parse-selected'); if (btn) { btn.disabled = checked.length === 0; btn.innerText = checked.length > 0 ? `Parsear Seleccionados (${checked.length})` : 'Parsear Seleccionados'; } }
@@ -431,4 +431,5 @@ fetch('/api/settings?t=' + Date.now(), { cache: 'no-store' })
         }
     })
     .catch(() => {});
+
 

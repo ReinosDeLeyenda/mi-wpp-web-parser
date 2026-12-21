@@ -41,7 +41,22 @@ if _boot_cfg.get("config_error"):
     print("Corrige config.json o vuelve a guardar tus rutas en la web.", flush=True)
     print("============================================================", flush=True)
 else:
-    print(f"Configuracion cargada OK (Hilos: {_boot_cfg.get('workers', 8)})", flush=True)
+    print(f"Configuracion cargada OK (Hilos: {_boot_cfg.get('workers', 8)} | RAM Max: {_boot_cfg.get('max_ram_gb', 8)} GB)", flush=True)
+def apply_memory_limit(max_gb: float):
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        max_bytes = int(max(1.0, float(max_gb)) * (1024 ** 3))
+        min_bytes = min(256 * 1024 * 1024, max_bytes // 4)
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetCurrentProcess()
+        # QUOTA_LIMITS_HARDWS_MAX_ENABLE = 0x00000004
+        kernel32.SetProcessWorkingSetSizeEx(handle, ctypes.c_size_t(min_bytes), ctypes.c_size_t(max_bytes), ctypes.c_ulong(0x00000004))
+    except Exception:
+        pass
+
+apply_memory_limit(_boot_cfg.get("max_ram_gb", 8.0))
 
 app = FastAPI()
 os.makedirs("logos", exist_ok=True)
@@ -61,6 +76,7 @@ class SettingsModel(BaseModel):
     sniffs_dir: str
     temp_dir: str
     workers: int = 8
+    max_ram_gb: float = 8.0
 
 @app.get("/api/versions")
 def api_get_versions():
@@ -72,7 +88,8 @@ def api_get_settings():
 
 @app.post("/api/settings")
 def api_save_settings(settings: SettingsModel):
-    save_config(settings.wpp_path, settings.sniffs_dir, settings.temp_dir, settings.workers)
+    save_config(settings.wpp_path, settings.sniffs_dir, settings.temp_dir, settings.workers, settings.max_ram_gb)
+    apply_memory_limit(settings.max_ram_gb)
     return {"status": "ok"}
 
 @app.get("/api/browse-file")
@@ -105,3 +122,4 @@ app.include_router(search_routes.router)
 def index():
     with open("index.html", "r", encoding="utf-8") as f:
         return f.read()
+

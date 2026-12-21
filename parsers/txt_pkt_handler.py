@@ -18,6 +18,14 @@ ENTITY_REGEX = re.compile(
     re.IGNORECASE
 )
 
+def _is_raw_hexdump(txt_path: str) -> bool:
+    try:
+        with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
+            sample = "".join(f.readline() for _ in range(30))
+        return "| 00 01 02 03 04 05 06 07" in sample
+    except Exception:
+        return False
+
 def is_valid_wpp_txt(txt_path: str) -> bool:
     try:
         with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
@@ -35,11 +43,29 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str) -> str:
     if not wpp_path or not os.path.isfile(wpp_path):
         raise HTTPException(status_code=400, detail=f"WowPacketParser.exe no encontrado en: {wpp_path}")
     expected_txt = f"{os.path.splitext(pkt_path)[0]}_parsed.txt"
-    subprocess.run([wpp_path, pkt_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if not os.path.isfile(expected_txt):
+    res = subprocess.run([wpp_path, pkt_path], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    out_log = (res.stdout or "") + (res.stderr or "")
+
+    # Si el archivo .pkt esta vacio (0 paquetes), crear un .txt vacio valido para registrarlo con 0 pkts sin error
+    if "No packets parsed" in out_log:
+        with open(expected_txt, "w", encoding="utf-8") as f:
+            f.write(f"# Empty sniff: {os.path.basename(pkt_path)}\n")
+        return expected_txt
+
+    if not os.path.isfile(expected_txt) or _is_raw_hexdump(expected_txt):
         m = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", db_filename)
-        if m:
-            subprocess.run([wpp_path, f"--ClientBuild={m.group(1)}", pkt_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        build_try = m.group(1) if m else ""
+        if build_try.isdigit() and 12340 < int(build_try) <= 13500:
+            build_try = "12340"
+        if build_try:
+            if os.path.isfile(expected_txt):
+                os.remove(expected_txt)
+            subprocess.run([wpp_path, f"--ClientBuild={build_try}", pkt_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if (not os.path.isfile(expected_txt) or _is_raw_hexdump(expected_txt)) and ("V3" in db_filename.upper() or "WOW_3_" in db_filename.upper()):
+            if os.path.isfile(expected_txt):
+                os.remove(expected_txt)
+            subprocess.run([wpp_path, "--ClientBuild=12340", pkt_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     if not os.path.isfile(expected_txt):
         raise HTTPException(status_code=500, detail=f"WPP no pudo decodificar {os.path.basename(pkt_path)}")
     return expected_txt
@@ -62,3 +88,5 @@ def read_packets_from_txt(txt_path: str) -> list:
         if cur:
             packets_list.append({**cur, "payload": "\n".join(lines).strip()})
     return packets_list
+
+

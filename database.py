@@ -8,11 +8,12 @@ CONFIG_PATH = "config.json"
 DB_WRITE_LOCK = threading.Lock()
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=60.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript('''
         PRAGMA journal_mode = WAL;
         PRAGMA synchronous = NORMAL;
+        PRAGMA busy_timeout = 60000;
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS sniff_files (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -45,7 +46,7 @@ def get_db():
     return conn
 
 def load_config():
-    default_cfg = {"wpp_path": "", "sniffs_dir": "", "temp_dir": os.path.abspath("temp"), "workers": 8, "config_error": ""}
+    default_cfg = {"wpp_path": "", "sniffs_dir": "", "temp_dir": os.path.abspath("temp"), "workers": 8, "max_ram_gb": 8, "config_error": ""}
     if os.path.isfile(CONFIG_PATH):
         try:
             with open(CONFIG_PATH, "r", encoding="utf-8-sig") as f:
@@ -68,7 +69,7 @@ def load_config():
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
         conn.close()
         if rows:
-            migrated = {"wpp_path": "", "sniffs_dir": "", "temp_dir": os.path.abspath("temp"), "workers": 8}
+            migrated = {"wpp_path": "", "sniffs_dir": "", "temp_dir": os.path.abspath("temp"), "workers": 8, "max_ram_gb": 8}
             migrated.update({r["key"]: r["value"] for r in rows})
             with open(CONFIG_PATH, "w", encoding="utf-8") as f:
                 json.dump(migrated, f, indent=4, ensure_ascii=False)
@@ -76,12 +77,12 @@ def load_config():
     except Exception:
         pass
     return default_cfg
-def save_config(wpp_path: str, sniffs_dir: str, temp_dir: str, workers: int = 8):
+def save_config(wpp_path: str, sniffs_dir: str, temp_dir: str, workers: int = 8, max_ram_gb: float = 8.0):
     data = {
         "wpp_path": wpp_path.strip('" '),
         "sniffs_dir": sniffs_dir.strip('" '),
         "temp_dir": temp_dir.strip('" '),
-        "workers": max(1, min(64, int(workers or 8)))
+        "workers": max(1, int(workers or 8)), "max_ram_gb": max(1.0, float(max_ram_gb or 8.0))
     }
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=4, ensure_ascii=False)
@@ -107,4 +108,6 @@ def save_grouped_index(file_id: int, op_counts: dict, entities_set: set, conn):
         if entities_set:
             c.executemany("INSERT INTO file_entities (file_id, entity) VALUES (?, ?)", [(file_id, ent) for ent in entities_set])
         conn.commit()
+
+
 
