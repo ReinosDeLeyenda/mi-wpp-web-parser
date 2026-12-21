@@ -238,7 +238,7 @@ def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir
         elif rel_path.lower().endswith(".txt"):
             total += index_txt_to_db(src_file, rel_path)
         else:
-            temp_pkt = os.path.join(work_dir, os.path.basename(src_file))
+            temp_pkt = os.path.join(work_dir, "input" + os.path.splitext(src_file)[1].lower())
             shutil.copy2(src_file, temp_pkt)
             PARSE_PROGRESS["sub_pct"] = 0.25
             txt = run_wpp_decodifier(temp_pkt, rel_path, wpp_path)

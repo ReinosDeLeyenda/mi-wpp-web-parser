@@ -1,3 +1,4 @@
+import re
 import gc
 import time
 
@@ -142,12 +143,30 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
     t0 = datetime.now()
     workers = max(1, int(cfg.get("workers", 8)))
     max_ram_gb = max(1.0, float(cfg.get("max_ram_gb", 8.0)))
-    print(f">>> INICIO bloque ({workers} hilos): {len(unique_files)} pendientes (omitidos: {skipped_count})", flush=True)
+
+    file_sizes_map = {rp: (os.path.getsize(os.path.join(base_dir, rp)) if os.path.isfile(os.path.join(base_dir, rp)) else 0) for rp in unique_files}
+    total_batch_bytes = sum(file_sizes_map.values())
+    total_batch_mb = total_batch_bytes / (1024 * 1024)
+    batch_stats = {"done_bytes": 0}
+
+    print(f">>> INICIO bloque ({workers} hilos): {len(unique_files)} pendientes ({total_batch_mb:,.2f} MB totales | omitidos: {skipped_count})", flush=True)
     PARSE_PROGRESS.update({"active": True, "current": 0, "total": len(unique_files), "sub_pct": 0.05, "current_file": "", "packets": 0})
+
     total_pkts, ok, errors, processed_list, cancelled = 0, 0, [], [], False
     progress_lock = threading.Lock()
+    build_fail_counts = {}
+    ignored_builds = set()
+    skipped_by_build = 0
+
+    def extract_build_tag(p_str: str) -> str:
+        m = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", p_str)
+        return m.group(1) if m else ""
 
     def worker_task(rp: str):
+        b_tag = extract_build_tag(rp)
+        with progress_lock:
+            if b_tag and b_tag in ignored_builds:
+                return rp, 0, f"SKIP:{b_tag}"
         wait_tries = 0
         while not CANCEL_REQUESTED and wait_tries < 12 and get_process_ram_gb() > (max_ram_gb * 0.90):
             ON_DEMAND_CACHE.clear()
@@ -155,9 +174,18 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
             time.sleep(0.25)
             wait_tries += 1
         if CANCEL_REQUESTED:
-            return rp, None, "CANCELLED"
-        sz_mb = round(os.path.getsize(os.path.join(cfg["sniffs_dir"], rp)) / (1024 * 1024), 2) if os.path.isfile(os.path.join(cfg["sniffs_dir"], rp)) else 0; print(f"  -> [Iniciando] ({sz_mb} MB) {rp}", flush=True)
-        return rp, process_single_entry(rp, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"]), None
+            return rp, 0, "CANCEL"
+        with progress_lock:
+            if b_tag and b_tag in ignored_builds:
+                return rp, 0, f"SKIP:{b_tag}"
+        sz_mb = round(file_sizes_map.get(rp, 0) / (1024 * 1024), 2)
+        print(f"  -> [Iniciando] ({sz_mb} MB) {rp}", flush=True)
+        try:
+            pkts = process_single_entry(rp, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"])
+            return rp, int(pkts or 0), "OK"
+        except Exception as ex:
+            err_msg = str(getattr(ex, "detail", str(ex)))
+            return rp, 0, f"ERR:{err_msg}"
 
     try:
         with ThreadPoolExecutor(max_workers=workers) as executor:
@@ -167,34 +195,68 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                 if CANCEL_REQUESTED:
                     cancelled = True
                 try:
-                    _, p, flag = fut.result()
-                    if flag == "CANCELLED":
-                        continue
-                    with progress_lock:
-                        PARSE_PROGRESS["current"] += 1
+                    _, p, status = fut.result()
+                except Exception as e:
+                    p, status = 0, f"ERR:{e}"
+
+                if status == "CANCEL":
+                    continue
+
+                with progress_lock:
+                    PARSE_PROGRESS["current"] += 1
+                    cur_n, tot_n = PARSE_PROGRESS["current"], max(1, PARSE_PROGRESS["total"])
+                    f_bytes = file_sizes_map.get(rp, 0)
+                    batch_stats["done_bytes"] += f_bytes
+                    rem_bytes = max(0, total_batch_bytes - batch_stats["done_bytes"])
+                    done_mb = round(f_bytes / (1024 * 1024), 2)
+                    rem_mb = rem_bytes / (1024 * 1024)
+
+                    if status.startswith("SKIP:"):
+                        skipped_by_build += 1
+                        print(f"{cur_n}/{tot_n} | OMITIDO (Build {status[5:]}) | Restante: {rem_mb:,.1f} MB | {rp}", flush=True)
+                    elif status.startswith("ERR:"):
+                        err_txt = status[4:]
+                        errors.append(f"{rp}: {err_txt}")
+                        level_tag = "WARNING" if "Build NO Soportada." in err_txt else "ERROR"
+                        print(f"{cur_n}/{tot_n} | {level_tag}: {err_txt} | {rp}", flush=True)
+                        b_tag = extract_build_tag(rp)
+                        if b_tag:
+                            build_fail_counts[b_tag] = build_fail_counts.get(b_tag, 0) + 1
+                            if build_fail_counts[b_tag] >= 5 and b_tag not in ignored_builds:
+                                ignored_builds.add(b_tag)
+                                print(f">>> [AUTO-OMITIR] Build {b_tag} fallo 5 veces. Saltando los restantes.", flush=True)
+                    else:
                         PARSE_PROGRESS["current_file"] = rp
                         total_pkts += p
                         PARSE_PROGRESS["packets"] = total_pkts
                         ok += 1
                         processed_list.append(rp)
-                        cur_n, tot_n = PARSE_PROGRESS["current"], max(1, PARSE_PROGRESS["total"])
-                        pct = (cur_n / tot_n) * 100
-                        rate = cur_n / max(0.1, (datetime.now() - t0).total_seconds())
-                        eta_sec = int((tot_n - cur_n) / rate) if rate > 0 else 0
-                        eta_str = f"{eta_sec // 60}m {eta_sec % 60}s" if eta_sec >= 60 else f"{eta_sec}s"
-                        short_name = (rp[:42] + "...") if len(rp) > 45 else rp
-                        done_mb = round(os.path.getsize(os.path.join(cfg["sniffs_dir"], rp)) / (1024 * 1024), 2) if os.path.isfile(os.path.join(cfg["sniffs_dir"], rp)) else 0; print(f"{cur_n}/{tot_n} ({pct:5.1f}%) | {done_mb} MB | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
-                except Exception as ex:
-                    with progress_lock:
-                        PARSE_PROGRESS["current"] += 1
-                        errors.append(f"{rp}: {getattr(ex, 'detail', str(ex))}")
-                        print(f"{PARSE_PROGRESS['current']}/{PARSE_PROGRESS['total']} | ERROR: {getattr(ex, 'detail', str(ex))} | {rp}", flush=True)
+                        pct = (batch_stats["done_bytes"] / total_batch_bytes * 100) if total_batch_bytes > 0 else ((cur_n / tot_n) * 100)
+                        elapsed_s = max(0.1, (datetime.now() - t0).total_seconds())
+                        eta_sec = int(rem_bytes / (batch_stats["done_bytes"] / elapsed_s)) if (total_batch_bytes > 0 and batch_stats["done_bytes"] > 0) else 0
+                        days, rem = divmod(eta_sec, 86400)
+                        hours, rem = divmod(rem, 3600)
+                        mins, secs = divmod(rem, 60)
+                        eta_str = " ".join([x for x in (f"{days}d" if days else "", f"{hours}h" if (hours or days) else "", f"{mins}m" if (mins or hours or days) else "", f"{secs}s") if x]) or "0s"
+                        short_name = (rp[:36] + "...") if len(rp) > 39 else rp
+                        print(f"{cur_n}/{tot_n} ({pct:5.1f}%) | {done_mb} MB (Restante: {rem_mb:,.1f} / {total_batch_mb:,.1f} MB) | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
     finally:
         PARSE_PROGRESS["active"] = False
         CANCEL_REQUESTED = False
 
     elapsed_b = round((datetime.now() - t0).total_seconds(), 2)
-    return {"status": "cancelled" if cancelled else "ok", "cancelled": cancelled, "files_processed": ok, "skipped_existing": skipped_count, "packets_imported": total_pkts, "elapsed_seconds": elapsed_b, "processed_files": processed_list, "errors": errors}
+    return {
+        "status": "cancelled" if cancelled else "ok",
+        "cancelled": cancelled,
+        "files_processed": ok,
+        "skipped_existing": skipped_count + skipped_by_build,
+        "ignored_builds": sorted(ignored_builds),
+        "packets_imported": total_pkts,
+        "elapsed_seconds": elapsed_b,
+        "processed_files": processed_list,
+        "errors": errors
+    }
+
 @router.post("/api/parse-all")
 def parse_all_sniffs(only_new: bool = Query(True), subpath: str = Query("")):
     cfg = load_config()

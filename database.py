@@ -1,4 +1,4 @@
-﻿import sqlite3
+import sqlite3
 import threading
 import json
 import os
@@ -42,6 +42,17 @@ def get_db():
         ) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS idx_fo_op ON file_opcodes(opcode_id);
         CREATE INDEX IF NOT EXISTS idx_fe_ent ON file_entities(entity);
+        CREATE TABLE IF NOT EXISTS parse_stats (
+            filename TEXT PRIMARY KEY,
+            status TEXT,
+            error_msg TEXT DEFAULT '',
+            parsed_ok INTEGER DEFAULT 0,
+            parsed_err INTEGER DEFAULT 0,
+            skipped INTEGER DEFAULT 0,
+            no_struct INTEGER DEFAULT 0,
+            total_wpp INTEGER DEFAULT 0,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
     ''')
     return conn
 

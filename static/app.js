@@ -631,3 +631,45 @@ function removeLastSearchRow() {
 window.addSearchRow = addSearchRow;
 window.removeLastSearchRow = removeLastSearchRow;
 renderSearchRows();
+
+
+function toggleStatsModal() {
+    const p = document.getElementById('stats-panel');
+    p.classList.toggle('hidden');
+    if (!p.classList.contains('hidden')) loadGlobalStats();
+}
+
+async function loadGlobalStats() {
+    const box = document.getElementById('stats-content');
+    box.innerHTML = 'Calculando metricas...';
+    try {
+        const r = await fetch('/api/stats?t=' + Date.now());
+        const d = await r.json();
+        const pk = d.packets;
+        let errHtml = '';
+        if (d.recent_errors && d.recent_errors.length > 0) {
+            errHtml = `<h4 style="color:#ff8a80; margin:14px 0 8px 0;">Ultimos archivos con error (${d.error_files})</h4><div class="sniff-list" style="max-height:240px; overflow-y:auto; border:1px solid #2c303a; border-radius:6px; padding:6px;">` +
+                d.recent_errors.map(e => `<div class="sniff-item" style="flex-direction:column; align-items:flex-start; gap:3px; padding:8px; border-bottom:1px solid #222630;"><strong style="color:#ffcdd2; font-size:12px;">${esc(e.filename)}</strong><span style="color:#aaa; font-family:monospace; font-size:11px;">${esc(e.error_msg)}</span></div>`).join('') +
+                `</div>`;
+        }
+        box.innerHTML = `
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:14px;">
+                <div style="background:#12151c; padding:10px; border-radius:6px; border:1px solid #2c303a;"><div style="color:#888; font-size:11px;">Sniffs en Disco</div><strong style="font-size:18px; color:#fff;">${d.total_disk_files.toLocaleString()}</strong></div>
+                <div style="background:#12151c; padding:10px; border-radius:6px; border:1px solid #2e7d32;"><div style="color:#81c784; font-size:11px;">Parseados OK</div><strong style="font-size:18px; color:#81c784;">${d.parsed_files.toLocaleString()}</strong></div>
+                <div style="background:#12151c; padding:10px; border-radius:6px; border:1px solid #ef5350;"><div style="color:#ff8a80; font-size:11px;">Con Errores</div><strong style="font-size:18px; color:#ff8a80;">${d.error_files.toLocaleString()}</strong></div>
+            </div>
+            <div style="background:#12151c; padding:12px; border-radius:6px; border:1px solid #2c303a;">
+                <div style="color:#f8b700; font-weight:bold; margin-bottom:8px;">Desglose de Paquetes Procesados por WPP (Total: ${pk.total.toLocaleString()})</div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:8px; font-family:monospace; font-size:12px;">
+                    <div style="color:#81c784;">Correctos: <strong>${pk.ok.toLocaleString()}</strong> (${pk.ok_pct}%)</div>
+                    <div style="color:#ff8a80;">Con errores: <strong>${pk.err.toLocaleString()}</strong> (${pk.err_pct}%)</div>
+                    <div style="color:#ffb74d;">Ignorados (Skipped): <strong>${pk.skipped.toLocaleString()}</strong> (${pk.skipped_pct}%)</div>
+                    <div style="color:#90a4ae;">Sin estructura: <strong>${pk.no_struct.toLocaleString()}</strong> (${pk.no_struct_pct}%)</div>
+                </div>
+            </div>
+            ${errHtml}
+        `;
+    } catch (e) {
+        box.innerHTML = 'Error cargando estadisticas: ' + e;
+    }
+}

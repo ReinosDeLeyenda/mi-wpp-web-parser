@@ -1,4 +1,4 @@
-﻿from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query
 import re
 import os
 from database import get_db, load_config
@@ -203,3 +203,53 @@ def find_duplicate_sniffs():
             s = sorted(items, key=lambda x: (sep in x["filename"], len(x["filename"]), x["id"]))
             dup_groups.append({"reason": f"Contenido y entidades 100% identicos ({s[0]['pkt_count']:,} pkts | {s[0]['size_mb']} MB)", "keep": s[0], "duplicates": s[1:]})
     return {"groups": dup_groups, "total_redundant": sum(len(g["duplicates"]) for g in dup_groups)}
+
+@router.get("/api/stats")
+def get_global_stats():
+    cfg = load_config()
+    sniffs_dir = cfg.get("sniffs_dir", "")
+    conn = get_db()
+    c = conn.cursor()
+    parsed_files = c.execute("SELECT COUNT(*) FROM sniff_files").fetchone()[0]
+    row_st = c.execute("""
+        SELECT
+            SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) as err_files,
+            COALESCE(SUM(parsed_ok), 0) as ok_pkts,
+            COALESCE(SUM(parsed_err), 0) as err_pkts,
+            COALESCE(SUM(skipped), 0) as skip_pkts,
+            COALESCE(SUM(no_struct), 0) as nostruct_pkts,
+            COALESCE(SUM(total_wpp), 0) as tot_wpp
+        FROM parse_stats
+    """).fetchone()
+    errors_list = [dict(r) for r in c.execute("SELECT filename, error_msg, updated_at FROM parse_stats WHERE status = 'error' ORDER BY updated_at DESC LIMIT 200").fetchall()]
+    conn.close()
+
+    total_disk = 0
+    if sniffs_dir and os.path.isdir(sniffs_dir):
+        from parsers.archives import SNIFF_EXTS, ARCHIVE_EXTS
+        for _, _, fs in os.walk(sniffs_dir):
+            for fn in fs:
+                if fn.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+                    total_disk += 1
+
+    tot_wpp = row_st["tot_wpp"] or 0
+    ok_pkts = row_st["ok_pkts"] or 0
+    err_pkts = row_st["err_pkts"] or 0
+    skip_pkts = row_st["skip_pkts"] or 0
+    nostruct_pkts = row_st["nostruct_pkts"] or 0
+
+    def pct(v): return round((v / tot_wpp) * 100, 3) if tot_wpp > 0 else 0.0
+
+    return {
+        "total_disk_files": total_disk,
+        "parsed_files": parsed_files,
+        "error_files": row_st["err_files"] or 0,
+        "packets": {
+            "total": tot_wpp,
+            "ok": ok_pkts, "ok_pct": pct(ok_pkts),
+            "err": err_pkts, "err_pct": pct(err_pkts),
+            "skipped": skip_pkts, "skipped_pct": pct(skip_pkts),
+            "no_struct": nostruct_pkts, "no_struct_pct": pct(nostruct_pkts)
+        },
+        "recent_errors": errors_list
+    }
