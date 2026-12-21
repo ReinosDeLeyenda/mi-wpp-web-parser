@@ -1,4 +1,4 @@
-﻿import gc
+import gc
 import time
 
 def get_process_ram_gb() -> float:
@@ -148,8 +148,15 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
     progress_lock = threading.Lock()
 
     def worker_task(rp: str):
+        wait_tries = 0
+        while not CANCEL_REQUESTED and wait_tries < 12 and get_process_ram_gb() > (max_ram_gb * 0.90):
+            ON_DEMAND_CACHE.clear()
+            gc.collect()
+            time.sleep(0.25)
+            wait_tries += 1
         if CANCEL_REQUESTED:
             return rp, None, "CANCELLED"
+        sz_mb = round(os.path.getsize(os.path.join(cfg["sniffs_dir"], rp)) / (1024 * 1024), 2) if os.path.isfile(os.path.join(cfg["sniffs_dir"], rp)) else 0; print(f"  -> [Iniciando] ({sz_mb} MB) {rp}", flush=True)
         return rp, process_single_entry(rp, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"]), None
 
     try:
@@ -176,7 +183,7 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                         eta_sec = int((tot_n - cur_n) / rate) if rate > 0 else 0
                         eta_str = f"{eta_sec // 60}m {eta_sec % 60}s" if eta_sec >= 60 else f"{eta_sec}s"
                         short_name = (rp[:42] + "...") if len(rp) > 45 else rp
-                        print(f"{cur_n}/{tot_n} ({pct:5.1f}%) | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
+                        done_mb = round(os.path.getsize(os.path.join(cfg["sniffs_dir"], rp)) / (1024 * 1024), 2) if os.path.isfile(os.path.join(cfg["sniffs_dir"], rp)) else 0; print(f"{cur_n}/{tot_n} ({pct:5.1f}%) | {done_mb} MB | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
                 except Exception as ex:
                     with progress_lock:
                         PARSE_PROGRESS["current"] += 1

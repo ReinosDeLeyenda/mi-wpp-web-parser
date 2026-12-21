@@ -1,4 +1,4 @@
-﻿import zipfile
+import zipfile
 import gzip
 import shutil
 import os
@@ -74,3 +74,48 @@ def extract_all_nested(archive_path: str, work_dir: str) -> list:
             os.remove(arch)
         step += 1
     return [os.path.join(r, f) for r, _, fs in os.walk(work_dir) for f in sorted(fs)]
+
+import subprocess
+import io
+
+def find_7z_exe() -> str:
+    for p in (r"C:\Program Files\7-Zip\7z.exe", r"C:\Program Files (x86)\7-Zip\7z.exe"):
+        if os.path.isfile(p):
+            return p
+    import shutil as _sh
+    return _sh.which("7z") or ""
+
+SEVEN_ZIP_EXE = find_7z_exe()
+
+def extract_to_ram_dict(archive_path: str) -> dict[str, bytes] | None:
+    """Descomprime archivos en un diccionario {nombre: bytes} 100% en RAM usando 7z.exe nativo o zipfile/gzip."""
+    low = archive_path.lower()
+    out = {}
+    try:
+        if low.endswith(".zip"):
+            with zipfile.ZipFile(archive_path, "r") as zf:
+                for m in zf.infolist():
+                    if not m.is_dir():
+                        out[os.path.basename(m.filename)] = zf.read(m.filename)
+            return out
+        elif low.endswith(".gz"):
+            inner = os.path.splitext(os.path.basename(archive_path))[0]
+            if not inner.lower().endswith(SNIFF_EXTS + (".txt",)):
+                inner += ".pkt"
+            with gzip.open(archive_path, "rb") as f:
+                out[inner] = f.read()
+            return out
+        elif SEVEN_ZIP_EXE and low.endswith((".7z", ".rar")):
+            # Listar contenido rapido con 7z.exe
+            lst = subprocess.run([SEVEN_ZIP_EXE, "l", "-ba", "-slt", archive_path], capture_output=True, text=True, errors="replace")
+            names = [line.split(" = ", 1)[1].strip() for line in lst.stdout.splitlines() if line.startswith("Path = ")]
+            valid_names = [n for n in names if n.lower().endswith(SNIFF_EXTS + (".txt",))]
+            if len(valid_names) == 1:
+                # Extraer directamente a RAM via stdout (-so) en C++ nativo
+                res = subprocess.run([SEVEN_ZIP_EXE, "e", "-so", archive_path, valid_names[0]], capture_output=True)
+                if res.returncode == 0 and res.stdout:
+                    out[os.path.basename(valid_names[0])] = res.stdout
+                    return out
+    except Exception:
+        return None
+    return None

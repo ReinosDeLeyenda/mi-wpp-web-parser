@@ -1,4 +1,4 @@
-﻿import shutil
+import shutil
 import re
 import os
 from fastapi import HTTPException
@@ -23,8 +23,9 @@ def _commit_parsed_data(db_filename: str, exp_code: str, patch_code: str, raw_op
                 c.execute("UPDATE sniff_files SET expansion = ?, patch = ? WHERE id = ?", (exp_code, patch_code, row[0]))
                 file_id = row[0]
             else:
-                c.execute("INSERT INTO sniff_files (filename, expansion, patch) VALUES (?, ?, ?)", (db_filename, exp_code, patch_code))
-                file_id = c.lastrowid
+                c.execute("INSERT OR IGNORE INTO sniff_files (filename, expansion, patch) VALUES (?, ?, ?)", (db_filename, exp_code, patch_code))
+                c.execute("SELECT id FROM sniff_files WHERE filename = ?", (db_filename,))
+                file_id = c.fetchone()[0]
 
             opcode_cache = {}
             op_counts_by_id = {}
@@ -70,33 +71,130 @@ def index_sqlite_to_db(sqlite_path: str, db_filename: str) -> int:
     _commit_parsed_data(db_filename, exp_code, patch_code, raw_op_counts, entities_set)
     return total
 
+_FAST_KEYWORDS = (b"Spell", b"spell", b"Entry", b"entry", b"Quest", b"quest", b"Item", b"item", b"Map", b"map", b"Area", b"area", b"Creature", b"GameObject")
+
 def index_txt_to_db(txt_path: str, db_filename: str) -> int:
     exp_code, patch_code = detect_expansion_from_header(txt_path, db_filename)
     raw_op_counts, entities_set, active, total = {}, set(), False, 0
     file_size = max(1, os.path.getsize(txt_path))
     bytes_read, line_idx = 0, 0
-    with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            bytes_read += len(line)
+    with open(txt_path, "rb") as f:
+        for bline in f:
+            bytes_read += len(bline)
             line_idx += 1
-            if line_idx % 25000 == 0:
+            if line_idx % 80000 == 0:
                 PARSE_PROGRESS["sub_pct"] = min(0.95, 0.50 + 0.45 * (bytes_read / file_size))
-            match = HEADER_REGEX.match(line)
-            if match:
-                direction, opcode, opcode_hex, _, _ = match.groups()
-                if opcode in IGNORED_OPCODES:
-                    active = False
-                    continue
-                k_op = (direction, opcode, opcode_hex)
-                raw_op_counts[k_op] = raw_op_counts.get(k_op, 0) + 1
-                active = True
-                total += 1
-            elif active:
-                for k, v in ENTITY_REGEX.findall(line):
+            if bline.startswith((b"ServerToClient:", b"ClientToServer:")):
+                match = HEADER_REGEX.match(bline.decode("utf-8", errors="replace"))
+                if match:
+                    direction, opcode, opcode_hex, _, _ = match.groups()
+                    if opcode in IGNORED_OPCODES:
+                        active = False
+                        continue
+                    k_op = (direction, opcode, opcode_hex)
+                    raw_op_counts[k_op] = raw_op_counts.get(k_op, 0) + 1
+                    active = True
+                    total += 1
+            elif active and any(kw in bline for kw in _FAST_KEYWORDS):
+                for k, v in ENTITY_REGEX.findall(bline.decode("utf-8", errors="replace")):
                     entities_set.add(f"{k}:{v}")
 
     _commit_parsed_data(db_filename, exp_code, patch_code, raw_op_counts, entities_set)
     return total
+import io
+import zipfile
+import gzip
+
+def index_txt_stream_to_db(text_stream, db_filename: str, byte_size: int = 1) -> int:
+    first_lines = []
+    for _ in range(50):
+        l = text_stream.readline()
+        if not l:
+            break
+        first_lines.append(l)
+
+    exp_code, patch_code = detect_expansion_and_patch(db_filename)
+    if exp_code == "all":
+        exp_code, patch_code = detect_expansion_and_patch("".join(first_lines))
+
+    raw_op_counts, entities_set, active, total = {}, set(), False, 0
+    bytes_read, line_idx = 0, 0
+
+    def process_line(line: str):
+        nonlocal active, total, bytes_read, line_idx
+        bytes_read += len(line)
+        line_idx += 1
+        if line_idx % 40000 == 0:
+            PARSE_PROGRESS["sub_pct"] = min(0.95, 0.20 + 0.75 * (bytes_read / max(1, byte_size)))
+        match = HEADER_REGEX.match(line)
+        if match:
+            direction, opcode, opcode_hex, _, _ = match.groups()
+            if opcode in IGNORED_OPCODES:
+                active = False
+                return
+            k_op = (direction, opcode, opcode_hex)
+            raw_op_counts[k_op] = raw_op_counts.get(k_op, 0) + 1
+            active = True
+            total += 1
+        elif active:
+            for k, v in ENTITY_REGEX.findall(line):
+                entities_set.add(f"{k}:{v}")
+
+    for l in first_lines:
+        process_line(l)
+    for line in text_stream:
+        process_line(line)
+
+    _commit_parsed_data(db_filename, exp_code, patch_code, raw_op_counts, entities_set)
+    return total
+
+def try_process_archive_in_ram(src_file: str, rel_path: str) -> int | None:
+    """Si el comprimido (.zip, .7z, .gz) solo tiene .txt parseados, lo procesa 100% en RAM sin tocar disco."""
+    low = src_file.lower()
+    try:
+        if low.endswith(".zip"):
+            with zipfile.ZipFile(src_file, "r") as zf:
+                names = [n for n in zf.namelist() if not n.endswith("/")]
+                if names and all(n.lower().endswith(".txt") for n in names):
+                    total = 0
+                    if len(names) > 1:
+                        PARSE_PROGRESS["total"] += (len(names) - 1)
+                    for idx, name in enumerate(sorted(names)):
+                        if idx > 0:
+                            PARSE_PROGRESS["current"] += 1
+                        db_name = rel_path if len(names) == 1 else f"{rel_path} -> {os.path.basename(name)}"
+                        raw_bytes = zf.read(name)
+                        stream = io.TextIOWrapper(io.BytesIO(raw_bytes), encoding="utf-8", errors="replace")
+                        total += index_txt_stream_to_db(stream, db_name, len(raw_bytes))
+                    return total
+        elif low.endswith(".7z"):
+            import py7zr
+            with py7zr.SevenZipFile(src_file, mode="r") as z:
+                names = [n for n in z.getnames() if not n.endswith("/")]
+                if names and all(n.lower().endswith(".txt") for n in names):
+                    extracted_dict = z.readall()
+                    total = 0
+                    if len(names) > 1:
+                        PARSE_PROGRESS["total"] += (len(names) - 1)
+                    for idx, name in enumerate(sorted(extracted_dict.keys())):
+                        if idx > 0:
+                            PARSE_PROGRESS["current"] += 1
+                        db_name = rel_path if len(names) == 1 else f"{rel_path} -> {os.path.basename(name)}"
+                        bio = extracted_dict[name]
+                        bio.seek(0)
+                        sz = bio.getbuffer().nbytes
+                        stream = io.TextIOWrapper(bio, encoding="utf-8", errors="replace")
+                        total += index_txt_stream_to_db(stream, db_name, sz)
+                    return total
+        elif low.endswith(".gz") and low.endswith(".txt.gz"):
+            with gzip.open(src_file, "rb") as gz:
+                raw_bytes = gz.read()
+            stream = io.TextIOWrapper(io.BytesIO(raw_bytes), encoding="utf-8", errors="replace")
+            return index_txt_stream_to_db(stream, rel_path, len(raw_bytes))
+    except Exception:
+        return None
+    return None
+
 def extract_sniffs_from_archive(archive_path: str, work_dir: str) -> list:
     res = []
     for fp in extract_all_nested(archive_path, work_dir):
@@ -117,6 +215,9 @@ def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir
         PARSE_PROGRESS.update({"active": True, "current": 1, "total": 1, "sub_pct": 0.05, "current_file": rel_path, "packets": 0})
     try:
         if rel_path.lower().endswith(ARCHIVE_EXTS):
+            ram_res = try_process_archive_in_ram(src_file, rel_path)
+            if ram_res is not None:
+                return ram_res
             extracted = extract_sniffs_from_archive(src_file, work_dir)
             if len(extracted) > 1:
                 PARSE_PROGRESS["total"] += (len(extracted) - 1)
