@@ -28,7 +28,7 @@ import threading
 import shutil
 import os
 
-from database import get_db, load_config
+from database import get_db, load_config, get_unsupported_builds, mark_build_unsupported, get_previously_failed_files
 from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS, ON_DEMAND_CACHE, PARSE_PROGRESS, inspect_archive_contents, process_single_entry, extract_sniffs_from_archive
 
 router = APIRouter()
@@ -129,6 +129,11 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                         files.append(os.path.relpath(os.path.join(r, f), base_dir))
     unique_files = list(dict.fromkeys(files))
 
+    def extract_build_tag(p_str: str) -> str:
+        m = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", p_str)
+        return m.group(1) if m else ""
+
+    ignored_builds = get_unsupported_builds(cfg["wpp_path"])
     sep = " -" + chr(62) + " "
     skipped_count = 0
     if skip_existing:
@@ -136,7 +141,17 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
         imported = {r["filename"] for r in conn.execute("SELECT filename FROM sniff_files").fetchall()}
         conn.close()
         imported_bases = imported | {k.split(sep, 1)[0] for k in imported if sep in k}
-        pending = [f for f in unique_files if f not in imported_bases]
+        failed_prev = get_previously_failed_files()
+        failed_bases = failed_prev | {k.split(sep, 1)[0] for k in failed_prev if sep in k}
+
+        pending = []
+        for f in unique_files:
+            if f in imported_bases or f in failed_bases:
+                continue
+            b_tag = extract_build_tag(f)
+            if b_tag and b_tag in ignored_builds:
+                continue
+            pending.append(f)
         skipped_count = len(unique_files) - len(pending)
         unique_files = pending
 
@@ -149,13 +164,14 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
     total_batch_mb = total_batch_bytes / (1024 * 1024)
     batch_stats = {"done_bytes": 0}
 
-    print(f">>> INICIO bloque ({workers} hilos): {len(unique_files)} pendientes ({total_batch_mb:,.2f} MB totales | omitidos: {skipped_count})", flush=True)
+    print(f">>> INICIO bloque ({workers} hilos): {len(unique_files)} pendientes ({total_batch_mb:,.2f} MB totales | omitidos previos: {skipped_count})", flush=True)
     PARSE_PROGRESS.update({"active": True, "current": 0, "total": len(unique_files), "sub_pct": 0.05, "current_file": "", "packets": 0})
 
     total_pkts, ok, errors, processed_list, cancelled = 0, 0, [], [], False
     progress_lock = threading.Lock()
     build_fail_counts = {}
-    ignored_builds = set()
+    if ignored_builds:
+        print(f'>>> [MEMORIA WPP] Builds no soportadas recordadas de sesiones previas: {sorted(ignored_builds)}', flush=True)
     skipped_by_build = 0
 
     def extract_build_tag(p_str: str) -> str:
@@ -224,7 +240,8 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                             build_fail_counts[b_tag] = build_fail_counts.get(b_tag, 0) + 1
                             if build_fail_counts[b_tag] >= 5 and b_tag not in ignored_builds:
                                 ignored_builds.add(b_tag)
-                                print(f">>> [AUTO-OMITIR] Build {b_tag} fallo 5 veces. Saltando los restantes.", flush=True)
+                                mark_build_unsupported(b_tag, cfg["wpp_path"])
+                                print(f">>> [AUTO-OMITIR] Build {b_tag} fallo 5 veces. Guardada en memoria hasta que actualices WPP.", flush=True)
                     else:
                         PARSE_PROGRESS["current_file"] = rp
                         total_pkts += p

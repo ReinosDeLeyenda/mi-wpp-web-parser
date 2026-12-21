@@ -42,6 +42,11 @@ def get_db():
         ) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS idx_fo_op ON file_opcodes(opcode_id);
         CREATE INDEX IF NOT EXISTS idx_fe_ent ON file_entities(entity);
+        CREATE TABLE IF NOT EXISTS unsupported_builds (
+            build TEXT PRIMARY KEY,
+            wpp_mtime REAL DEFAULT 0,
+            detected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE TABLE IF NOT EXISTS parse_stats (
             filename TEXT PRIMARY KEY,
             status TEXT,
@@ -120,5 +125,48 @@ def save_grouped_index(file_id: int, op_counts: dict, entities_set: set, conn):
             c.executemany("INSERT INTO file_entities (file_id, entity) VALUES (?, ?)", [(file_id, ent) for ent in entities_set])
         conn.commit()
 
+def get_unsupported_builds(wpp_path: str) -> set:
+    if not wpp_path or not os.path.isfile(wpp_path):
+        return set()
+    cur_mtime = round(os.path.getmtime(wpp_path), 2)
+    conn = get_db()
+    try:
+        rows = conn.execute("SELECT build, wpp_mtime FROM unsupported_builds").fetchall()
+        if not rows:
+            return set()
+        # Si WowPacketParser.exe se ha actualizado (distinto mtime), limpiar cache automaticamente
+        if any(abs((r["wpp_mtime"] or 0) - cur_mtime) > 1.0 for r in rows):
+            with DB_WRITE_LOCK:
+                conn.execute("DELETE FROM unsupported_builds")
+                conn.execute("DELETE FROM parse_stats WHERE status = 'error'")
+                conn.commit()
+            print(">>> [WPP ACTUALIZADO] Se detecto un WowPacketParser.exe nuevo. Cache de builds y archivos fallidos limpiada.", flush=True)
+            return set()
+        return {r["build"] for r in rows}
+    finally:
+        conn.close()
 
+def mark_build_unsupported(build_tag: str, wpp_path: str):
+    if not build_tag or not wpp_path or not os.path.isfile(wpp_path):
+        return
+    cur_mtime = round(os.path.getmtime(wpp_path), 2)
+    with DB_WRITE_LOCK:
+        conn = get_db()
+        try:
+            conn.execute(
+                "INSERT INTO unsupported_builds (build, wpp_mtime) VALUES (?, ?) ON CONFLICT(build) DO UPDATE SET wpp_mtime=excluded.wpp_mtime, detected_at=CURRENT_TIMESTAMP",
+                (build_tag, cur_mtime)
+            )
+            conn.commit()
+        finally:
+            conn.close()
 
+def get_previously_failed_files() -> set:
+    conn = get_db()
+    try:
+        rows = conn.execute("SELECT filename FROM parse_stats WHERE status = 'error'").fetchall()
+        return {r["filename"] for r in rows}
+    except Exception:
+        return set()
+    finally:
+        conn.close()
