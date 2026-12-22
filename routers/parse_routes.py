@@ -19,7 +19,7 @@ def get_process_ram_gb() -> float:
     except Exception:
         pass
     return 0.0
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
 from datetime import datetime
 from fastapi import APIRouter, Query, HTTPException
 from fastapi.responses import FileResponse
@@ -29,7 +29,7 @@ import shutil
 import os
 
 from database import get_db, load_config, get_unsupported_builds, mark_build_unsupported, get_previously_failed_files
-from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS, ON_DEMAND_CACHE, PARSE_PROGRESS, inspect_archive_contents, process_single_entry, extract_sniffs_from_archive
+from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS, ON_DEMAND_CACHE, PARSE_PROGRESS, inspect_archive_contents, process_single_entry, extract_sniffs_from_archive, mp_worker_process_entry
 
 router = APIRouter()
 CANCEL_REQUESTED = False
@@ -208,10 +208,25 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
             return rp, 0, f"ERR:{err_msg}"
 
     try:
-        with ThreadPoolExecutor(max_workers=workers) as executor:
-            futures = {executor.submit(worker_task, rp): rp for rp in unique_files}
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            # Filtrar previamente builds ignoradas antes de enviar al ProcessPool
+            clean_queue = []
+            for rp in unique_files:
+                bt = extract_build_tag(rp)
+                if bt and bt in ignored_builds:
+                    PARSE_PROGRESS["current"] += 1
+                    skipped_by_build += 1
+                    batch_stats["done_bytes"] += file_sizes_map.get(rp, 0)
+                else:
+                    sz_mb = round(file_sizes_map.get(rp, 0) / (1024 * 1024), 2)
+                    clean_queue.append((rp, sz_mb))
+            futures = {executor.submit(mp_worker_process_entry, (rp, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"])): (rp, sz_mb) for rp, sz_mb in clean_queue}
             for fut in as_completed(futures):
-                rp = futures[fut]
+                rp, _sz = futures[fut]
+                if CANCEL_REQUESTED:
+                    executor.shutdown(wait=False, cancel_futures=True)
+                    cancelled = True
+                    break
                 if CANCEL_REQUESTED:
                     cancelled = True
                 try:
@@ -240,7 +255,7 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                         level_tag = "WARNING" if "Build NO Soportada." in err_txt else "ERROR"
                         print(f"{cur_n}/{tot_n} | {level_tag}: {err_txt} | {rp}", flush=True)
                         b_tag = extract_build_tag(rp)
-                        if b_tag:
+                        if b_tag and b_tag.isdigit() and int(b_tag) >= 40000:
                             build_fail_counts[b_tag] = build_fail_counts.get(b_tag, 0) + 1
                             if build_fail_counts[b_tag] >= 5 and b_tag not in ignored_builds:
                                 ignored_builds.add(b_tag)
@@ -260,7 +275,12 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                         mins, secs = divmod(rem, 60)
                         eta_str = " ".join([x for x in (f"{days}d" if days else "", f"{hours}h" if (hours or days) else "", f"{mins}m" if (mins or hours or days) else "", f"{secs}s") if x]) or "0s"
                         short_name = (rp[:36] + "...") if len(rp) > 39 else rp
-                        item_sec_str = status[3:] + "s" if status.startswith("OK:") else "-"
+                        if status.startswith("OK:"):
+                            _s = float(status[3:])
+                            _m, _rem_s = divmod(_s, 60)
+                            item_sec_str = f"{int(_m)}m {_rem_s:.1f}s" if _m >= 1 else f"{_rem_s:.1f}s"
+                        else:
+                            item_sec_str = "-"
                         print(f"{cur_n}/{tot_n} ({pct:5.1f}%) | {item_sec_str} | {done_mb} MB (Restante: {rem_mb:,.1f} / {total_batch_mb:,.1f} MB) | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
     finally:
         PARSE_PROGRESS["active"] = False

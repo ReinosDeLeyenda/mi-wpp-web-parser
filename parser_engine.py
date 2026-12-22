@@ -1,3 +1,5 @@
+import subprocess
+from parsers.archives import SEVEN_ZIP_EXE
 import uuid
 import threading
 import shutil
@@ -52,11 +54,52 @@ def _commit_parsed_data(db_filename: str, exp_code: str, patch_code: str, raw_op
 def index_sqlite_to_db(sqlite_path: str, db_filename: str) -> int:
     if is_raw_binary_sqlite(sqlite_path):
         cfg = load_config()
-        clean_rel = re.sub(r"\.(7z|zip|rar|gz)\s*->\s*", os.sep, db_filename, flags=re.IGNORECASE)
-        perm_pkt = os.path.splitext(os.path.join(cfg["sniffs_dir"], clean_rel))[0] + ".pkt"
-        convert_raw_sqlite_to_pkt(sqlite_path, perm_pkt)
-        txt = run_wpp_decodifier(perm_pkt, db_filename, cfg["wpp_path"])
-        return index_txt_to_db(txt, db_filename)
+        sniffs_root = os.path.abspath(cfg["sniffs_dir"])
+        arch_rel = db_filename.split(" -> ", 1)[0] if " -> " in db_filename else db_filename
+        orig_disk_file = os.path.abspath(os.path.join(sniffs_root, arch_rel))
+
+        wdir_conv = os.path.join(cfg["temp_dir"], f"conv_{threading.get_ident()}_{uuid.uuid4().hex[:8]}")
+        os.makedirs(wdir_conv, exist_ok=True)
+        try:
+            base_stem = os.path.splitext(os.path.basename(sqlite_path))[0]
+            tmp_pkt = os.path.join(wdir_conv, f"{base_stem}.pkt")
+            convert_raw_sqlite_to_pkt(sqlite_path, tmp_pkt)
+
+            # Comprimir el .pkt convertido a .7z (o .pkt.gz) junto al original y borrar el original con sqlite
+            target_dir = os.path.dirname(orig_disk_file)
+            final_db_name = db_filename
+            if os.path.isfile(tmp_pkt) and os.path.getsize(tmp_pkt) > 0 and os.path.isdir(target_dir):
+                if SEVEN_ZIP_EXE:
+                    new_arch_name = f"{base_stem}.7z"
+                    new_arch_path = os.path.join(target_dir, new_arch_name)
+                    if os.path.abspath(new_arch_path) == orig_disk_file:
+                        new_arch_name = f"{base_stem}_pkt.7z"
+                        new_arch_path = os.path.join(target_dir, new_arch_name)
+                    res_z = subprocess.run([SEVEN_ZIP_EXE, "a", "-t7z", "-mx=5", new_arch_path, tmp_pkt], capture_output=True)
+                    if res_z.returncode == 0 and os.path.isfile(new_arch_path) and os.path.getsize(new_arch_path) > 0:
+                        if os.path.isfile(orig_disk_file) and os.path.abspath(new_arch_path) != orig_disk_file:
+                            try:
+                                os.remove(orig_disk_file)
+                            except Exception:
+                                pass
+                        final_db_name = os.path.relpath(new_arch_path, sniffs_root)
+                else:
+                    new_gz_name = f"{base_stem}.pkt.gz"
+                    new_gz_path = os.path.join(target_dir, new_gz_name)
+                    with open(tmp_pkt, "rb") as f_in, gzip.open(new_gz_path, "wb") as f_out:
+                        shutil.copyfileobj(f_in, f_out)
+                    if os.path.isfile(new_gz_path) and os.path.getsize(new_gz_path) > 0:
+                        if os.path.isfile(orig_disk_file) and os.path.abspath(new_gz_path) != orig_disk_file:
+                            try:
+                                os.remove(orig_disk_file)
+                            except Exception:
+                                pass
+                        final_db_name = os.path.relpath(new_gz_path, sniffs_root)
+
+            txt = run_wpp_decodifier(tmp_pkt, final_db_name, cfg["wpp_path"])
+            return index_txt_to_db(txt, final_db_name)
+        finally:
+            shutil.rmtree(wdir_conv, ignore_errors=True)
 
     rows, build_hint = read_sqlite_sniff_rows(sqlite_path)
     exp_code, patch_code = detect_expansion_and_patch(f"{db_filename} {build_hint}")
@@ -292,7 +335,7 @@ def load_packets_list_on_demand(file_id: int) -> list:
 
         if target_sqlite:
             if is_raw_binary_sqlite(target_sqlite):
-                clean_rel = re.sub(r"\.(7z|zip|rar|gz)\s*->\s*", os.sep, db_filename, flags=re.IGNORECASE)
+                clean_rel = re.sub(r"\.(7z|zip|rar|gz)\s*->\s*", lambda m: os.sep, db_filename, flags=re.IGNORECASE)
                 perm_pkt = os.path.splitext(os.path.join(cfg["sniffs_dir"], clean_rel))[0] + ".pkt"
                 if not os.path.isfile(perm_pkt):
                     convert_raw_sqlite_to_pkt(target_sqlite, perm_pkt)
@@ -313,3 +356,13 @@ def load_packets_list_on_demand(file_id: int) -> list:
         return packets_list
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
+
+def mp_worker_process_entry(args):
+    rp, wpp_path, sniffs_dir, temp_dir = args
+    import time
+    t0 = time.time()
+    try:
+        pkts = process_single_entry(rp, wpp_path, sniffs_dir, temp_dir)
+        return rp, int(pkts or 0), f"OK:{round(time.time() - t0, 1)}"
+    except Exception as ex:
+        return rp, 0, f"ERR:{getattr(ex, 'detail', str(ex))}"

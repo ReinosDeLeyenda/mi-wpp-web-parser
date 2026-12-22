@@ -90,6 +90,10 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str) -> str:
         build_try = m.group(1) if m else ""
         if build_try.isdigit() and 12340 < int(build_try) <= 13500:
             build_try = "12340"
+        elif build_try.isdigit() and 5875 < int(build_try) < 8606 and ("V2" in db_filename.upper() or "WOW_2_" in db_filename.upper()):
+            build_try = "8606"
+        elif build_try.isdigit() and int(build_try) < 5875 and ("V1" in db_filename.upper() or "WOW_1_" in db_filename.upper()):
+            build_try = "5875"
         elif build_try.isdigit() and int(build_try) > 45166 and ("V3_4_" in db_filename.upper() or "3.4." in db_filename):
             build_try = "45166"
         if build_try:
