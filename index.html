@@ -6,6 +6,50 @@
 <link rel="stylesheet" href="/static/styles.css?v=10">
 </head>
 <body>
+
+<div id="live-telemetry-bar" style="background:#0d1117;border-bottom:1px solid #30363d;padding:10px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;font-size:12.5px;position:sticky;top:0;z-index:999;">
+  <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
+    <div style="display:flex;justify-content:space-between;color:#8b949e;margin-bottom:5px;">
+      <span>RAM: <strong id="g-ram-used" style="color:#e6edf3;">--</strong> GB</span>
+      <span>Disp: <strong id="g-ram-avail" style="color:#3fb950;">--</strong> / <span id="g-ram-limit">--</span> GB</span>
+    </div>
+    <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
+      <div id="bar-ram" style="height:100%;width:0%;background:linear-gradient(90deg,#2ea043,#58a6ff);transition:width .35s ease;"></div>
+    </div>
+  </div>
+
+  <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
+    <div style="display:flex;justify-content:space-between;color:#8b949e;margin-bottom:5px;">
+      <span>Hilos activos: <strong id="g-workers-active" style="color:#e6edf3;">0</strong></span>
+      <span>Máximo: <strong id="g-workers-max" style="color:#58a6ff;">--</strong></span>
+    </div>
+    <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
+      <div id="bar-workers" style="height:100%;width:0%;background:linear-gradient(90deg,#d29922,#f0883e);transition:width .35s ease;"></div>
+    </div>
+  </div>
+
+  <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
+    <div style="display:flex;justify-content:space-between;color:#8b949e;margin-bottom:5px;">
+      <span>Temp libre: <strong id="g-temp-free" style="color:#58a6ff;">--</strong> GB</span>
+      <span>Total: <strong id="g-temp-total" style="color:#e6edf3;">--</strong> GB</span>
+    </div>
+    <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
+      <div id="bar-temp" style="height:100%;width:0%;background:linear-gradient(90deg,#1f6feb,#a371f7);transition:width .35s ease;"></div>
+    </div>
+  </div>
+
+  <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
+    <div style="display:flex;justify-content:space-between;gap:8px;color:#8b949e;margin-bottom:5px;flex-wrap:wrap;">
+      <span>Parseados: <strong id="g-sniffs-parsed" style="color:#3fb950;">--</strong></span>
+      <span id="g-partial-wrap" title="Haz clic para ver los sniffs con errores parciales o incompletos" style="cursor:pointer;" onclick="showPartialErrorsModal()">Errores parciales: <strong id="g-sniffs-partial" style="color:#8b949e;">0</strong></span>
+      <span>Sin parsear: <strong id="g-sniffs-unparsed" style="color:#d29922;">--</strong></span>
+    </div>
+    <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
+      <div id="bar-sniffs" style="height:100%;width:0%;background:linear-gradient(90deg,#238636,#3fb950);transition:width .35s ease;"></div>
+    </div>
+  </div>
+</div>
+
 <div class="topbar">
 <div style="display:flex; align-items:center; gap:15px;">
 <h2 style="margin:0; cursor:pointer;" onclick="showHome()">WoW Packet Parser - Visor Web</h2>
@@ -16,10 +60,9 @@
 <button class="secondary" onclick="toggleStatsModal()">Estadisticas</button>
 <button class="secondary" onclick="checkDuplicates()">Buscar Duplicados</button>
 <button class="secondary" onclick="toggleConfig()">Configuracion e Importacion</button>
-<button class="danger" onclick="shutdownServer()">Apagar</button>
+<button class="danger" onclick="triggerSafeShutdown()">Apagar</button>
 </div>
 </div>
-
 <div id="stats-panel" class="panel hidden" style="border-color: #4fc3f7; overflow:hidden;">
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
 <h3 style="margin:0; color:#4fc3f7;">Estadisticas Globales de Parseo (WPP)</h3>
@@ -76,6 +119,7 @@
 </div>
 <div id="local-sniffs-list">Cargando...</div>
 </div>
+
 <div class="panel" style="padding:14px 18px; margin-bottom:18px;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
         <div style="display:flex; align-items:center; gap:10px;">
@@ -122,6 +166,22 @@
 </div>
 </div>
 <div id="toast-container"></div>
+
+<div id="graceful-shutdown-overlay" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.90);z-index:99999;align-items:center;justify-content:center;padding:20px;">
+  <div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:580px;width:100%;padding:24px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.65);">
+    <h3 id="shutdown-modal-title" style="margin:0 0 12px 0;font-size:18px;color:#f0883e;">
+      Esperando a que acabe el parseo de los siguientes sniffs:
+    </h3>
+    <ul id="shutdown-sniffs-list" style="margin:0 0 16px 0;padding-left:20px;max-height:260px;overflow-y:auto;color:#c9d1d9;font-family:monospace;font-size:13px;line-height:1.6;">
+      <li>Detectando archivos en proceso...</li>
+    </ul>
+    <div id="shutdown-modal-footer" style="font-size:13px;color:#8b949e;">
+      No se iniciarán nuevos sniffs de la cola. El servidor se cerrará automáticamente al terminar estos archivos.
+    </div>
+  </div>
+</div>
+
+<script src="/static/telemetry.js?v=1"></script>
 <script src="/static/app.js?v=50"></script>
 </body>
 </html>

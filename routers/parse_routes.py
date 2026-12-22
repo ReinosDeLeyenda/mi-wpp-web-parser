@@ -1,38 +1,26 @@
-import re
-import gc
-import time
-
-def get_process_ram_gb() -> float:
-    try:
-        if os.name == "nt":
-            import ctypes
-            class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
-                _fields_ = [("cb", ctypes.c_ulong), ("PageFaultCount", ctypes.c_ulong),
-                            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
-                            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
-                            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-                            ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
-            pmc = PROCESS_MEMORY_COUNTERS()
-            pmc.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
-            if ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(), ctypes.byref(pmc), pmc.cb):
-                return pmc.WorkingSetSize / (1024 ** 3)
-    except Exception:
-        pass
-    return 0.0
-from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
+import re, os, time, shutil, threading
+from collections import deque
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime
 from fastapi import APIRouter, Query, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-import threading
-import shutil
-import os
 
 from database import get_db, load_config, get_unsupported_builds, mark_build_unsupported, get_previously_failed_files
-from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS, ON_DEMAND_CACHE, PARSE_PROGRESS, inspect_archive_contents, process_single_entry, extract_sniffs_from_archive, mp_worker_process_entry
+from parser_engine import (
+    SNIFF_EXTS, ARCHIVE_EXTS, ON_DEMAND_CACHE, PARSE_PROGRESS,
+    inspect_archive_contents, process_single_entry, extract_sniffs_from_archive, mp_worker_process_entry,
+)
+from routers.telemetry import (
+    telemetry_router, ACTIVE_BATCH_FILES, ACTIVE_BATCH_LOCK, SHUTDOWN_FLAG, cleanup_orphan_temps,
+)
 
 router = APIRouter()
+router.include_router(telemetry_router)
 CANCEL_REQUESTED = False
+
+def _is_cancelled() -> bool:
+    return CANCEL_REQUESTED or SHUTDOWN_FLAG["requested"]
 
 class BatchParseRequest(BaseModel):
     paths: list[str]
@@ -79,7 +67,7 @@ def list_local_sniffs(subpath: str = Query("")):
                 extra_in_archives = sum(max(0, cnt - 1) for cnt in by_archive.values())
                 for root_d, _, fnames in os.walk(entry.path):
                     for fn in fnames:
-                        if fn.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+                        if fn.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in fn.lower():
                             sub_cnt += 1
                             if os.path.relpath(os.path.join(root_d, fn), sniffs_dir) in imported_bases:
                                 imp_cnt += 1
@@ -87,8 +75,11 @@ def list_local_sniffs(subpath: str = Query("")):
                         break
             except Exception:
                 pass
-            folders.append({"name": entry.name, "rel_path": rel_path, "items_count": sub_cnt, "imported_count": imp_cnt, "extra_in_archives": extra_in_archives})
-        elif entry.is_file() and entry.name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+            folders.append({
+                "name": entry.name, "rel_path": rel_path, "items_count": sub_cnt,
+                "imported_count": imp_cnt, "extra_in_archives": extra_in_archives,
+            })
+        elif entry.is_file() and entry.name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in entry.name.lower():
             is_arch = entry.name.lower().endswith(ARCHIVE_EXTS)
             info = imported.get(rel_path)
             files.append({
@@ -96,19 +87,26 @@ def list_local_sniffs(subpath: str = Query("")):
                 "archive_summary": inspect_archive_contents(entry.path) if is_arch else "",
                 "size_mb": round(entry.stat().st_size / (1024 * 1024), 2),
                 "imported": rel_path in imported_bases, "file_id": info["id"] if info else None,
-                "expansion": info["expansion"] if info else "all"
+                "expansion": info["expansion"] if info else "all",
             })
     return {"current_subpath": subpath, "folders": folders, "files": files}
+
 @router.post("/api/parse")
 def parse_sniff(filename: str = Query(...)):
     cfg = load_config()
     t0 = datetime.now()
     print(f"\033[92m>>> INICIO indexado: {filename}\033[0m", flush=True)
-    count = process_single_entry(filename, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"])
+    with ACTIVE_BATCH_LOCK:
+        ACTIVE_BATCH_FILES.add(filename)
+    try:
+        count = process_single_entry(filename, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"])
+    finally:
+        with ACTIVE_BATCH_LOCK:
+            ACTIVE_BATCH_FILES.discard(filename)
+        cleanup_orphan_temps(cfg["temp_dir"])
     elapsed = round((datetime.now() - t0).total_seconds(), 2)
     print(f"\033[92m<<< FIN indexado: {filename} ({count:,} pkts en {elapsed:.2f}s)\033[0m", flush=True)
     return {"status": "ok", "files_processed": 1, "packets_imported": count, "elapsed_seconds": elapsed, "processed_files": [filename], "errors": []}
-
 @router.post("/api/parse-selected")
 def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(True)):
     global CANCEL_REQUESTED
@@ -118,16 +116,18 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
     cfg = load_config()
     if not cfg.get("wpp_path") or not os.path.isfile(cfg["wpp_path"]):
         raise HTTPException(status_code=400, detail=f"Ejecutable WowPacketParser.exe no encontrado en: {cfg.get('wpp_path')}")
+
+    cleanup_orphan_temps(cfg.get("temp_dir", ""), max_age_sec=60)
     base_dir = os.path.normpath(cfg["sniffs_dir"])
     files = []
     for rel in req.paths:
         ft = os.path.normpath(os.path.join(base_dir, rel))
-        if os.path.isfile(ft) and ft.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+        if os.path.isfile(ft) and ft.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in ft.lower():
             files.append(os.path.relpath(ft, base_dir))
         elif os.path.isdir(ft):
             for r, _, fs in os.walk(ft):
                 for f in sorted(fs):
-                    if f.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+                    if f.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in f.lower():
                         files.append(os.path.relpath(os.path.join(r, f), base_dir))
     unique_files = list(dict.fromkeys(files))
 
@@ -178,42 +178,7 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
         print(f">>> [MEMORIA WPP] Builds no soportadas recordadas ({len(_sb)}): {_sb_preview}", flush=True)
     skipped_by_build = 0
 
-    def extract_build_tag(p_str: str) -> str:
-        m = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", p_str)
-        return m.group(1) if m else ""
-
-    def worker_task(rp: str):
-        b_tag = extract_build_tag(rp)
-        with progress_lock:
-            if b_tag and b_tag in ignored_builds:
-                return rp, 0, f"SKIP:{b_tag}"
-        wait_tries = 0
-        while not CANCEL_REQUESTED and wait_tries < 12 and get_process_ram_gb() > (max_ram_gb * 0.90):
-            ON_DEMAND_CACHE.clear()
-            gc.collect()
-            time.sleep(0.25)
-            wait_tries += 1
-        if CANCEL_REQUESTED:
-            return rp, 0, "CANCEL"
-        with progress_lock:
-            if b_tag and b_tag in ignored_builds:
-                return rp, 0, f"SKIP:{b_tag}"
-        sz_mb = round(file_sizes_map.get(rp, 0) / (1024 * 1024), 2)
-        print(f"  -> [Iniciando] ({sz_mb} MB) {rp}", flush=True)
-        t_item = datetime.now()
-        try:
-            pkts = process_single_entry(rp, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"])
-            item_sec = round((datetime.now() - t_item).total_seconds(), 1)
-            return rp, int(pkts or 0), f"OK:{item_sec}"
-        except Exception as ex:
-            err_msg = str(getattr(ex, "detail", str(ex)))
-            return rp, 0, f"ERR:{err_msg}"
-
     try:
-        import shutil as _sh_disk
-        from collections import deque
-
-        # 1. Filtrar builds ignoradas y estimar espacio temporal pico (~48x tamano comprimido, min 120 MB)
         raw_items = []
         for rp in unique_files:
             bt = extract_build_tag(rp)
@@ -226,7 +191,6 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                 est_temp = max(120 * 1024 * 1024, int(c_bytes * 48))
                 raw_items.append((rp, c_bytes, est_temp))
 
-        # 2. Mezclar archivos grandes con peque?os (ej. 1 grande + 2 pequenos) para equilibrar CPU y RAMDisk
         sorted_desc = sorted(raw_items, key=lambda x: x[1], reverse=True)
         mid_idx = max(1, len(sorted_desc) // 3)
         big_q = deque(sorted_desc[:mid_idx])
@@ -239,36 +203,31 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                 if small_q:
                     pending_q.append(small_q.popleft())
 
-        SAFETY_FREE_BYTES = int(2.5 * 1024 * 1024 * 1024)  # Reservar siempre 2.5 GB libres en el RAMDisk
+        SAFETY_FREE_BYTES = int(4.0 * 1024 * 1024 * 1024)
         committed_bytes = 0
         active_futures = {}
 
         def get_available_temp_bytes() -> int:
             try:
-                free_disk = _sh_disk.disk_usage(cfg["temp_dir"]).free
+                free_disk = shutil.disk_usage(cfg["temp_dir"]).free
                 return max(0, free_disk - SAFETY_FREE_BYTES - committed_bytes)
             except Exception:
                 return int(max_ram_gb * 1024 * 1024 * 1024) - committed_bytes
 
         with ProcessPoolExecutor(max_workers=workers) as executor:
             while pending_q or active_futures:
-                if CANCEL_REQUESTED:
+                if _is_cancelled():
                     executor.shutdown(wait=False, cancel_futures=True)
                     cancelled = True
                     break
 
-                # Intentar llenar hasta `workers` slots respetando el espacio disponible en el RAMDisk
-                while len(active_futures) < workers and pending_q and not CANCEL_REQUESTED:
+                while len(active_futures) < workers and pending_q and not _is_cancelled():
                     avail = get_available_temp_bytes()
                     chosen_idx = None
-
-                    # Buscar el primer archivo de la cola que quepa en el espacio libre del RAMDisk
                     for idx, (_rp, _cb, _est) in enumerate(pending_q):
                         if _est <= avail or len(active_futures) == 0:
                             chosen_idx = idx
                             break
-
-                    # Si ninguno cabe ahora mismo y ya hay al menos 1 proceso trabajando, esperar a que libere RAMDisk
                     if chosen_idx is None:
                         break
 
@@ -279,14 +238,14 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                     sz_mb = round(c_bytes / (1024 * 1024), 2)
                     est_gb = round(est_temp / (1024 ** 3), 2)
                     print(f"  -> [Iniciando | Hilos activos: {len(active_futures)+1}/{workers} | Est: {est_gb} GB] ({sz_mb} MB) {rp}", flush=True)
+                    with ACTIVE_BATCH_LOCK:
+                        ACTIVE_BATCH_FILES.add(rp)
                     fut = executor.submit(mp_worker_process_entry, (rp, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"]))
                     active_futures[fut] = (rp, est_temp)
 
                 if not active_futures:
-                    time.sleep(0.1)
+                    time.sleep(0.15)
                     continue
-
-                # Esperar a que termine al menos un proceso para liberar espacio y evaluar el siguiente
                 done_set = set()
                 for fut in as_completed(list(active_futures.keys()), timeout=None):
                     done_set.add(fut)
@@ -295,6 +254,9 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                 for fut in done_set:
                     rp, est_temp = active_futures.pop(fut)
                     committed_bytes = max(0, committed_bytes - est_temp)
+                    with ACTIVE_BATCH_LOCK:
+                        ACTIVE_BATCH_FILES.discard(rp)
+                    cleanup_orphan_temps(cfg["temp_dir"])
                     try:
                         _, p, status = fut.result()
                     except Exception as e:
@@ -341,8 +303,10 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                             else:
                                 item_sec_str = "-"
                             short_name = (rp[:36] + "...") if len(rp) > 39 else rp
-                            print(f"[92m? {cur_n}/{tot_n} ({pct:5.1f}%)[0m | {item_sec_str} | {done_mb} MB (Restante: {rem_mb:,.1f} / {total_batch_mb:,.1f} MB) | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
+                            print(f"\033[92m\u2714 {cur_n}/{tot_n} ({pct:5.1f}%)\033[0m | {item_sec_str} | {done_mb} MB (Restante: {rem_mb:,.1f} / {total_batch_mb:,.1f} MB) | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
     finally:
+        with ACTIVE_BATCH_LOCK:
+            ACTIVE_BATCH_FILES.clear()
         PARSE_PROGRESS["active"] = False
         CANCEL_REQUESTED = False
 
@@ -354,15 +318,10 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
     end_label = "CANCELADO" if cancelled else "FIN bloque"
     print(f"{end_color}<<< {end_label}: {ok} archivos OK, {len(errors)} errores, {total_pkts:,} pkts en {b_time_str}\033[0m", flush=True)
     return {
-        "status": "cancelled" if cancelled else "ok",
-        "cancelled": cancelled,
-        "files_processed": ok,
-        "skipped_existing": skipped_count + skipped_by_build,
-        "ignored_builds": sorted(ignored_builds),
-        "packets_imported": total_pkts,
-        "elapsed_seconds": elapsed_b,
-        "processed_files": processed_list,
-        "errors": errors
+        "status": "cancelled" if cancelled else "ok", "cancelled": cancelled,
+        "files_processed": ok, "skipped_existing": skipped_count + skipped_by_build,
+        "ignored_builds": sorted(ignored_builds), "packets_imported": total_pkts,
+        "elapsed_seconds": elapsed_b, "processed_files": processed_list, "errors": errors,
     }
 
 @router.post("/api/parse-all")
@@ -374,7 +333,12 @@ def parse_all_sniffs(only_new: bool = Query(True), subpath: str = Query("")):
     conn.close()
     sep = " -" + chr(62) + " "
     imported_bases = imported | {k.split(sep, 1)[0] for k in imported if sep in k}
-    cands = [os.path.relpath(e.path, cfg["sniffs_dir"]) for e in sorted(os.scandir(target_dir), key=lambda x: x.name.lower()) if e.is_file() and e.name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and not (only_new and os.path.relpath(e.path, cfg["sniffs_dir"]) in imported_bases)]
+    cands = [
+        os.path.relpath(e.path, cfg["sniffs_dir"])
+        for e in sorted(os.scandir(target_dir), key=lambda x: x.name.lower())
+        if e.is_file() and e.name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in e.name.lower()
+        and not (only_new and os.path.relpath(e.path, cfg["sniffs_dir"]) in imported_bases)
+    ]
     return parse_selected_items(BatchParseRequest(paths=cands), skip_existing=only_new)
 
 @router.get("/api/download/{file_id}")
@@ -421,4 +385,3 @@ def update_file_expansion(file_id: int, expansion: str = Query(...)):
     conn.commit()
     conn.close()
     return {"status": "ok"}
-
