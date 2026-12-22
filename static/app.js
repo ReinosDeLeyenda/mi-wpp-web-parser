@@ -81,6 +81,8 @@ async function renderExpansions() {
     grid.innerHTML = '';
     EXPANSIONS.forEach(exp => {
         const cnt = counts[exp.id] || 0;
+        const _hasFilter = Boolean(document.getElementById('opcode').value.trim() || document.getElementById('search').value.trim() || document.getElementById('direction').value.trim());
+        if (_hasFilter && cnt === 0) return;
         const card = document.createElement('div');
         card.className = 'exp-card' + (cnt === 0 ? ' empty' : '');
         card.style.setProperty('--accent', exp.color);
