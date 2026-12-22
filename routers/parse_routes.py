@@ -112,6 +112,8 @@ def parse_sniff(filename: str = Query(...)):
 @router.post("/api/parse-selected")
 def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(True)):
     global CANCEL_REQUESTED
+    if PARSE_PROGRESS.get("active"):
+        raise HTTPException(status_code=409, detail="Ya hay un proceso de importacion en curso. Espera a que termine o pulsa Cancelar.")
     CANCEL_REQUESTED = False
     cfg = load_config()
     if not cfg.get("wpp_path") or not os.path.isfile(cfg["wpp_path"]):
@@ -196,9 +198,11 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                 return rp, 0, f"SKIP:{b_tag}"
         sz_mb = round(file_sizes_map.get(rp, 0) / (1024 * 1024), 2)
         print(f"  -> [Iniciando] ({sz_mb} MB) {rp}", flush=True)
+        t_item = datetime.now()
         try:
             pkts = process_single_entry(rp, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"])
-            return rp, int(pkts or 0), "OK"
+            item_sec = round((datetime.now() - t_item).total_seconds(), 1)
+            return rp, int(pkts or 0), f"OK:{item_sec}"
         except Exception as ex:
             err_msg = str(getattr(ex, "detail", str(ex)))
             return rp, 0, f"ERR:{err_msg}"
@@ -256,7 +260,8 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                         mins, secs = divmod(rem, 60)
                         eta_str = " ".join([x for x in (f"{days}d" if days else "", f"{hours}h" if (hours or days) else "", f"{mins}m" if (mins or hours or days) else "", f"{secs}s") if x]) or "0s"
                         short_name = (rp[:36] + "...") if len(rp) > 39 else rp
-                        print(f"{cur_n}/{tot_n} ({pct:5.1f}%) | {done_mb} MB (Restante: {rem_mb:,.1f} / {total_batch_mb:,.1f} MB) | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
+                        item_sec_str = status[3:] + "s" if status.startswith("OK:") else "-"
+                        print(f"{cur_n}/{tot_n} ({pct:5.1f}%) | {item_sec_str} | {done_mb} MB (Restante: {rem_mb:,.1f} / {total_batch_mb:,.1f} MB) | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
     finally:
         PARSE_PROGRESS["active"] = False
         CANCEL_REQUESTED = False

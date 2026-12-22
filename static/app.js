@@ -659,7 +659,10 @@ async function loadGlobalStats() {
                 <div style="background:#12151c; padding:10px; border-radius:6px; border:1px solid #ef5350;"><div style="color:#ff8a80; font-size:11px;">Con Errores</div><strong style="font-size:18px; color:#ff8a80;">${d.error_files.toLocaleString()}</strong></div>
             </div>
             <div style="background:#12151c; padding:12px; border-radius:6px; border:1px solid #2c303a;">
-                <div style="color:#f8b700; font-weight:bold; margin-bottom:8px;">Desglose de Paquetes Procesados por WPP (Total: ${pk.total.toLocaleString()})</div>
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                    <span style="color:#f8b700; font-weight:bold;">Desglose de Paquetes Procesados por WPP (Total: ${pk.total.toLocaleString()})</span>
+                    <button type="button" class="secondary" style="padding:4px 10px; font-size:12px; border-color:#f8b700; color:#f8b700;" onclick="window.location.href='/api/export-unparsed'">Exportar Opcodes No Parseados (.txt)</button>
+                </div>
                 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:8px; font-family:monospace; font-size:12px;">
                     <div style="color:#81c784;">Correctos: <strong>${pk.ok.toLocaleString()}</strong> (${pk.ok_pct}%)</div>
                     <div style="color:#ff8a80;">Con errores: <strong>${pk.err.toLocaleString()}</strong> (${pk.err_pct}%)</div>
@@ -668,6 +671,23 @@ async function loadGlobalStats() {
                 </div>
             </div>
             ${errHtml}
+            ${(d.imperfect_files && d.imperfect_files.length > 0) ? `
+                <h4 style="color:#ffb74d; margin:14px 0 8px 0;">Sniffs con paquetes erroneos o sin estructura (Top ${d.imperfect_files.length})</h4>
+                <div class="sniff-list" style="max-height:260px; overflow-y:auto; border:1px solid #2c303a; border-radius:6px; padding:6px;">
+                    ${d.imperfect_files.map(f => {
+                        const okPct = f.total_wpp > 0 ? ((f.parsed_ok / f.total_wpp) * 100).toFixed(1) : '0.0';
+                        return `<div class="sniff-item" style="flex-direction:column; align-items:flex-start; gap:4px; padding:8px; border-bottom:1px solid #222630;">
+                            <strong style="color:#e2e8f0; font-size:12px;">${esc(f.filename)}</strong>
+                            <div style="font-family:monospace; font-size:11px; display:flex; gap:12px; flex-wrap:wrap;">
+                                <span style="color:#81c784;">OK: ${f.parsed_ok.toLocaleString()} (${okPct}%)</span>
+                                <span style="color:#ff8a80;">Errores: ${f.parsed_err.toLocaleString()}</span>
+                                <span style="color:#ffb74d;">Skipped: ${f.skipped.toLocaleString()}</span>
+                                <span style="color:#90a4ae;">Sin estructura: ${f.no_struct.toLocaleString()}</span>
+                            </div>
+                        </div>`;
+                    }).join('')}
+                </div>
+            ` : ''}
         `;
     } catch (e) {
         box.innerHTML = 'Error cargando estadisticas: ' + e;

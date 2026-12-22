@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Query
+from fastapi.responses import PlainTextResponse
 import re
 import os
 from database import get_db, load_config
@@ -222,6 +223,12 @@ def get_global_stats():
         FROM parse_stats
     """).fetchone()
     errors_list = [dict(r) for r in c.execute("SELECT filename, error_msg, updated_at FROM parse_stats WHERE status = 'error' ORDER BY updated_at DESC LIMIT 200").fetchall()]
+    imperfect_list = [dict(r) for r in c.execute("""
+        SELECT filename, parsed_ok, parsed_err, skipped, no_struct, total_wpp
+        FROM parse_stats
+        WHERE status = 'ok' AND (parsed_err > 0 OR no_struct > 0)
+        ORDER BY (parsed_err + no_struct) DESC LIMIT 200
+    """).fetchall()]
     conn.close()
 
     total_disk = 0
@@ -251,5 +258,45 @@ def get_global_stats():
             "skipped": skip_pkts, "skipped_pct": pct(skip_pkts),
             "no_struct": nostruct_pkts, "no_struct_pct": pct(nostruct_pkts)
         },
-        "recent_errors": errors_list
+        "recent_errors": errors_list,
+        "imperfect_files": imperfect_list
     }
+
+@router.get("/api/export-unparsed")
+def export_unparsed_opcodes():
+    conn = get_db()
+    c = conn.cursor()
+    rows = c.execute("""
+        SELECT
+            o.direction,
+            o.opcode,
+            o.opcode_hex,
+            SUM(fo.pkt_count) as total_pkts,
+            COUNT(DISTINCT f.id) as file_count,
+            GROUP_CONCAT(DISTINCT f.expansion || CASE WHEN f.patch != '' THEN '(' || f.patch || ')' ELSE '' END) as versions
+        FROM opcodes o
+        JOIN file_opcodes fo ON o.id = fo.opcode_id
+        JOIN sniff_files f ON fo.file_id = f.id
+        WHERE o.opcode = 'UNKNOWN' OR o.opcode LIKE '%NotParsed%' OR o.opcode LIKE '%UNKNOWN%'
+        GROUP BY o.direction, o.opcode, o.opcode_hex
+        ORDER BY total_pkts DESC, o.opcode_hex ASC
+    """).fetchall()
+    conn.close()
+
+    lines = [
+        "# Lista de Opcodes No Parseados / Sin Estructura (WPP Sniff Explorer)",
+        f"# Total opcodes unicos sin estructura: {len(rows)}",
+        "# Formato: Direccion | Opcode Hex | Nombre | Paquetes | Archivos | Expansiones(Parches)",
+        "-" * 95
+    ]
+    for r in rows:
+        dir_short = "SMSG" if r["direction"] == "ServerToClient" else "CMSG"
+        lines.append(
+            f"{dir_short:<6} | {r['opcode_hex']:<8} | {r['opcode']:<28} | {r['total_pkts']:>9,} pkts | {r['file_count']:>4} sniffs | {r['versions']}"
+        )
+
+    content = "\n".join(lines) + "\n"
+    return PlainTextResponse(
+        content=content,
+        headers={"Content-Disposition": "attachment; filename=unparsed_opcodes.txt"}
+    )

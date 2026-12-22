@@ -1,3 +1,4 @@
+import uuid
 import subprocess
 import re
 import os
@@ -68,7 +69,7 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str) -> str:
     if not wpp_path or not os.path.isfile(wpp_path):
         raise HTTPException(status_code=400, detail=f"WowPacketParser.exe no encontrado en: {wpp_path}")
     # Renombrar a un nombre ASCII limpio (safe_in.pkt) para evitar que WPP.exe falle con parentesis/apostrofes
-    safe_pkt = os.path.join(os.path.dirname(os.path.abspath(pkt_path)), "safe_in" + os.path.splitext(pkt_path)[1].lower())
+    safe_pkt = os.path.join(os.path.dirname(os.path.abspath(pkt_path)), f"safe_{uuid.uuid4().hex[:8]}" + os.path.splitext(pkt_path)[1].lower())
     if os.path.abspath(pkt_path) != safe_pkt:
         if os.path.isfile(safe_pkt):
             os.remove(safe_pkt)

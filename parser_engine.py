@@ -1,3 +1,5 @@
+import uuid
+import threading
 import shutil
 import re
 import os
@@ -78,7 +80,7 @@ def index_txt_to_db(txt_path: str, db_filename: str) -> int:
     raw_op_counts, entities_set, active, total = {}, set(), False, 0
     file_size = max(1, os.path.getsize(txt_path))
     bytes_read, line_idx = 0, 0
-    with open(txt_path, "rb") as f:
+    with open(txt_path, "rb", buffering=8 * 1024 * 1024) as f:
         for bline in f:
             bytes_read += len(bline)
             line_idx += 1
@@ -207,7 +209,7 @@ def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir
     src_file = os.path.join(sniffs_dir, rel_path)
     if not os.path.isfile(src_file):
         raise HTTPException(status_code=404, detail=f"Archivo {rel_path} no encontrado.")
-    work_dir = os.path.join(temp_dir, f"idx_{os.getpid()}_{abs(hash(rel_path))}")
+    work_dir = os.path.join(temp_dir, f"idx_{threading.get_ident()}_{uuid.uuid4().hex[:8]}")
     os.makedirs(work_dir, exist_ok=True)
     total = 0
     is_single_call = not PARSE_PROGRESS["active"]
