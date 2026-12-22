@@ -68,13 +68,17 @@ def is_valid_wpp_txt(txt_path: str) -> bool:
 def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str) -> str:
     if not wpp_path or not os.path.isfile(wpp_path):
         raise HTTPException(status_code=400, detail=f"WowPacketParser.exe no encontrado en: {wpp_path}")
-    # Renombrar a un nombre ASCII limpio (safe_in.pkt) para evitar que WPP.exe falle con parentesis/apostrofes
-    safe_pkt = os.path.join(os.path.dirname(os.path.abspath(pkt_path)), f"safe_{uuid.uuid4().hex[:8]}" + os.path.splitext(pkt_path)[1].lower())
+
+    orig_ext = os.path.splitext(pkt_path)[1].lower() or ".pkt"
+    m_b_name = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", db_filename)
+    b_prefix = f"_{m_b_name.group(1)}" if m_b_name else ""
+    safe_pkt = os.path.join(os.path.dirname(os.path.abspath(pkt_path)), f"sniff{b_prefix}_{uuid.uuid4().hex[:8]}{orig_ext}")
     if os.path.abspath(pkt_path) != safe_pkt:
         if os.path.isfile(safe_pkt):
             os.remove(safe_pkt)
         os.rename(pkt_path, safe_pkt)
         pkt_path = safe_pkt
+
     expected_txt = f"{os.path.splitext(pkt_path)[0]}_parsed.txt"
     res = subprocess.run([wpp_path, os.path.abspath(pkt_path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     out_log = (res.stdout or "") + "\n" + (res.stderr or "")
@@ -94,13 +98,18 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str) -> str:
             build_try = "8606"
         elif build_try.isdigit() and int(build_try) < 5875 and ("V1" in db_filename.upper() or "WOW_1_" in db_filename.upper()):
             build_try = "5875"
-        elif build_try.isdigit() and int(build_try) > 45166 and ("V3_4_" in db_filename.upper() or "3.4." in db_filename):
-            build_try = "45166"
+        elif build_try in ("19034", "19342") and "V6_0_" in db_filename.upper():
+            build_try = "19033"
+
         if build_try:
             if os.path.isfile(expected_txt):
                 os.remove(expected_txt)
             r2 = subprocess.run([wpp_path, f"--ClientBuild={build_try}", os.path.abspath(pkt_path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             out_log = (r2.stdout or "") + "\n" + (r2.stderr or "")
+
+        if not os.path.isfile(expected_txt) and build_try:
+            r3 = subprocess.run([wpp_path, "--SniffType=Bin", f"--ClientBuild={build_try}", os.path.abspath(pkt_path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+            out_log = (r3.stdout or "") + "\n" + (r3.stderr or "")
 
     if not os.path.isfile(expected_txt):
         err_lines = [l.strip() for l in out_log.splitlines() if l.strip() and not l.startswith("Loading module")]

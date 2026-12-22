@@ -205,10 +205,12 @@ async function loadLocalSniffs(subpath = currentSubpath) {
                 const imp = dir.imported_count || 0;
                 const tot = dir.items_count || 0;
                 const extra = dir.extra_in_archives || 0;
-                const badgeBg = (tot > 0 && imp === tot) ? '#2e7d32' : (imp > 0 ? '#ef6c00' : '#263238');
-                const badgeColor = (imp > 0) ? '#fff' : '#90a4ae';
-                const extraText = extra > 0 ? ` <span style="color:#b0bec5; font-weight:normal;">(+${extra} en comprimidos)</span>` : '';
-                div.innerHTML = `<div style="display:flex; align-items:center; gap:10px;"><input type="checkbox" class="item-chk" value="${dir.rel_path.replace(/"/g, '&quot;')}" onchange="updateSelectionUI()"><div style="cursor:pointer; color:#64b5f6;" onclick="loadLocalSniffs('${safeSub}')"><strong>[DIR] ${dir.name}</strong></div></div><div class="actions-group"><span class="badge" style="background:${badgeBg}; color:${badgeColor}; font-family:monospace; padding:4px 10px;">${imp}/${tot}${extraText}</span><button class="secondary" style="padding:5px 10px; font-size:12px;" onclick="loadLocalSniffs('${safeSub}')">Abrir</button></div>`;
+                const isPartial = (imp > 0 && imp < tot);
+                const badgeBg = (tot > 0 && imp === tot) ? '#1b5e20' : (isPartial ? '#102a43' : '#263238');
+                const badgeColor = (tot > 0 && imp === tot) ? '#a5d6a7' : (isPartial ? '#7dd3fc' : '#90a4ae');
+                const badgeBorder = isPartial ? '1px solid #0284c7' : '1px solid transparent';
+                const extraText = extra > 0 ? ` <span style="color:#e2e8f0; font-weight:normal;">(+${extra} en comprimidos)</span>` : '';
+                div.innerHTML = `<div style="display:flex; align-items:center; gap:10px;"><input type="checkbox" class="item-chk" value="${dir.rel_path.replace(/"/g, '&quot;')}" onchange="updateSelectionUI()"><div style="cursor:pointer; color:#64b5f6;" onclick="loadLocalSniffs('${safeSub}')"><strong>[DIR] ${dir.name}</strong></div></div><div class="actions-group"><span class="badge" style="background:${badgeBg}; color:${badgeColor}; border:${badgeBorder}; font-weight:700; font-family:monospace; padding:4px 10px;">${imp}/${tot}${extraText}</span><button class="secondary" style="padding:5px 10px; font-size:12px;" onclick="loadLocalSniffs('${safeSub}')">Abrir</button></div>`;
                 c.appendChild(div);
             });
         }

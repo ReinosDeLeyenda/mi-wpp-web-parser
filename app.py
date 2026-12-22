@@ -1,4 +1,4 @@
-﻿from datetime import datetime
+from datetime import datetime
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -24,6 +24,7 @@ def ts_print(*args, **kwargs):
 builtins.print = ts_print
 
 if sys.platform == "win32":
+    os.system("")
     def _silence_win_sock_err(loop, context):
         exc = context.get("exception")
         if isinstance(exc, OSError) and getattr(exc, "winerror", None) == 10022:
@@ -118,6 +119,7 @@ def shutdown_server():
 @app.on_event("startup")
 async def _configure_win_loop():
     if sys.platform == "win32":
+        os.system("")
         loop = asyncio.get_running_loop()
         def _silence_win_sock_err(l, context):
             exc = context.get("exception")

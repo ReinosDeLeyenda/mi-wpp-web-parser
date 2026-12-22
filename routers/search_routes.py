@@ -264,8 +264,30 @@ def get_global_stats():
 
 @router.get("/api/export-unparsed")
 def export_unparsed_opcodes():
+    cfg = load_config()
+    sniffs_dir = cfg.get("sniffs_dir", "")
     conn = get_db()
     c = conn.cursor()
+
+    parsed_files = c.execute("SELECT COUNT(*) FROM sniff_files").fetchone()[0]
+    row_st = c.execute("""
+        SELECT
+            SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) as err_files,
+            COALESCE(SUM(parsed_ok), 0) as ok_pkts,
+            COALESCE(SUM(parsed_err), 0) as err_pkts,
+            COALESCE(SUM(skipped), 0) as skip_pkts,
+            COALESCE(SUM(no_struct), 0) as nostruct_pkts,
+            COALESCE(SUM(total_wpp), 0) as tot_wpp
+        FROM parse_stats
+    """).fetchone()
+
+    failed_files = c.execute("""
+        SELECT filename, error_msg, updated_at
+        FROM parse_stats
+        WHERE status = 'error'
+        ORDER BY filename ASC
+    """).fetchall()
+
     rows = c.execute("""
         SELECT
             o.direction,
@@ -281,20 +303,96 @@ def export_unparsed_opcodes():
         GROUP BY o.direction, o.opcode, o.opcode_hex
         ORDER BY total_pkts DESC, o.opcode_hex ASC
     """).fetchall()
-    conn.close()
+
+    total_disk = 0
+    if sniffs_dir and os.path.isdir(sniffs_dir):
+        from parsers.archives import SNIFF_EXTS, ARCHIVE_EXTS
+        for _, _, fs in os.walk(sniffs_dir):
+            for fn in fs:
+                if fn.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in fn.lower():
+                    total_disk += 1
+
+    tot_wpp = row_st["tot_wpp"] or 0
+    ok_pkts = row_st["ok_pkts"] or 0
+    err_pkts = row_st["err_pkts"] or 0
+    skip_pkts = row_st["skip_pkts"] or 0
+    nostruct_pkts = row_st["nostruct_pkts"] or 0
+    def pct(v): return round((v / tot_wpp) * 100, 3) if tot_wpp > 0 else 0.0
 
     lines = [
-        "# Lista de Opcodes No Parseados / Sin Estructura (WPP Sniff Explorer)",
-        f"# Total opcodes unicos sin estructura: {len(rows)}",
-        "# Formato: Direccion | Opcode Hex | Nombre | Paquetes | Archivos | Expansiones(Parches)",
+        "===============================================================================================",
+        "  INFORME GLOBAL DE PARSEO Y OPCODES NO SOPORTADOS (WPP Sniff Explorer)",
+        "===============================================================================================",
+        f"Sniffs en Disco: {total_disk:,} | Parseados OK: {parsed_files:,} | Con Errores: {len(failed_files):,}",
+        "",
+        f"Desglose de Paquetes Procesados por WPP (Total: {tot_wpp:,})",
+        f"  - Correctos:           {ok_pkts:>14,} ({pct(ok_pkts):.3f}%)",
+        f"  - Con errores:         {err_pkts:>14,} ({pct(err_pkts):.3f}%)",
+        f"  - Ignorados (Skipped): {skip_pkts:>14,} ({pct(skip_pkts):.3f}%)",
+        f"  - Sin estructura:      {nostruct_pkts:>14,} ({pct(nostruct_pkts):.3f}%)",
+        "===============================================================================================",
+        "",
+        f"=== 1. SNIFFS QUE HAN FALLADO DEL TODO ({len(failed_files)}) ===",
         "-" * 95
     ]
+
+    if not failed_files:
+        lines.append("Ningun archivo ha fallado por completo.")
+    else:
+        unsupported_by_build = {}
+        other_errors = []
+        for ff in failed_files:
+            if "Build NO Soportada." in (ff["error_msg"] or ""):
+                m_b = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", ff["filename"])
+                b_key = m_b.group(1) if m_b else "Desconocida"
+                unsupported_by_build.setdefault(b_key, []).append(ff["filename"])
+            else:
+                other_errors.append(ff)
+
+        if unsupported_by_build:
+            lines.append(f"[WARNING] Builds NO Soportadas ({sum(len(v) for v in unsupported_by_build.values())} archivos en {len(unsupported_by_build)} builds):")
+            for b_key in sorted(unsupported_by_build.keys(), key=lambda x: int(x) if x.isdigit() else 999999):
+                flist = unsupported_by_build[b_key]
+                lines.append(f"  * Build {b_key} ({len(flist)} archivos):")
+                for sample_f in flist[:3]:
+                    lines.append(f"      - {sample_f}")
+                if len(flist) > 3:
+                    lines.append(f"      ... y {len(flist) - 3} mas.")
+            lines.append("")
+
+        for ff in other_errors:
+            lines.append(f"[ERROR] {ff['filename']}")
+            lines.append(f"        Motivo: {ff['error_msg']}")
+
+    lines.extend([
+        "",
+        "===============================================================================================",
+        f"=== 2. LISTA DE OPCODES NO PARSEADOS / SIN ESTRUCTURA ({len(rows)} unicos) ===",
+        "# Formato: Direccion | Opcode Hex | Nombre | Paquetes | Archivos | Expansiones(Parches)",
+        "-" * 95
+    ])
+
     for r in rows:
         dir_short = "SMSG" if r["direction"] == "ServerToClient" else "CMSG"
         lines.append(
             f"{dir_short:<6} | {r['opcode_hex']:<8} | {r['opcode']:<28} | {r['total_pkts']:>9,} pkts | {r['file_count']:>4} sniffs | {r['versions']}"
         )
+        top_files = c.execute("""
+            SELECT f.filename, SUM(fo.pkt_count) as cnt
+            FROM opcodes o
+            JOIN file_opcodes fo ON o.id = fo.opcode_id
+            JOIN sniff_files f ON fo.file_id = f.id
+            WHERE o.direction = ? AND o.opcode = ? AND o.opcode_hex = ?
+            GROUP BY f.id
+            ORDER BY cnt DESC, f.filename ASC
+            LIMIT 5
+        """, (r["direction"], r["opcode"], r["opcode_hex"])).fetchall()
 
+        for tf in top_files:
+            lines.append(f"    -> {tf['filename']} ({tf['cnt']:,} pkts)")
+        lines.append("")
+
+    conn.close()
     content = "\n".join(lines) + "\n"
     return PlainTextResponse(
         content=content,

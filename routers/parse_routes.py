@@ -103,10 +103,10 @@ def list_local_sniffs(subpath: str = Query("")):
 def parse_sniff(filename: str = Query(...)):
     cfg = load_config()
     t0 = datetime.now()
-    print(f">>> INICIO indexado: {filename}", flush=True)
+    print(f"\033[92m>>> INICIO indexado: {filename}\033[0m", flush=True)
     count = process_single_entry(filename, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"])
     elapsed = round((datetime.now() - t0).total_seconds(), 2)
-    print(f"<<< FIN indexado: {filename} ({count:,} pkts en {elapsed:.2f}s)", flush=True)
+    print(f"\033[92m<<< FIN indexado: {filename} ({count:,} pkts en {elapsed:.2f}s)\033[0m", flush=True)
     return {"status": "ok", "files_processed": 1, "packets_imported": count, "elapsed_seconds": elapsed, "processed_files": [filename], "errors": []}
 
 @router.post("/api/parse-selected")
@@ -166,14 +166,16 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
     total_batch_mb = total_batch_bytes / (1024 * 1024)
     batch_stats = {"done_bytes": 0}
 
-    print(f">>> INICIO bloque ({workers} hilos): {len(unique_files)} pendientes ({total_batch_mb:,.2f} MB totales | omitidos previos: {skipped_count})", flush=True)
+    print(f"\033[92m>>> INICIO bloque ({workers} hilos): {len(unique_files)} pendientes ({total_batch_mb:,.2f} MB totales | omitidos previos: {skipped_count})\033[0m", flush=True)
     PARSE_PROGRESS.update({"active": True, "current": 0, "total": len(unique_files), "sub_pct": 0.05, "current_file": "", "packets": 0})
 
     total_pkts, ok, errors, processed_list, cancelled = 0, 0, [], [], False
     progress_lock = threading.Lock()
     build_fail_counts = {}
     if ignored_builds:
-        print(f'>>> [MEMORIA WPP] Builds no soportadas recordadas de sesiones previas: {sorted(ignored_builds)}', flush=True)
+        _sb = sorted(ignored_builds)
+        _sb_preview = ", ".join(_sb[:3]) + (f" y {len(_sb) - 3} mas" if len(_sb) > 3 else "")
+        print(f">>> [MEMORIA WPP] Builds no soportadas recordadas ({len(_sb)}): {_sb_preview}", flush=True)
     skipped_by_build = 0
 
     def extract_build_tag(p_str: str) -> str:
@@ -281,12 +283,18 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                             item_sec_str = f"{int(_m)}m {_rem_s:.1f}s" if _m >= 1 else f"{_rem_s:.1f}s"
                         else:
                             item_sec_str = "-"
-                        print(f"{cur_n}/{tot_n} ({pct:5.1f}%) | {item_sec_str} | {done_mb} MB (Restante: {rem_mb:,.1f} / {total_batch_mb:,.1f} MB) | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
+                        print(f"\033[92m? {cur_n}/{tot_n} ({pct:5.1f}%)\033[0m | {item_sec_str} | {done_mb} MB (Restante: {rem_mb:,.1f} / {total_batch_mb:,.1f} MB) | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
     finally:
         PARSE_PROGRESS["active"] = False
         CANCEL_REQUESTED = False
 
     elapsed_b = round((datetime.now() - t0).total_seconds(), 2)
+    _bm, _bs = divmod(elapsed_b, 60)
+    _bh, _bm = divmod(_bm, 60)
+    b_time_str = f"{int(_bh)}h {int(_bm)}m {_bs:.1f}s" if _bh >= 1 else (f"{int(_bm)}m {_bs:.1f}s" if _bm >= 1 else f"{_bs:.1f}s")
+    end_color = "\033[93m" if cancelled else "\033[92m"
+    end_label = "CANCELADO" if cancelled else "FIN bloque"
+    print(f"{end_color}<<< {end_label}: {ok} archivos OK, {len(errors)} errores, {total_pkts:,} pkts en {b_time_str}\033[0m", flush=True)
     return {
         "status": "cancelled" if cancelled else "ok",
         "cancelled": cancelled,
