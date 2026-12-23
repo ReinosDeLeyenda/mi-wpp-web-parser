@@ -272,8 +272,8 @@ def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir
                 elif item.lower().endswith(".txt"): pkts = index_txt_to_db(item, db_name)
                 else:
                     PARSE_PROGRESS["sub_pct"] = 0.25
-                    LAST_PROCESSED_FORMAT[rel_path] = "AWPS"
                     if item.lower().endswith(".awps"):
+                        LAST_PROCESSED_FORMAT[rel_path] = "AWPS"
                         conv_pkt = os.path.splitext(item)[0] + "_from_awps.pkt"
                         if convert_awps_to_pkt(item, conv_pkt, db_name):
                             item = conv_pkt
@@ -299,6 +299,11 @@ def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir
             PARSE_PROGRESS["sub_pct"] = 0.50
             total += index_txt_to_db(txt, rel_path)
         if total == 0:
+            try:
+                from parsers.txt_pkt_handler import record_wpp_stat
+                record_wpp_stat(rel_path, "error", "Sin paquetes validos (0 pkts / formato no soportado).", "")
+            except Exception:
+                pass
             raise HTTPException(status_code=422, detail="Sin paquetes validos (0 pkts / formato no soportado).")
         return total
     finally:

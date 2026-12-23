@@ -379,11 +379,11 @@ async function checkDuplicates() {
     d.groups.forEach(g => {
         const box = document.createElement('div'); box.style.cssText = 'background:#12151c; border:1px solid #2d3340; border-radius:8px; padding:12px; margin-bottom:12px;';
         let html = `<div style="font-size:13px; color:#ffb74d; font-weight:bold; margin-bottom:8px;">${g.reason}</div>`;
-        html += `<div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:#1b2e1e; border-radius:6px; margin-bottom:6px; border:1px solid #2e7d32;"><span><strong style="color:#81c784;">[CONSERVAR]</strong> ${esc(g.keep.filename)} <span style="color:#aaa; font-size:12px;">(${g.keep.size_mb} MB)</span></span><span class="badge" style="background:#2e7d32;">Original</span></div>`;
+        html += `<div class="dup-item-row" data-file-id="${g.keep.id}" data-filename="${esc(g.keep.filename)}" style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:#1b2e1e; border-radius:6px; margin-bottom:6px; border:1px solid #2e7d32;"><span><strong style="color:#81c784;">[CONSERVAR]</strong> ${esc(g.keep.filename)} <span style="color:#aaa; font-size:12px;">(${g.keep.size_mb} MB)</span></span><span class="badge" style="background:#2e7d32;">Original</span></div>`;
         g.duplicates.forEach(dup => {
             currentDuplicateIds.push(dup.id);
             const safeFn = dup.filename.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-            html += `<div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:#2a1618; border-radius:6px; margin-top:4px; border:1px solid #8e0000;"><span><strong style="color:#e57373;">[BORRAR]</strong> ${esc(dup.filename)} <span style="color:#aaa; font-size:12px;">(${dup.size_mb} MB)</span></span><button class="danger" style="padding:4px 10px; font-size:12px;" onclick="deleteSingleDuplicate(${dup.id}, '${safeFn}', this)">Eliminar</button></div>`;
+            html += `<div class="dup-item-row" data-file-id="${dup.id}" data-filename="${esc(dup.filename)}" style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:#2a1618; border-radius:6px; margin-top:4px; border:1px solid #8e0000;"><span><strong style="color:#e57373;">[BORRAR]</strong> ${esc(dup.filename)} <span style="color:#aaa; font-size:12px;">(${dup.size_mb} MB)</span></span><button class="danger" style="padding:4px 10px; font-size:12px;" onclick="deleteSingleDuplicate(${dup.id}, '${safeFn}', this)">Eliminar</button></div>`;
         });
         box.innerHTML = html; listEl.appendChild(box);
     });

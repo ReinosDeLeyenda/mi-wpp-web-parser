@@ -34,6 +34,8 @@ def get_real_active_tasks(temp_dir: str) -> list[str]:
                         items.append(found_name)
     except Exception:
         pass
+    if not batch_items:
+        return []
     if not items:
         items = batch_items
     return list(dict.fromkeys(items))
@@ -82,7 +84,14 @@ def get_system_stats():
         if "errors" in cols: conds.append("COALESCE(errors,0) > 0")
         if "progress" in cols: conds.append("(progress IS NOT NULL AND progress > 0 AND progress < 100)")
         if "packets" in cols: conds.append("(packets IS NOT NULL AND packets = 0)")
-        if conds:
+        try:
+            ps_bad = conn.execute("SELECT filename, error_msg FROM parse_stats WHERE status = 'error' ORDER BY updated_at DESC").fetchall()
+            if ps_bad:
+                partial_errors_count = len(ps_bad)
+                partial_errors_list = [f"{r['filename']} ({r['error_msg'] or 'Error'})" for r in ps_bad[:300] if r["filename"]]
+        except Exception:
+            pass
+        if not partial_errors_count and conds:
             bad = conn.execute(f"SELECT filename FROM sniff_files WHERE {' OR '.join(conds)}").fetchall()
             partial_errors_count = len(bad)
             partial_errors_list = [str(r["filename"]) for r in bad[:200] if r["filename"]]
@@ -166,7 +175,8 @@ async def graceful_shutdown():
     SHUTDOWN_FLAG["requested"] = True
     td = load_config().get("temp_dir", "")
     last_shown = None
-    while True:
+    waited = 0.0
+    while waited < 15.0:
         active = get_real_active_tasks(td)
         if active != last_shown:
             if active:
@@ -179,6 +189,7 @@ async def graceful_shutdown():
             if not get_real_active_tasks(td):
                 break
         await asyncio.sleep(0.8)
+        waited += 0.8
     cleanup_orphan_temps(td, max_age_sec=0)
     threading.Timer(0.8, lambda: os._exit(0)).start()
     return {"status": "ok"}

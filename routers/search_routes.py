@@ -207,7 +207,7 @@ def find_duplicate_sniffs():
             db_exp = (items[0].get("expansion") or "").upper()
 
             # Firma de opcodes reales de Shadowlands (9.x) frente a TBC Classic (2.5.x) en builds compartidas como 40120
-            sl_markers = ("COVENANT", "SOULBIND", "ANIMA", "MAW_", "TORGHAST", "GARRISON", "CONDUIT", "RUNECARVING", "CHROMIE_TIME")
+            sl_markers = ("COVENANT", "SOULBIND", "ANIMA", "MAW_", "TORGHAST", "CONDUIT", "RUNECARVING", "CHROMIE_TIME")
             true_exp = "V9" if any(mk in op_blob for mk in sl_markers) else db_exp
 
             def _keep_rank(x):
