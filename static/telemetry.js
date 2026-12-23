@@ -19,6 +19,7 @@ async function refreshTelemetryGauges() {
     document.getElementById('g-ram-avail').textContent = d.ram_avail_gb.toFixed(2);
     document.getElementById('g-ram-limit').textContent = d.ram_limit_gb.toFixed(1);
     if (d.ram_stats) { window._latestRamStats = d.ram_stats; renderRamStatsCard(); }
+    if (d.packet_stats) { window._latestPacketStats = d.packet_stats; renderPacketStatsCard(); }
     const ramPct = d.ram_limit_gb > 0 ? Math.min(100, (d.ram_used_gb / d.ram_limit_gb) * 100) : 0;
     const barRam = document.getElementById('bar-ram');
     barRam.style.width = ramPct.toFixed(1) + '%';
@@ -189,4 +190,52 @@ async function resetRamHistory() {
     await fetch('/api/reset-ram-stats', { method: 'POST' });
     await refreshTelemetryGauges();
   } catch (e) {}
+}
+
+
+window._latestPacketStats = null;
+
+function renderPacketStatsCard() {
+  const container = document.getElementById('stats-content');
+  if (!container || !window._latestPacketStats) return;
+  const p = window._latestPacketStats;
+  let box = document.getElementById('packet-stats-summary-box');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'packet-stats-summary-box';
+    box.style.cssText = 'background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px 14px;margin-bottom:14px;';
+    const ramBox = document.getElementById('ram-stats-summary-box');
+    if (ramBox && ramBox.nextSibling) {
+      container.insertBefore(box, ramBox.nextSibling);
+    } else {
+      container.prepend(box);
+    }
+  }
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="color:#f8b700;font-size:13.5px;">Estadísticas de Paquetes por Sniff (${p.files.toLocaleString()} archivos con paquetes)</strong>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;font-size:12.5px;">
+      <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid #21262d;">
+        <div style="color:#8b949e;">Mínimo</div>
+        <strong style="color:#3fb950;font-size:14px;">${p.min.toLocaleString()}</strong>
+      </div>
+      <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid #21262d;">
+        <div style="color:#8b949e;">Medio</div>
+        <strong style="color:#58a6ff;font-size:14px;">${p.avg.toLocaleString()}</strong>
+      </div>
+      <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid #21262d;">
+        <div style="color:#8b949e;">Mediano</div>
+        <strong style="color:#d2a8ff;font-size:14px;">${p.median.toLocaleString()}</strong>
+      </div>
+      <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid #21262d;">
+        <div style="color:#8b949e;">Máximo</div>
+        <strong style="color:#f85149;font-size:14px;">${p.max.toLocaleString()}</strong>
+      </div>
+      <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid #21262d;cursor:pointer;" title="Haz clic para ver los sniffs de conexión/vacíos (<= 5 pkts)" onclick="alert('Sniffs de conexión / vacíos (<= 5 pkts):\n\n' + ((window._latestPacketStats?.tiny_list || []).join('\n') || 'Ninguno'))">
+        <div style="color:#8b949e;">Vacíos (&le; 5 pkts)</div>
+        <strong style="color:#d29922;font-size:14px;">${(p.tiny_count || 0).toLocaleString()}</strong>
+      </div>
+    </div>
+  `;
 }

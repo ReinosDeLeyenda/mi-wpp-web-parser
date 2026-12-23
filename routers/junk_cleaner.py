@@ -7,7 +7,7 @@ junk_router = APIRouter()
 JUNK_PATTERNS = (
     "wowsql", "screenshot", "creaturecache", "gameobjectcache", "npccache",
     "questcache", "pagetextcache", "petitioncache", "arenateamcache",
-    "itemcache", "guildcache", "wowcache", "titleiconsindex", "_log.", "_info."
+    "itemcache", "guildcache", "wowcache", "dbcache", "titleiconsindex", "_log.", "_info."
 )
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tga")
 

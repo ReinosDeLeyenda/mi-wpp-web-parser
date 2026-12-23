@@ -237,7 +237,7 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                     committed_bytes += est_temp
                     sz_mb = round(c_bytes / (1024 * 1024), 2)
                     est_gb = round(est_temp / (1024 ** 3), 2)
-                    print(f"  -> [Iniciando | Hilos activos: {len(active_futures)+1}/{workers} | Est: {est_gb} GB] ({sz_mb} MB) {rp}", flush=True)
+                    print(f"  -> [Iniciando | Hilos: {len(active_futures)+1}/{workers} | Est: {est_gb} GB | {sz_mb} MB]\n     {rp}", flush=True)
                     with ACTIVE_BATCH_LOCK:
                         ACTIVE_BATCH_FILES.add(rp)
                     fut = executor.submit(mp_worker_process_entry, (rp, cfg["wpp_path"], cfg["sniffs_dir"], cfg["temp_dir"]))
@@ -302,8 +302,7 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                                 item_sec_str = f"{int(_m)}m {_rem_s:.1f}s" if _m >= 1 else f"{_rem_s:.1f}s"
                             else:
                                 item_sec_str = "-"
-                            short_name = (rp[:36] + "...") if len(rp) > 39 else rp
-                            print(f"\033[92m\u2714 {cur_n}/{tot_n} ({pct:5.1f}%)\033[0m | {item_sec_str} | {done_mb} MB (Restante: {rem_mb:,.1f} / {total_batch_mb:,.1f} MB) | {p:,} pkts | ETA: {eta_str} | {short_name}", flush=True)
+                            print(f"\033[92m\u2714 {cur_n}/{tot_n} ({pct:5.1f}%)\033[0m | {item_sec_str} | {done_mb} MB | {p:,} pkts | Restante: {rem_mb:,.1f} / {total_batch_mb:,.1f} MB | ETA: {eta_str}\n     {rp}", flush=True)
     finally:
         with ACTIVE_BATCH_LOCK:
             ACTIVE_BATCH_FILES.clear()

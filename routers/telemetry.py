@@ -1,3 +1,4 @@
+import statistics
 import os, shutil, asyncio, threading
 from fastapi import APIRouter
 from database import get_db, load_config
@@ -98,9 +99,37 @@ def get_system_stats():
                             unparsed_count += 1
     except Exception:
         pass
+
+    packet_stats = {"min": 0, "max": 0, "avg": 0, "median": 0, "files": 0, "tiny_count": 0, "tiny_list": []}
+    try:
+        conn = get_db()
+        rows_p = conn.execute("""
+            SELECT sf.id, sf.filename, SUM(fo.pkt_count) AS pkts
+            FROM sniff_files sf
+            JOIN file_opcodes fo ON sf.id = fo.file_id
+            GROUP BY sf.id
+            HAVING pkts > 0
+        """).fetchall()
+        valid_vals = [int(r["pkts"]) for r in rows_p if int(r["pkts"]) > 5]
+        tiny_rows = [r for r in rows_p if int(r["pkts"]) <= 5]
+        base_vals = valid_vals if valid_vals else [int(r["pkts"]) for r in rows_p]
+        if base_vals:
+            packet_stats = {
+                "min": min(base_vals),
+                "max": max(base_vals),
+                "avg": round(statistics.mean(base_vals)),
+                "median": round(statistics.median(base_vals)),
+                "files": len(base_vals),
+                "tiny_count": len(tiny_rows),
+                "tiny_list": [f"[{r['pkts']} pkts] {r['filename']}" for r in sorted(tiny_rows, key=lambda x: int(x["pkts"]))[:200]],
+            }
+        conn.close()
+    except Exception:
+        pass
+
     return {
         "ram_used_gb": ram_used_gb, "ram_avail_gb": ram_avail_gb, "ram_limit_gb": ram_limit_gb,
-        "ram_stats": record_and_summarize_ram(ram_used_gb),
+        "ram_stats": record_and_summarize_ram(ram_used_gb), "packet_stats": packet_stats,
         "active_workers": active_workers, "max_workers": max_workers,
         "active_sniffs": get_real_active_tasks(temp_dir),
         "temp_total_gb": temp_total_gb, "temp_free_gb": temp_free_gb,
