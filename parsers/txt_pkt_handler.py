@@ -111,6 +111,8 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str) -> str:
             r3 = subprocess.run([wpp_path, "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", "--SniffType=Bin", f"--ClientBuild={build_try}", os.path.abspath(pkt_path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             out_log = (r3.stdout or "") + "\n" + (r3.stderr or "")
 
+    if "SniffFile.cs" in out_log and not os.path.isfile(expected_txt):
+        raise HTTPException(status_code=422, detail="Archivo .pkt corrupto o truncado.")
     if not os.path.isfile(expected_txt):
         err_lines = [l.strip() for l in out_log.splitlines() if l.strip() and not l.startswith("Loading module")]
         raw_reason = " | ".join(err_lines[-2:]) if err_lines else "WPP no genero salida"

@@ -10,10 +10,11 @@ JUNK_PATTERNS = (
     "itemcache", "guildcache", "wowcache", "dbcache", "titleiconsindex", "_log.", "_info."
 )
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tga")
+MEDIA_EXTS = (".mp4", ".mkv", ".avi", ".mov", ".webm", ".flv", ".wmv")
 
 def is_non_sniff_junk(filename: str) -> bool:
     low = os.path.basename(filename).lower()
-    if low.endswith(IMAGE_EXTS):
+    if low.endswith(IMAGE_EXTS + MEDIA_EXTS):
         return True
     return any(tag in low for tag in JUNK_PATTERNS)
 
