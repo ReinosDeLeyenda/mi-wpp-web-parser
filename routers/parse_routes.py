@@ -19,6 +19,25 @@ router = APIRouter()
 router.include_router(telemetry_router)
 CANCEL_REQUESTED = False
 
+def detect_sniff_format_label(rel_path: str, status_str: str = "") -> str:
+    if status_str.startswith("OK:"):
+        _ps = status_str.split(":")
+        if len(_ps) >= 3 and _ps[2]:
+            return _ps[2]
+    low = (rel_path or "").lower()
+    if ".awps" in low:
+        return "AWPS"
+    if ".sqlite" in low or ".db" in low:
+        return "SQLITE"
+    if ".bin" in low:
+        return "BIN"
+    if ".txt" in low:
+        return "TXT"
+    if ".pkt" in low:
+        return "PKT"
+    return "PKT/ARCH"
+
+
 def _is_cancelled() -> bool:
     return CANCEL_REQUESTED or SHUTDOWN_FLAG["requested"]
 
@@ -107,12 +126,31 @@ def parse_sniff(filename: str = Query(...)):
     elapsed = round((datetime.now() - t0).total_seconds(), 2)
     print(f"\033[92m<<< FIN indexado: {filename} ({count:,} pkts en {elapsed:.2f}s)\033[0m", flush=True)
     return {"status": "ok", "files_processed": 1, "packets_imported": count, "elapsed_seconds": elapsed, "processed_files": [filename], "errors": []}
+def detect_sniff_format_label(rel_path: str, status_str: str = "") -> str:
+    if status_str.startswith("OK:"):
+        _ps = status_str.split(":")
+        if len(_ps) >= 3 and _ps[2]:
+            return _ps[2]
+    low = (rel_path or "").lower()
+    if ".awps" in low:
+        return "AWPS"
+    if ".sqlite" in low or ".db" in low:
+        return "SQLITE"
+    if ".bin" in low:
+        return "BIN"
+    if ".txt" in low:
+        return "TXT"
+    if ".pkt" in low:
+        return "PKT"
+    return "PKT/ARCH"
+
 @router.post("/api/parse-selected")
 def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(True)):
     global CANCEL_REQUESTED
     if PARSE_PROGRESS.get("active"):
         raise HTTPException(status_code=409, detail="Ya hay un proceso de importacion en curso. Espera a que termine o pulsa Cancelar.")
     CANCEL_REQUESTED = False
+
     cfg = load_config()
     if not cfg.get("wpp_path") or not os.path.isfile(cfg["wpp_path"]):
         raise HTTPException(status_code=400, detail=f"Ejecutable WowPacketParser.exe no encontrado en: {cfg.get('wpp_path')}")
@@ -297,17 +335,19 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                             mins, secs = divmod(rem, 60)
                             eta_str = " ".join([x for x in (f"{days}d" if days else "", f"{hours}h" if (hours or days) else "", f"{mins}m" if (mins or hours or days) else "", f"{secs}s") if x]) or "0s"
                             if status.startswith("OK:"):
-                                _s = float(status[3:])
+                                _parts_st = status[3:].split(":")
+                                _s = float(_parts_st[0])
                                 _m, _rem_s = divmod(_s, 60)
                                 item_sec_str = f"{int(_m)}m {_rem_s:.1f}s" if _m >= 1 else f"{_rem_s:.1f}s"
                             else:
                                 item_sec_str = "-"
-                            print(f"\033[92m\u2714 {cur_n}/{tot_n} ({pct:5.1f}%)\033[0m | {item_sec_str} | {done_mb} MB | {p:,} pkts | Restante: {rem_mb:,.1f} / {total_batch_mb:,.1f} MB | ETA: {eta_str}\n     {rp}", flush=True)
+                            print(f"\033[92m\u2714 {cur_n}/{tot_n} ({pct:5.1f}%)\033[0m | {item_sec_str} | {done_mb} MB | {p:,} pkts | Restante: {rem_mb:,.1f} / {total_batch_mb:,.1f} MB | ETA: {eta_str} | [{detect_sniff_format_label(rp, status)}]\n     {rp}", flush=True)
     finally:
         with ACTIVE_BATCH_LOCK:
             ACTIVE_BATCH_FILES.clear()
         PARSE_PROGRESS["active"] = False
         CANCEL_REQUESTED = False
+
 
     elapsed_b = round((datetime.now() - t0).total_seconds(), 2)
     _bm, _bs = divmod(elapsed_b, 60)

@@ -5,9 +5,11 @@ from database import get_db, load_config
 from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS
 from routers.ram_utils import get_process_ram_gb, record_and_summarize_ram, clear_ram_history, cleanup_orphan_temps
 from routers.junk_cleaner import junk_router, is_non_sniff_junk
+from routers.corrupt_repair import repair_router
 
 telemetry_router = APIRouter()
 telemetry_router.include_router(junk_router)
+telemetry_router.include_router(repair_router)
 
 ACTIVE_BATCH_FILES = set()
 ACTIVE_BATCH_LOCK = threading.Lock()
@@ -127,9 +129,31 @@ def get_system_stats():
     except Exception:
         pass
 
+
+    format_counts = {}
+    try:
+        conn = get_db()
+        for r in conn.execute("SELECT filename FROM sniff_files").fetchall():
+            fn = (r["filename"] or "").lower()
+            target = fn.split(sep, 1)[1] if sep in fn else fn
+            if ".awps" in target:
+                k = "AWPS"
+            elif ".sqlite" in target or ".db" in target:
+                k = "SQLITE"
+            elif ".bin" in target:
+                k = "BIN"
+            elif ".txt" in target:
+                k = "TXT"
+            else:
+                k = "PKT"
+            format_counts[k] = format_counts.get(k, 0) + 1
+        conn.close()
+    except Exception:
+        pass
+
     return {
         "ram_used_gb": ram_used_gb, "ram_avail_gb": ram_avail_gb, "ram_limit_gb": ram_limit_gb,
-        "ram_stats": record_and_summarize_ram(ram_used_gb), "packet_stats": packet_stats,
+        "ram_stats": record_and_summarize_ram(ram_used_gb), "packet_stats": packet_stats, "format_counts": format_counts,
         "active_workers": active_workers, "max_workers": max_workers,
         "active_sniffs": get_real_active_tasks(temp_dir),
         "temp_total_gb": temp_total_gb, "temp_free_gb": temp_free_gb,

@@ -1,3 +1,4 @@
+LAST_PROCESSED_FORMAT = {}
 from parsers.awps_converter import convert_awps_to_pkt
 import subprocess
 from parsers.archives import SEVEN_ZIP_EXE
@@ -271,15 +272,18 @@ def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir
                 elif item.lower().endswith(".txt"): pkts = index_txt_to_db(item, db_name)
                 else:
                     PARSE_PROGRESS["sub_pct"] = 0.25
+                    LAST_PROCESSED_FORMAT[rel_path] = "AWPS"
                     if item.lower().endswith(".awps"):
                         conv_pkt = os.path.splitext(item)[0] + "_from_awps.pkt"
                         if convert_awps_to_pkt(item, conv_pkt, db_name):
                             item = conv_pkt
+                    LAST_PROCESSED_FORMAT.setdefault(rel_path, os.path.splitext(item)[1].lstrip(".").upper() or "PKT")
                     txt = run_wpp_decodifier(item, db_name, wpp_path)
                     PARSE_PROGRESS["sub_pct"] = 0.50
                     pkts = index_txt_to_db(txt, db_name)
                 total += pkts
         elif rel_path.lower().endswith(SQLITE_EXTS):
+            LAST_PROCESSED_FORMAT[rel_path] = "SQLITE"
             total += index_sqlite_to_db(src_file, rel_path)
         elif rel_path.lower().endswith(".txt"):
             total += index_txt_to_db(src_file, rel_path)
@@ -294,6 +298,8 @@ def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir
             txt = run_wpp_decodifier(temp_pkt, rel_path, wpp_path)
             PARSE_PROGRESS["sub_pct"] = 0.50
             total += index_txt_to_db(txt, rel_path)
+        if total == 0:
+            raise HTTPException(status_code=422, detail="Sin paquetes validos (0 pkts / formato no soportado).")
         return total
     finally:
         if is_single_call:
@@ -368,6 +374,7 @@ def mp_worker_process_entry(args):
     t0 = time.time()
     try:
         pkts = process_single_entry(rp, wpp_path, sniffs_dir, temp_dir)
-        return rp, int(pkts or 0), f"OK:{round(time.time() - t0, 1)}"
+        fmt_tag = LAST_PROCESSED_FORMAT.pop(rp, "")
+        return rp, int(pkts or 0), f"OK:{round(time.time() - t0, 1)}:{fmt_tag}"
     except Exception as ex:
         return rp, 0, f"ERR:{getattr(ex, 'detail', str(ex))}"

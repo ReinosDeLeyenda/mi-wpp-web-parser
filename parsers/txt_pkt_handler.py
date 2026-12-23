@@ -1,3 +1,4 @@
+from routers.corrupt_repair import register_corrupt_sniff
 import uuid
 import subprocess
 import re
@@ -112,6 +113,7 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str) -> str:
             out_log = (r3.stdout or "") + "\n" + (r3.stderr or "")
 
     if "SniffFile.cs" in out_log and not os.path.isfile(expected_txt):
+        register_corrupt_sniff(db_filename.split(" -> ", 1)[0], "PKT truncado en SniffFile.cs")
         raise HTTPException(status_code=422, detail="Archivo .pkt corrupto o truncado.")
     if not os.path.isfile(expected_txt):
         err_lines = [l.strip() for l in out_log.splitlines() if l.strip() and not l.startswith("Loading module")]
