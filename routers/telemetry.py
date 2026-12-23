@@ -76,7 +76,7 @@ def get_system_stats():
             if fn:
                 indexed_bases.add(fn)
                 if sep in fn:
-                    indexed_bases.add(fn.split(sep, 1)[0])
+                    indexed_bases.add(fn.split(_sep, 1)[0])
         cols = [r[1] for r in conn.execute("PRAGMA table_info(sniff_files)").fetchall()]
         conds = []
         if "status" in cols: conds.append("LOWER(COALESCE(status,'')) IN ('partial','error','incomplete','warn','warning')")
@@ -85,10 +85,22 @@ def get_system_stats():
         if "progress" in cols: conds.append("(progress IS NOT NULL AND progress > 0 AND progress < 100)")
         if "packets" in cols: conds.append("(packets IS NOT NULL AND packets = 0)")
         try:
+            _sdir = load_config().get("sniffs_dir", "")
+            _sep = " -" + chr(62) + " "
             ps_bad = conn.execute("SELECT filename, error_msg FROM parse_stats WHERE status = 'error' ORDER BY updated_at DESC").fetchall()
             if ps_bad:
                 partial_errors_count = len(ps_bad)
-                partial_errors_list = [f"{r['filename']} ({r['error_msg'] or 'Error'})" for r in ps_bad[:300] if r["filename"]]
+                partial_errors_list = []
+                for r in ps_bad[:300]:
+                    fn = r["filename"]
+                    if not fn:
+                        continue
+                    base_p = os.path.join(_sdir, fn.split(_sep, 1)[0]) if _sdir else ""
+                    sz_str = ""
+                    if _sdir and base_p and os.path.isfile(base_p):
+                        b = os.path.getsize(base_p)
+                        sz_str = f" [{b / (1024*1024):.2f} MB]" if b >= 1024*1024 else f" [{b / 1024:.1f} KB]"
+                    partial_errors_list.append(f"{fn}{sz_str} ({r['error_msg'] or 'Error'})")
         except Exception:
             pass
         if not partial_errors_count and conds:
@@ -218,3 +230,85 @@ def get_build_stats():
     res = list(builds_map.values())
     res.sort(key=lambda x: (x["errors"] + x["skipped"] + x["no_struct"], x["sniffs"]), reverse=True)
     return {"builds": res}
+
+
+from pydantic import BaseModel
+
+class ForceTimeoutReq(BaseModel):
+    rel_path: str
+
+@telemetry_router.get("/api/timeout-sniffs")
+def get_timeout_sniffs():
+    cfg = load_config()
+    sdir = cfg.get("sniffs_dir", "")
+    sep = " -" + chr(62) + " "
+    items = []
+    try:
+        conn = get_db()
+        rows = conn.execute("SELECT filename, error_msg, updated_at FROM parse_stats WHERE status = 'error' AND LOWER(COALESCE(error_msg,'')) LIKE '%timeout%' ORDER BY updated_at DESC").fetchall()
+        conn.close()
+        seen = set()
+        for r in rows:
+            fn = str(r["filename"] or "")
+            base_rel = fn.split(_sep, 1)[0]
+            if not base_rel or base_rel in seen:
+                continue
+            seen.add(base_rel)
+            full_p = os.path.join(_sdir, base_rel)
+            if os.path.isfile(full_p):
+                sz_mb = round(os.path.getsize(full_p) / (1024 * 1024), 2)
+                items.append({"rel_path": base_rel, "reason": r["error_msg"] or "Timeout", "size_mb": sz_mb})
+    except Exception:
+        pass
+    return {"count": len(items), "items": items}
+
+@telemetry_router.post("/api/force-parse-timeout")
+def force_parse_timeout_sniff(req: ForceTimeoutReq):
+    from fastapi import HTTPException
+    from parser_engine import process_single_entry
+    cfg = load_config()
+    sdir = cfg.get("sniffs_dir", "")
+    full_p = os.path.join(_sdir, req.rel_path)
+    if not os.path.isfile(full_p):
+        raise HTTPException(status_code=404, detail="Archivo no encontrado en disco.")
+    pkts = process_single_entry(req.rel_path, cfg["wpp_path"], sdir, cfg["temp_dir"], force_no_timeout=True)
+    return {"status": "ok", "rel_path": req.rel_path, "packets": pkts}
+
+
+@telemetry_router.post("/api/diagnose-sniff")
+def diagnose_sniff_error(req: ForceTimeoutReq):
+    import tempfile, shutil, subprocess
+    from fastapi import HTTPException
+    from parser_engine import extract_sniffs_from_archive
+    cfg = load_config()
+    sdir = cfg.get("sniffs_dir", "")
+    full_p = os.path.join(_sdir, req.rel_path)
+    if not os.path.isfile(full_p):
+        raise HTTPException(status_code=404, detail="Archivo no encontrado en disco.")
+
+    work = tempfile.mkdtemp(dir=cfg.get("temp_dir") or None)
+    try:
+        ext = extract_sniffs_from_archive(full_p, work)
+        if not ext:
+            return {"status": "empty_archive", "summary": "El contenedor no tiene ningun archivo .pkt/.bin/.txt/.awps/.sqlite reconocible dentro."}
+        p0 = ext[0]
+        sz_mb = round(os.path.getsize(p0) / (1024 * 1024), 2)
+        hdr_hex = open(p0, "rb").read(24).hex(" ")
+        r = subprocess.run(
+            [cfg["wpp_path"], "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", p0],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45
+        )
+        lines = [l.strip() for l in ((r.stdout or "") + "\n" + (r.stderr or "")).splitlines() if l.strip() and not l.startswith("Loading module")]
+        tail_msg = "\n".join(lines[-8:]) if lines else "WPP termino sin salida."
+        return {
+            "status": "ok",
+            "inner_file": f"{os.path.basename(p0)} ({sz_mb} MB)",
+            "header_hex": hdr_hex,
+            "wpp_output": tail_msg,
+        }
+    except subprocess.TimeoutExpired:
+        return {"status": "timeout", "summary": "WowPacketParser supero 45s de diagnostico (posible bucle infinito en esta build)."}
+    except Exception as ex:
+        return {"status": "error", "summary": str(ex)}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

@@ -21,12 +21,10 @@ function populateBuildsFromStatsPayload(d) {
 window._lastPartialErrors = [];
 
 function showPartialErrorsModal() {
-  const list = window._lastPartialErrors || [];
-  if (!list.length) {
-    alert('No hay sniffs registrados con errores parciales.');
-    return;
+  window._latestPartialErrorsList = window._lastPartialErrors || [];
+  if (typeof openPartialErrorsHtmlModal === 'function') {
+    openPartialErrorsHtmlModal();
   }
-  alert('Sniffs con errores parciales / sin 100% (' + list.length + '):\n\n' + list.join('\n'));
 }
 
 async function refreshTelemetryGauges() {
@@ -39,7 +37,7 @@ async function refreshTelemetryGauges() {
     document.getElementById('g-ram-avail').textContent = d.ram_avail_gb.toFixed(2);
     document.getElementById('g-ram-limit').textContent = d.ram_limit_gb.toFixed(1);
     if (d.ram_stats) { window._latestRamStats = d.ram_stats; renderRamStatsCard(); }
-    if (d.packet_stats) { window._latestPacketStats = d.packet_stats; renderPacketStatsCard(); renderCorruptSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats(); }
+    if (d.packet_stats) { window._latestPacketStats = d.packet_stats; renderPacketStatsCard(); renderCorruptSniffsCard(); renderTimeoutSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats(); }
     const ramPct = d.ram_limit_gb > 0 ? Math.min(100, (d.ram_used_gb / d.ram_limit_gb) * 100) : 0;
     const barRam = document.getElementById('bar-ram');
     barRam.style.width = ramPct.toFixed(1) + '%';
@@ -329,7 +327,7 @@ async function repairSingleCorrupt(relPath, deleteOriginal, btn) {
       alert('No se pudo reparar: ' + (d.detail || 'Error desconocido'));
     } else {
       alert(`¡Reparado e indexado!\nArchivo: ${d.fixed_file}\nPaquetes rescatados: ${d.rescued_packets.toLocaleString()}`);
-      renderCorruptSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats();
+      renderCorruptSniffsCard(); renderTimeoutSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats();
       refreshTelemetryGauges();
     }
   } catch (e) {
@@ -359,7 +357,7 @@ async function repairAllCorrupt(deleteOriginal, btn) {
       }
     }
     alert(`Proceso completado: ${okCnt} sniffs reparados (${totalPkts.toLocaleString()} paquetes rescatados).`);
-    renderCorruptSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats();
+    renderCorruptSniffsCard(); renderTimeoutSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats();
     refreshTelemetryGauges();
   } finally {
     if (btn) { btn.disabled = false; }
@@ -559,7 +557,7 @@ function applyEnhancedStatsLayout() {
   }
 
   // 2) Pintar tarjetas superiores (Corruptos, RAM, Paquetes, Formatos) arriba del todo sin romper el grid inferior
-  renderCorruptSniffsCard();
+  renderCorruptSniffsCard(); renderTimeoutSniffsCard();
   renderRamStatsCard();
   renderPacketStatsCard();
   renderFormatStatsCard();
@@ -794,3 +792,91 @@ window.addEventListener('DOMContentLoaded', () => {
     obs.observe(dupList, { childList: true, subtree: true });
   }
 });
+
+
+async function renderTimeoutSniffsCard() {
+  const container = document.getElementById('stats-content');
+  if (!container) return;
+  try {
+    const res = await fetch('/api/timeout-sniffs');
+    if (!res.ok) return;
+    const d = await res.json();
+    let box = document.getElementById('timeout-sniffs-summary-box');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'timeout-sniffs-summary-box';
+      box.style.cssText = 'background:#161b22;border:1px solid #d29922;border-radius:8px;padding:12px 14px;margin-bottom:14px;';
+      const corrBox = document.getElementById('corrupt-sniffs-summary-box');
+      if (corrBox && corrBox.nextSibling) {
+        container.insertBefore(box, corrBox.nextSibling);
+      } else {
+        container.prepend(box);
+      }
+    }
+    if (!d.count) {
+      box.style.borderColor = '#30363d';
+      box.innerHTML = '<strong style="color:#8b949e;font-size:13px;">Sniffs con Timeout: 0 detectados</strong>';
+      return;
+    }
+    box.style.borderColor = '#d29922';
+    const rowsHtml = d.items.map(it => {
+      const encPath = encodeURIComponent(it.rel_path);
+      return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:#0d1117;border:1px solid #21262d;border-radius:6px;margin-top:6px;flex-wrap:wrap;">' +
+        '<div style="font-family:monospace;font-size:12px;color:#e6edf3;">' + it.rel_path + ' <span style="color:#8b949e;">(' + it.size_mb + ' MB - ' + it.reason + ')</span></div>' +
+        '<button class="secondary" style="font-size:11px;padding:3px 10px;border-color:#d29922;color:#d29922;font-weight:bold;" onclick="forceAnalyzeTimeoutSniff(decodeURIComponent(this.dataset.enc), this)" data-enc="' + encPath + '">Forzar Análisis</button>' +
+      '</div>';
+    }).join('');
+    box.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px;">' +
+        '<strong style="color:#d29922;font-size:13.5px;">Sniffs con Timeout (' + d.count + ')</strong>' +
+        '<button class="secondary" style="font-size:11px;padding:3px 9px;border-color:#d29922;color:#d29922;" onclick="forceAnalyzeAllTimeouts(this)">Forzar Todos (sin límite de tiempo)</button>' +
+      '</div>' +
+      '<div style="max-height:220px;overflow-y:auto;">' + rowsHtml + '</div>';
+  } catch (e) {}
+}
+
+async function forceAnalyzeTimeoutSniff(relPath, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Analizando sin límite...'; }
+  try {
+    const res = await fetch('/api/force-parse-timeout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rel_path: relPath })
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      alert('Falló el análisis forzado: ' + (d.detail || 'Error'));
+      if (btn) { btn.disabled = false; btn.textContent = 'Reintentar Forzado'; }
+    } else {
+      alert('¡Análisis completado! Paquetes indexados: ' + (d.packets || 0).toLocaleString());
+      renderTimeoutSniffsCard();
+      if (typeof refreshTelemetryGauges === 'function') refreshTelemetryGauges();
+    }
+  } catch (e) {
+    alert('Error de red: ' + e);
+    if (btn) { btn.disabled = false; btn.textContent = 'Forzar Análisis'; }
+  }
+}
+
+async function forceAnalyzeAllTimeouts(btn) {
+  if (!confirm('¿Forzar el análisis de todos los sniffs con timeout de uno en uno sin límite de tiempo?')) return;
+  if (btn) { btn.disabled = true; btn.textContent = 'Procesando lote...'; }
+  try {
+    const r = await fetch('/api/timeout-sniffs');
+    const listData = await r.json();
+    let okCnt = 0;
+    for (const it of (listData.items || [])) {
+      const res = await fetch('/api/force-parse-timeout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rel_path: it.rel_path })
+      });
+      if (res.ok) okCnt++;
+    }
+    alert('Completado: ' + okCnt + ' sniffs forzados correctamente.');
+    renderTimeoutSniffsCard();
+    if (typeof refreshTelemetryGauges === 'function') refreshTelemetryGauges();
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Forzar Todos (sin límite de tiempo)'; }
+  }
+}

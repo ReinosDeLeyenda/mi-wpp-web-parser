@@ -246,7 +246,7 @@ def extract_sniffs_from_archive(archive_path: str, work_dir: str) -> list:
             res.append(fp)
     return res
 
-def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir: str) -> int:
+def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir: str, force_no_timeout: bool = False) -> int:
     src_file = os.path.join(sniffs_dir, rel_path)
     if not os.path.isfile(src_file):
         raise HTTPException(status_code=404, detail=f"Archivo {rel_path} no encontrado.")
@@ -278,7 +278,7 @@ def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir
                         if convert_awps_to_pkt(item, conv_pkt, db_name):
                             item = conv_pkt
                     LAST_PROCESSED_FORMAT.setdefault(rel_path, os.path.splitext(item)[1].lstrip(".").upper() or "PKT")
-                    txt = run_wpp_decodifier(item, db_name, wpp_path)
+                    txt = run_wpp_decodifier(item, db_name, wpp_path, force_no_timeout=force_no_timeout)
                     PARSE_PROGRESS["sub_pct"] = 0.50
                     pkts = index_txt_to_db(txt, db_name)
                 total += pkts
@@ -295,7 +295,7 @@ def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir
                 conv_pkt = os.path.splitext(temp_pkt)[0] + "_from_awps.pkt"
                 if convert_awps_to_pkt(temp_pkt, conv_pkt, rel_path):
                     temp_pkt = conv_pkt
-            txt = run_wpp_decodifier(temp_pkt, rel_path, wpp_path)
+            txt = run_wpp_decodifier(temp_pkt, rel_path, wpp_path, force_no_timeout=force_no_timeout)
             PARSE_PROGRESS["sub_pct"] = 0.50
             total += index_txt_to_db(txt, rel_path)
         if total == 0:

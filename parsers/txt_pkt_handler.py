@@ -66,7 +66,7 @@ def is_valid_wpp_txt(txt_path: str) -> bool:
         pass
     return False
 
-def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str) -> str:
+def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str, force_no_timeout: bool = False) -> str:
     if not wpp_path or not os.path.isfile(wpp_path):
         raise HTTPException(status_code=400, detail=f"WowPacketParser.exe no encontrado en: {wpp_path}")
 
