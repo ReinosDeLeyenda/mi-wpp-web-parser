@@ -1,3 +1,23 @@
+
+function populateBuildsFromStatsPayload(d) {
+  if (!d || !Array.isArray(d.imperfect_files)) return;
+  if (window._buildStatsList && window._buildStatsList.length > 0) return;
+  const map = {};
+  for (const f of d.imperfect_files) {
+    const fn = String(f.filename || '');
+    const m = fn.match(/(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)/);
+    const b = m ? m[1] : 'Desconocida';
+    if (!map[b]) map[b] = { build: b, sniffs: 0, ok: 0, skipped: 0, errors: 0, no_struct: 0 };
+    map[b].sniffs += 1;
+    map[b].ok += Number(f.parsed_ok || 0);
+    map[b].skipped += Number(f.skipped || 0);
+    map[b].errors += Number(f.parsed_err || 0);
+    map[b].no_struct += Number(f.no_struct || 0);
+  }
+  window._buildStatsList = Object.values(map);
+  renderBuildStatsTable();
+}
+
 window._lastPartialErrors = [];
 
 function showPartialErrorsModal() {
@@ -19,7 +39,7 @@ async function refreshTelemetryGauges() {
     document.getElementById('g-ram-avail').textContent = d.ram_avail_gb.toFixed(2);
     document.getElementById('g-ram-limit').textContent = d.ram_limit_gb.toFixed(1);
     if (d.ram_stats) { window._latestRamStats = d.ram_stats; renderRamStatsCard(); }
-    if (d.packet_stats) { window._latestPacketStats = d.packet_stats; renderPacketStatsCard(); renderCorruptSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } }
+    if (d.packet_stats) { window._latestPacketStats = d.packet_stats; renderPacketStatsCard(); renderCorruptSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats(); }
     const ramPct = d.ram_limit_gb > 0 ? Math.min(100, (d.ram_used_gb / d.ram_limit_gb) * 100) : 0;
     const barRam = document.getElementById('bar-ram');
     barRam.style.width = ramPct.toFixed(1) + '%';
@@ -97,7 +117,18 @@ window.fetch = function(input, init) {
     triggerSafeShutdown();
     return new Promise(() => {});
   }
-  return _origFetch.apply(this, arguments);
+  const p = _origFetch.apply(this, arguments);
+  if (url.includes('/api/stats')) {
+    p.then(async (resp) => {
+      let clonedData = null;
+      try { clonedData = await resp.clone().json(); } catch (e) {}
+      setTimeout(() => {
+        if (typeof applyEnhancedStatsLayout === 'function') applyEnhancedStatsLayout();
+        if (clonedData) populateBuildsFromStatsPayload(clonedData);
+      }, 80);
+    });
+  }
+  return p;
 };
 
 setInterval(refreshTelemetryGauges, 2500);
@@ -298,7 +329,7 @@ async function repairSingleCorrupt(relPath, deleteOriginal, btn) {
       alert('No se pudo reparar: ' + (d.detail || 'Error desconocido'));
     } else {
       alert(`¡Reparado e indexado!\nArchivo: ${d.fixed_file}\nPaquetes rescatados: ${d.rescued_packets.toLocaleString()}`);
-      renderCorruptSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); }
+      renderCorruptSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats();
       refreshTelemetryGauges();
     }
   } catch (e) {
@@ -328,7 +359,7 @@ async function repairAllCorrupt(deleteOriginal, btn) {
       }
     }
     alert(`Proceso completado: ${okCnt} sniffs reparados (${totalPkts.toLocaleString()} paquetes rescatados).`);
-    renderCorruptSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); }
+    renderCorruptSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats();
     refreshTelemetryGauges();
   } finally {
     if (btn) { btn.disabled = false; }
@@ -371,3 +402,177 @@ function renderFormatStatsCard() {
     </div>
   `;
 }
+
+
+window._buildStatsList = [];
+window._buildSortKey = 'errors';
+window._buildSortAsc = false;
+
+function ensureTwoColumnStatsLayout() {
+  const container = document.getElementById('stats-content');
+  if (!container) return null;
+
+  // Si existía el grid antiguo envolviendo todo, extraer sus hijos primero
+  const oldGrid = document.getElementById('stats-two-col-grid');
+  if (oldGrid && oldGrid.parentElement === container && oldGrid.id !== 'stats-bottom-two-col') {
+    const left = document.getElementById('stats-left-col');
+    if (left) {
+      Array.from(left.childNodes).forEach(ch => container.insertBefore(ch, oldGrid));
+    }
+    oldGrid.remove();
+  }
+
+  let grid = document.getElementById('stats-bottom-two-col');
+  if (!grid) {
+    // Localizar el bloque/tabla donde empieza "Sniffs con paquetes erróneos" (o el último bloque de tabla de app.js)
+    const summaryIds = new Set([
+      'corrupt-sniffs-summary-box',
+      'ram-stats-summary-box',
+      'packet-stats-summary-box',
+      'format-stats-summary-box'
+    ]);
+    const bottomNodes = Array.from(container.childNodes).filter(n => !summaryIds.has(n.id));
+    if (!bottomNodes.length) return null;
+
+    grid = document.createElement('div');
+    grid.id = 'stats-bottom-two-col';
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:16px;align-items:start;margin-top:8px;';
+
+    const leftCol = document.createElement('div');
+    leftCol.id = 'stats-left-col';
+    bottomNodes.forEach(ch => leftCol.appendChild(ch));
+
+    const rightCol = document.createElement('div');
+    rightCol.id = 'stats-right-col';
+    rightCol.style.cssText = 'background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px 14px;';
+
+    grid.appendChild(leftCol);
+    grid.appendChild(rightCol);
+    container.appendChild(grid);
+  }
+  return {
+    left: document.getElementById('stats-left-col'),
+    right: document.getElementById('stats-right-col'),
+  };
+}
+
+function sortBuildStats(key) {
+  if (window._buildSortKey === key) {
+    window._buildSortAsc = !window._buildSortAsc;
+  } else {
+    window._buildSortKey = key;
+    window._buildSortAsc = false;
+  }
+  renderBuildStatsTable();
+}
+
+function renderBuildStatsTable() {
+  const cols = ensureTwoColumnStatsLayout();
+  if (!cols || !cols.right) return;
+  const list = [...(window._buildStatsList || [])];
+  const k = window._buildSortKey;
+  const asc = window._buildSortAsc;
+
+  list.sort((a, b) => {
+    const va = k === 'build' ? (parseInt(a.build, 10) || 0) : (a[k] || 0);
+    const vb = k === 'build' ? (parseInt(b.build, 10) || 0) : (b[k] || 0);
+    return asc ? (va - vb) : (vb - va);
+  });
+
+  const arrow = (colKey) => window._buildSortKey === colKey ? (window._buildSortAsc ? ' ▲' : ' ▼') : '';
+  const rowsHtml = list.slice(0, 80).map(b => `
+    <tr style="border-bottom:1px solid #21262d;">
+      <td style="padding:6px 8px;font-family:monospace;color:#58a6ff;font-weight:bold;">${b.build}</td>
+      <td style="padding:6px 8px;text-align:right;color:#e6edf3;">${(b.sniffs || 0).toLocaleString()}</td>
+      <td style="padding:6px 8px;text-align:right;color:#d29922;">${(b.skipped || 0).toLocaleString()}</td>
+      <td style="padding:6px 8px;text-align:right;color:#f85149;">${(b.errors || 0).toLocaleString()}</td>
+      <td style="padding:6px 8px;text-align:right;color:#a371f7;">${(b.no_struct || 0).toLocaleString()}</td>
+    </tr>
+  `).join('');
+
+  cols.right.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <strong style="color:#f8b700;font-size:13.5px;">Builds con más Skipped, Errores y Sin Estructura</strong>
+      <span style="font-size:11px;color:#8b949e;">Clic en columna para ordenar</span>
+    </div>
+    <div style="max-height:560px;overflow-y:auto;">
+      <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+        <thead>
+          <tr style="background:#0d1117;border-bottom:1px solid #30363d;color:#8b949e;user-select:none;">
+            <th style="padding:7px 8px;text-align:left;cursor:pointer;" onclick="sortBuildStats('build')">Build${arrow('build')}</th>
+            <th style="padding:7px 8px;text-align:right;cursor:pointer;" onclick="sortBuildStats('sniffs')">Sniffs${arrow('sniffs')}</th>
+            <th style="padding:7px 8px;text-align:right;cursor:pointer;" onclick="sortBuildStats('skipped')">Skipped${arrow('skipped')}</th>
+            <th style="padding:7px 8px;text-align:right;cursor:pointer;" onclick="sortBuildStats('errors')">Errores${arrow('errors')}</th>
+            <th style="padding:7px 8px;text-align:right;cursor:pointer;" onclick="sortBuildStats('no_struct')">Sin Estructura${arrow('no_struct')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml || '<tr><td colspan="5" style="padding:12px;text-align:center;color:#8b949e;">Sin datos de builds todavía.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function fetchAndRenderBuildStats() {
+  try {
+    const res = await fetch('/api/build-stats');
+    if (!res.ok) return;
+    const d = await res.json();
+    if (d.builds && d.builds.length > 0) { window._buildStatsList = d.builds; renderBuildStatsTable(); }
+  } catch (e) {}
+}
+
+
+function applyEnhancedStatsLayout() {
+  const container = document.getElementById('stats-content');
+  if (!container) return;
+
+  // 1) Localizar el heading h4 ("Sniffs con paquetes erroneos...") y su lista .sniff-list para dividir SOLO esa parte en 2 columnas
+  const h4s = Array.from(container.querySelectorAll('h4'));
+  const targetH4 = h4s.find(h => h.textContent.toLowerCase().includes('paquetes erroneos') || h.textContent.toLowerCase().includes('sin estructura'));
+
+  if (targetH4 && !document.getElementById('stats-bottom-two-col')) {
+    const listDiv = targetH4.nextElementSibling;
+    const grid = document.createElement('div');
+    grid.id = 'stats-bottom-two-col';
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:16px;align-items:start;margin-top:14px;';
+
+    const leftCol = document.createElement('div');
+    leftCol.id = 'stats-left-col';
+    leftCol.style.cssText = 'background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px 14px;';
+    targetH4.style.cssText = 'color:#ffb74d;margin:0 0 10px 0;font-size:13.5px;';
+    leftCol.appendChild(targetH4);
+    if (listDiv) {
+      listDiv.style.maxHeight = '560px';
+      listDiv.style.overflowY = 'auto';
+      leftCol.appendChild(listDiv);
+    }
+
+    const rightCol = document.createElement('div');
+    rightCol.id = 'stats-right-col';
+    rightCol.style.cssText = 'background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px 14px;';
+
+    grid.appendChild(leftCol);
+    grid.appendChild(rightCol);
+    container.appendChild(grid);
+  }
+
+  // 2) Pintar tarjetas superiores (Corruptos, RAM, Paquetes, Formatos) arriba del todo sin romper el grid inferior
+  renderCorruptSniffsCard();
+  renderRamStatsCard();
+  renderPacketStatsCard();
+  renderFormatStatsCard();
+  fetchAndRenderBuildStats();
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  if (typeof window.loadGlobalStats === 'function' && !window._hookedGlobalStats) {
+    window._hookedGlobalStats = true;
+    const origLoadGlobalStats = window.loadGlobalStats;
+    window.loadGlobalStats = async function() {
+      await origLoadGlobalStats.apply(this, arguments);
+      applyEnhancedStatsLayout();
+    };
+  }
+});

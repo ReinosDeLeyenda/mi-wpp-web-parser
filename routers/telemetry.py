@@ -182,3 +182,28 @@ async def graceful_shutdown():
     cleanup_orphan_temps(td, max_age_sec=0)
     threading.Timer(0.8, lambda: os._exit(0)).start()
     return {"status": "ok"}
+
+@telemetry_router.get("/api/build-stats")
+def get_build_stats():
+    builds_map = {}
+    try:
+        conn = get_db()
+        rows = conn.execute("SELECT filename, parsed_ok, parsed_err, skipped, no_struct FROM parse_stats").fetchall()
+        conn.close()
+        for r in rows:
+            fn = str(r["filename"] or "")
+            m = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", fn)
+            b_tag = m.group(1) if m else "Desconocida"
+            if b_tag not in builds_map:
+                builds_map[b_tag] = {"build": b_tag, "sniffs": 0, "ok": 0, "skipped": 0, "errors": 0, "no_struct": 0}
+            e = builds_map[b_tag]
+            e["sniffs"] += 1
+            e["ok"] += int(r["parsed_ok"] or 0)
+            e["skipped"] += int(r["skipped"] or 0)
+            e["errors"] += int(r["parsed_err"] or 0)
+            e["no_struct"] += int(r["no_struct"] or 0)
+    except Exception:
+        pass
+    res = list(builds_map.values())
+    res.sort(key=lambda x: (x["errors"] + x["skipped"] + x["no_struct"], x["sniffs"]), reverse=True)
+    return {"builds": res}
