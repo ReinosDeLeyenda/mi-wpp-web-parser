@@ -424,3 +424,49 @@ def update_file_expansion(file_id: int, expansion: str = Query(...)):
     conn.commit()
     conn.close()
     return {"status": "ok"}
+
+class BatchDeleteRequest(BaseModel):
+    file_ids: list[int]
+    delete_db: bool = True
+    delete_disk_files: bool = False
+
+@router.post("/api/delete-files-batch")
+def delete_sniff_files_batch(req: BatchDeleteRequest):
+    if not req.file_ids or (not req.delete_db and not req.delete_disk_files):
+        return {"deleted": 0, "disk_deleted": 0}
+
+    cfg = load_config()
+    sdir = cfg.get("sniffs_dir", "")
+    sep = " -" + chr(62) + " "
+    conn = get_db()
+    conn.execute("PRAGMA busy_timeout = 30000")
+
+    placeholders = ",".join("?" for _ in req.file_ids)
+    rows = conn.execute(f"SELECT id, filename FROM sniff_files WHERE id IN ({placeholders})", req.file_ids).fetchall()
+
+    disk_deleted = 0
+    if req.delete_disk_files and sdir and os.path.isdir(sdir):
+        for r in rows:
+            fn = r["filename"] or ""
+            if sep in fn:
+                continue
+            full_p = os.path.join(sdir, fn)
+            if os.path.isfile(full_p):
+                try:
+                    os.remove(full_p)
+                    disk_deleted += 1
+                except Exception:
+                    pass
+
+    db_deleted = 0
+    if req.delete_db:
+        for fid in req.file_ids:
+            ON_DEMAND_CACHE.pop(fid, None)
+        conn.execute(f"DELETE FROM file_opcodes WHERE file_id IN ({placeholders})", req.file_ids)
+        conn.execute(f"DELETE FROM file_entities WHERE file_id IN ({placeholders})", req.file_ids)
+        conn.execute(f"DELETE FROM sniff_files WHERE id IN ({placeholders})", req.file_ids)
+        db_deleted = len(rows)
+
+    conn.commit()
+    conn.close()
+    return {"deleted": db_deleted, "disk_deleted": disk_deleted}

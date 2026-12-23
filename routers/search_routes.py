@@ -180,7 +180,7 @@ def find_duplicate_sniffs():
     sniffs_dir = cfg.get("sniffs_dir", "")
     conn = get_db()
     c = conn.cursor()
-    files = [dict(r) for r in c.execute("SELECT f.id, f.filename, COALESCE(SUM(fo.pkt_count), 0) as pkt_count FROM sniff_files f LEFT JOIN file_opcodes fo ON f.id = fo.file_id GROUP BY f.id").fetchall()]
+    files = [dict(r) for r in c.execute("SELECT f.id, f.filename, f.expansion, f.patch, COALESCE(SUM(fo.pkt_count), 0) as pkt_count FROM sniff_files f LEFT JOIN file_opcodes fo ON f.id = fo.file_id GROUP BY f.id").fetchall()]
     sep = " -" + chr(62) + " "
     valid_files = list()
     for f in files:
@@ -194,15 +194,40 @@ def find_duplicate_sniffs():
         f["sig"] = hash((op_sigs, ent_sigs, disk_bytes if sep not in f["filename"] else 0))
         f["size_mb"] = round(disk_bytes / (1024 * 1024), 2) if disk_bytes > 0 else round((f["pkt_count"] * 45) / (1024 * 1024), 2)
         valid_files.append(f)
-    conn.close()
     groups = {}
     for f in valid_files:
         groups.setdefault((f["pkt_count"], f["sig"]), list()).append(f)
     dup_groups = list()
     for items in groups.values():
         if len(items) >= 2:
-            s = sorted(items, key=lambda x: (sep in x["filename"], len(x["filename"]), x["id"]))
-            dup_groups.append({"reason": f"Contenido y entidades 100% identicos ({s[0]['pkt_count']:,} pkts | {s[0]['size_mb']} MB)", "keep": s[0], "duplicates": s[1:]})
+            # Detectar la expansion real desde la cabecera/opcodes indexados (ignorando la carpeta donde este guardado)
+            sample_id = items[0]["id"]
+            op_names = [r[0] for r in c.execute("SELECT o.opcode FROM opcodes o JOIN file_opcodes fo ON o.id = fo.opcode_id WHERE fo.file_id = ?", (sample_id,)).fetchall()]
+            op_blob = " ".join(op_names).upper()
+            db_exp = (items[0].get("expansion") or "").upper()
+
+            # Firma de opcodes reales de Shadowlands (9.x) frente a TBC Classic (2.5.x) en builds compartidas como 40120
+            sl_markers = ("COVENANT", "SOULBIND", "ANIMA", "MAW_", "TORGHAST", "GARRISON", "CONDUIT", "RUNECARVING", "CHROMIE_TIME")
+            true_exp = "V9" if any(mk in op_blob for mk in sl_markers) else db_exp
+
+            def _keep_rank(x):
+                fn = x["filename"]
+                low = fn.lower()
+                folder_exp = fn.split("\\", 1)[0].split("/", 1)[0].upper()
+                wrong_folder = 0 if (true_exp and folder_exp == true_exp) else 1
+                is_inside_arch = 1 if sep in fn else 0
+                is_dup_name = 1 if ("_dup" in low or ".pkt.zip" in low or ".pkt.7z" in low) else 0
+                return (wrong_folder, is_inside_arch, is_dup_name, len(fn), x["id"])
+
+            s = sorted(items, key=_keep_rank)
+            ver_tag = f" | Cabecera verificada: {true_exp}" if true_exp else ""
+            dup_groups.append({
+                "reason": f"Contenido y entidades 100% identicos ({s[0]['pkt_count']:,} pkts | {s[0]['size_mb']} MB{ver_tag})",
+                "keep": s[0],
+                "duplicates": s[1:],
+            })
+    conn.close()
+    conn.close()
     return {"groups": dup_groups, "total_redundant": sum(len(g["duplicates"]) for g in dup_groups)}
 
 @router.get("/api/stats")
