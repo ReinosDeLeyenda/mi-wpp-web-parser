@@ -80,7 +80,7 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str) -> str:
         pkt_path = safe_pkt
 
     expected_txt = f"{os.path.splitext(pkt_path)[0]}_parsed.txt"
-    res = subprocess.run([wpp_path, os.path.abspath(pkt_path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    res = subprocess.run([wpp_path, "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", os.path.abspath(pkt_path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     out_log = (res.stdout or "") + "\n" + (res.stderr or "")
 
     if "No packets parsed" in out_log:
@@ -104,11 +104,11 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str) -> str:
         if build_try:
             if os.path.isfile(expected_txt):
                 os.remove(expected_txt)
-            r2 = subprocess.run([wpp_path, f"--ClientBuild={build_try}", os.path.abspath(pkt_path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+            r2 = subprocess.run([wpp_path, "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", f"--ClientBuild={build_try}", os.path.abspath(pkt_path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             out_log = (r2.stdout or "") + "\n" + (r2.stderr or "")
 
         if not os.path.isfile(expected_txt) and build_try:
-            r3 = subprocess.run([wpp_path, "--SniffType=Bin", f"--ClientBuild={build_try}", os.path.abspath(pkt_path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+            r3 = subprocess.run([wpp_path, "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", "--SniffType=Bin", f"--ClientBuild={build_try}", os.path.abspath(pkt_path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             out_log = (r3.stdout or "") + "\n" + (r3.stderr or "")
 
     if not os.path.isfile(expected_txt):
