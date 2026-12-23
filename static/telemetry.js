@@ -18,6 +18,7 @@ async function refreshTelemetryGauges() {
     document.getElementById('g-ram-used').textContent = d.ram_used_gb.toFixed(2);
     document.getElementById('g-ram-avail').textContent = d.ram_avail_gb.toFixed(2);
     document.getElementById('g-ram-limit').textContent = d.ram_limit_gb.toFixed(1);
+    if (d.ram_stats) { window._latestRamStats = d.ram_stats; renderRamStatsCard(); }
     const ramPct = d.ram_limit_gb > 0 ? Math.min(100, (d.ram_used_gb / d.ram_limit_gb) * 100) : 0;
     const barRam = document.getElementById('bar-ram');
     barRam.style.width = ramPct.toFixed(1) + '%';
@@ -100,3 +101,92 @@ window.fetch = function(input, init) {
 
 setInterval(refreshTelemetryGauges, 2500);
 refreshTelemetryGauges();
+
+async function openJunkCleaner() {
+  try {
+    const res = await fetch('/api/junk-files');
+    if (!res.ok) return;
+    const d = await res.json();
+    if (!d.count) {
+      alert('No se encontraron archivos basura (imagenes, caches WDB, logs o wowsql) en la carpeta de sniffs.');
+      return;
+    }
+    const preview = d.files.slice(0, 25).map(f => `- ${f.rel_path} (${f.size_kb} KB)`).join('\n');
+    const extra = d.count > 25 ? `\n... y ${d.count - 25} archivos mas.` : '';
+    const ok = confirm(
+      `Se encontraron ${d.count} archivos no-sniff (${d.total_mb} MB) como imagenes, caches WDB o logs:\n\n` +
+      preview + extra +
+      `\n\n¿Quieres eliminarlos permanentemente del disco ahora?`
+    );
+    if (!ok) return;
+    const delRes = await fetch('/api/delete-junk-files', { method: 'POST' });
+    const delData = await delRes.json();
+    alert(`Limpieza completada: ${delData.deleted} archivos eliminados (${delData.freed_mb} MB liberados).`);
+    if (typeof loadLocalSniffs === 'function') loadLocalSniffs();
+    refreshTelemetryGauges();
+  } catch (e) {}
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  const cfgHeader = document.querySelector('#config-panel h3');
+  if (cfgHeader && !document.getElementById('btn-clean-junk')) {
+    const btn = document.createElement('button');
+    btn.id = 'btn-clean-junk';
+    btn.className = 'secondary';
+    btn.style.cssText = 'font-size:12px;padding:4px 10px;margin-left:8px;border-color:#d29922;color:#d29922;';
+    btn.textContent = 'Limpiar Archivos Basura';
+    btn.onclick = openJunkCleaner;
+    cfgHeader.parentElement.appendChild(btn);
+  }
+});
+
+
+window._latestRamStats = null;
+
+function renderRamStatsCard() {
+  const container = document.getElementById('stats-content');
+  if (!container || !window._latestRamStats) return;
+  const r = window._latestRamStats;
+  let box = document.getElementById('ram-stats-summary-box');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'ram-stats-summary-box';
+    box.style.cssText = 'background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px 14px;margin-bottom:14px;';
+    container.prepend(box);
+  }
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="color:#58a6ff;font-size:13.5px;">Estadísticas de Uso de RAM (${r.samples} muestras)</strong>
+      <button class="secondary" style="font-size:11px;padding:2px 8px;" onclick="resetRamHistory()">Reiniciar muestras</button>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;font-size:12.5px;">
+      <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid #21262d;">
+        <div style="color:#8b949e;">Actual</div>
+        <strong style="color:#e6edf3;font-size:14px;">${r.current_gb.toFixed(2)} GB</strong>
+      </div>
+      <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid #21262d;">
+        <div style="color:#8b949e;">Mínimo</div>
+        <strong style="color:#3fb950;font-size:14px;">${r.min_gb.toFixed(2)} GB</strong>
+      </div>
+      <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid #21262d;">
+        <div style="color:#8b949e;">Máximo</div>
+        <strong style="color:#f85149;font-size:14px;">${r.max_gb.toFixed(2)} GB</strong>
+      </div>
+      <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid #21262d;">
+        <div style="color:#8b949e;">Media</div>
+        <strong style="color:#58a6ff;font-size:14px;">${r.avg_gb.toFixed(2)} GB</strong>
+      </div>
+      <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid #21262d;">
+        <div style="color:#8b949e;">Mediana</div>
+        <strong style="color:#d2a8ff;font-size:14px;">${r.median_gb.toFixed(2)} GB</strong>
+      </div>
+    </div>
+  `;
+}
+
+async function resetRamHistory() {
+  try {
+    await fetch('/api/reset-ram-stats', { method: 'POST' });
+    await refreshTelemetryGauges();
+  } catch (e) {}
+}

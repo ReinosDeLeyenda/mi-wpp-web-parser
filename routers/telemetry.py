@@ -1,71 +1,21 @@
-﻿import os, csv, io, time, shutil, asyncio, threading, subprocess
+import os, shutil, asyncio, threading
 from fastapi import APIRouter
 from database import get_db, load_config
 from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS
+from routers.ram_utils import get_process_ram_gb, record_and_summarize_ram, clear_ram_history, cleanup_orphan_temps
+from routers.junk_cleaner import junk_router, is_non_sniff_junk
 
 telemetry_router = APIRouter()
+telemetry_router.include_router(junk_router)
+
 ACTIVE_BATCH_FILES = set()
 ACTIVE_BATCH_LOCK = threading.Lock()
 SHUTDOWN_FLAG = {"requested": False}
 
-def get_process_ram_gb() -> float:
-    total_bytes = 0
-    try:
-        import psutil
-        for proc in psutil.process_iter(["name", "memory_info"]):
-            pname = (proc.info.get("name") or "").lower()
-            if proc.pid == os.getpid() or any(k in pname for k in ("wowpacketparser", "7z", "nanazip")):
-                mi = proc.info.get("memory_info")
-                if mi:
-                    total_bytes += mi.rss
-        if total_bytes > 0:
-            return round(total_bytes / (1024 ** 3), 2)
-    except Exception:
-        pass
-    try:
-        if os.name == "nt":
-            out = subprocess.check_output(["tasklist", "/FO", "CSV", "/NH"], text=True, errors="ignore", creationflags=0x08000000)
-            my_pid = str(os.getpid())
-            for row in csv.reader(io.StringIO(out)):
-                if len(row) >= 5:
-                    img, pid, mem_str = row[0].lower(), row[1].strip(), row[4]
-                    if pid == my_pid or any(k in img for k in ("wowpacketparser", "7z.exe", "7za.exe", "nanazip")):
-                        digits = "".join(ch for ch in mem_str if ch.isdigit())
-                        if digits:
-                            total_bytes += int(digits) * 1024
-            if total_bytes > 0:
-                return round(total_bytes / (1024 ** 3), 2)
-    except Exception:
-        pass
-    return 0.0
-
-def cleanup_orphan_temps(temp_dir: str, max_age_sec: int = 900) -> None:
-    try:
-        if not temp_dir or not os.path.isdir(temp_dir):
-            return
-        now = time.time()
-        for entry in os.listdir(temp_dir):
-            if entry.startswith(("idx_", "ram_")):
-                full = os.path.join(temp_dir, entry)
-                try:
-                    if max_age_sec <= 0 or (now - os.path.getmtime(full)) > max_age_sec:
-                        shutil.rmtree(full, ignore_errors=True)
-                except Exception:
-                    pass
-    except Exception:
-        pass
-
 def get_real_active_tasks(temp_dir: str) -> list[str]:
     with ACTIVE_BATCH_LOCK:
-        items = [os.path.basename(p) for p in sorted(ACTIVE_BATCH_FILES)]
-    try:
-        if os.name == "nt":
-            out = subprocess.check_output(["tasklist", "/FO", "CSV", "/NH"], text=True, errors="ignore", creationflags=0x08000000)
-            for row in csv.reader(io.StringIO(out)):
-                if len(row) >= 2 and any(k in row[0].lower() for k in ("wowpacketparser", "7z.exe", "7za.exe", "nanazip")):
-                    items.append(f"{row[0]} (PID {row[1].strip()})")
-    except Exception:
-        pass
+        batch_items = [os.path.basename(p) for p in sorted(ACTIVE_BATCH_FILES)]
+    items = []
     try:
         if temp_dir and os.path.isdir(temp_dir):
             for entry in os.listdir(temp_dir):
@@ -81,7 +31,14 @@ def get_real_active_tasks(temp_dir: str) -> list[str]:
                         items.append(found_name)
     except Exception:
         pass
+    if not items:
+        items = batch_items
     return list(dict.fromkeys(items))
+
+@telemetry_router.post("/api/reset-ram-stats")
+def reset_ram_stats():
+    clear_ram_history()
+    return {"status": "ok"}
 
 @telemetry_router.get("/api/system-stats")
 def get_system_stats():
@@ -136,13 +93,14 @@ def get_system_stats():
             for root_d, _, fnames in os.walk(sniffs_dir):
                 for fn in fnames:
                     low = fn.lower()
-                    if low.endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in low:
+                    if low.endswith(SNIFF_EXTS + ARCHIVE_EXTS) and not is_non_sniff_junk(low):
                         if os.path.relpath(os.path.join(root_d, fn), sniffs_dir) not in indexed_bases:
                             unparsed_count += 1
     except Exception:
         pass
     return {
         "ram_used_gb": ram_used_gb, "ram_avail_gb": ram_avail_gb, "ram_limit_gb": ram_limit_gb,
+        "ram_stats": record_and_summarize_ram(ram_used_gb),
         "active_workers": active_workers, "max_workers": max_workers,
         "active_sniffs": get_real_active_tasks(temp_dir),
         "temp_total_gb": temp_total_gb, "temp_free_gb": temp_free_gb,
