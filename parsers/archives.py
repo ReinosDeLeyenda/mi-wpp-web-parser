@@ -4,7 +4,7 @@ import shutil
 import os
 
 SQLITE_EXTS = (".db", ".sqlite", ".sqlite3")
-RAW_SNIFF_EXTS = (".pkt", ".bin")
+RAW_SNIFF_EXTS = (".pkt", ".awps", ".bin")
 SNIFF_EXTS = RAW_SNIFF_EXTS + SQLITE_EXTS
 ARCHIVE_EXTS = (".zip", ".7z", ".rar", ".gz")
 

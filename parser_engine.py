@@ -1,3 +1,4 @@
+from parsers.awps_converter import convert_awps_to_pkt
 import subprocess
 from parsers.archives import SEVEN_ZIP_EXE
 import uuid
@@ -122,27 +123,32 @@ def index_txt_to_db(txt_path: str, db_filename: str) -> int:
     exp_code, patch_code = detect_expansion_from_header(txt_path, db_filename)
     raw_op_counts, entities_set, active, total = {}, set(), False, 0
     file_size = max(1, os.path.getsize(txt_path))
-    bytes_read, line_idx = 0, 0
-    with open(txt_path, "rb", buffering=8 * 1024 * 1024) as f:
+    line_idx = 0
+    hdr_re_b = re.compile(HEADER_REGEX.pattern.encode("utf-8"), HEADER_REGEX.flags & ~re.UNICODE)
+    ent_re_b = re.compile(ENTITY_REGEX.pattern.encode("utf-8"), ENTITY_REGEX.flags & ~re.UNICODE)
+    kw_tuple = tuple(k if isinstance(k, bytes) else k.encode("utf-8") for k in _FAST_KEYWORDS)
+    ignored_b = {op.encode("utf-8") if isinstance(op, str) else op for op in IGNORED_OPCODES}
+    prefixes = (b"ServerToClient:", b"ClientToServer:")
+
+    with open(txt_path, "rb", buffering=16 * 1024 * 1024) as f:
         for bline in f:
-            bytes_read += len(bline)
             line_idx += 1
-            if line_idx % 80000 == 0:
-                PARSE_PROGRESS["sub_pct"] = min(0.95, 0.50 + 0.45 * (bytes_read / file_size))
-            if bline.startswith((b"ServerToClient:", b"ClientToServer:")):
-                match = HEADER_REGEX.match(bline.decode("utf-8", errors="replace"))
+            if line_idx & 65535 == 0:
+                PARSE_PROGRESS["sub_pct"] = min(0.95, 0.50 + 0.45 * (f.tell() / file_size))
+            if bline.startswith(prefixes):
+                match = hdr_re_b.match(bline)
                 if match:
-                    direction, opcode, opcode_hex, _, _ = match.groups()
-                    if opcode in IGNORED_OPCODES:
+                    direction_b, opcode_b, opcode_hex_b, _, _ = match.groups()
+                    if opcode_b in ignored_b:
                         active = False
                         continue
-                    k_op = (direction, opcode, opcode_hex)
+                    k_op = (direction_b.decode("ascii"), opcode_b.decode("utf-8", "replace"), opcode_hex_b.decode("ascii"))
                     raw_op_counts[k_op] = raw_op_counts.get(k_op, 0) + 1
                     active = True
                     total += 1
-            elif active and any(kw in bline for kw in _FAST_KEYWORDS):
-                for k, v in ENTITY_REGEX.findall(bline.decode("utf-8", errors="replace")):
-                    entities_set.add(f"{k}:{v}")
+            elif active and any(kw in bline for kw in kw_tuple):
+                for k_b, v_b in ent_re_b.findall(bline):
+                    entities_set.add(f"{k_b.decode('utf-8', 'replace')}:{v_b.decode('utf-8', 'replace')}")
 
     _commit_parsed_data(db_filename, exp_code, patch_code, raw_op_counts, entities_set)
     return total
@@ -274,6 +280,10 @@ def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir
                 elif item.lower().endswith(".txt"): pkts = index_txt_to_db(item, db_name)
                 else:
                     PARSE_PROGRESS["sub_pct"] = 0.25
+                    if item.lower().endswith(".awps"):
+                        conv_pkt = os.path.splitext(item)[0] + "_from_awps.pkt"
+                        if convert_awps_to_pkt(item, conv_pkt, db_name):
+                            item = conv_pkt
                     txt = run_wpp_decodifier(item, db_name, wpp_path)
                     PARSE_PROGRESS["sub_pct"] = 0.50
                     pkts = index_txt_to_db(txt, db_name)
@@ -286,6 +296,10 @@ def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir
             temp_pkt = os.path.join(work_dir, "input" + os.path.splitext(src_file)[1].lower())
             shutil.copy2(src_file, temp_pkt)
             PARSE_PROGRESS["sub_pct"] = 0.25
+            if temp_pkt.lower().endswith(".awps"):
+                conv_pkt = os.path.splitext(temp_pkt)[0] + "_from_awps.pkt"
+                if convert_awps_to_pkt(temp_pkt, conv_pkt, rel_path):
+                    temp_pkt = conv_pkt
             txt = run_wpp_decodifier(temp_pkt, rel_path, wpp_path)
             PARSE_PROGRESS["sub_pct"] = 0.50
             total += index_txt_to_db(txt, rel_path)
