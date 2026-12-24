@@ -5,17 +5,89 @@
 <title>WPP Sniff Explorer</title>
 <link rel="stylesheet" href="/static/styles.css?v=10">
 <style>
-  .portal-card { background:#161b22; border:1px solid #30363d; border-radius:18px; padding:40px 28px; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; transition:all 0.2s ease; box-shadow:0 10px 28px rgba(0,0,0,0.45); text-decoration:none; }
+  .portal-card { aspect-ratio: 1 / 1; justify-content: center; padding: 24px;  background:#161b22; border:1px solid #30363d; border-radius:18px; padding:40px 28px; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; transition:all 0.2s ease; box-shadow:0 10px 28px rgba(0,0,0,0.45); text-decoration:none; }
   .portal-card:hover { transform:translateY(-4px); }
   .portal-card.search:hover { border-color:#58a6ff; }
   .portal-card.upload:hover { border-color:#3fb950; }
   .auth-box { background:#161b22; border:1px solid #30363d; border-radius:14px; padding:28px; width:100%; max-width:440px; box-shadow:0 12px 32px rgba(0,0,0,0.6); }
   .auth-input { width:100%; box-sizing:border-box; padding:10px 12px; margin-bottom:12px; background:#0d1117; border:1px solid #30363d; border-radius:8px; color:#e6edf3; font-size:14px; }
 </style>
+<style id="nav-hamburger-style">
+#nav-hamburger-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 36px !important;
+  height: 34px !important;
+  min-width: 36px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 6px !important;
+  background: #161b22 !important;
+  border: 1px solid #30363d !important;
+  color: #e6edf3 !important;
+  cursor: pointer !important;
+  font-size: 18px !important;
+  line-height: 1 !important;
+  box-sizing: border-box !important;
+}
+#nav-hamburger-btn:hover {
+  background: #21262d !important;
+  border-color: #8b949e !important;
+}
+#nav-hamburger-menu {
+  min-width: 210px !important;
+  width: max-content !important;
+  padding: 4px 0 !important;
+  background: #161b22 !important;
+  border: 1px solid #30363d !important;
+  border-radius: 8px !important;
+  box-shadow: 0 10px 28px rgba(0,0,0,0.55) !important;
+  box-sizing: border-box !important;
+}
+.hamb-item {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: 100% !important;
+  margin: 0 !important;
+  text-align: left !important;
+  padding: 9px 14px !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  color: #e6edf3 !important;
+  cursor: pointer !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  line-height: 1.35 !important;
+  white-space: nowrap !important;
+  box-sizing: border-box !important;
+}
+.hamb-item:hover {
+  background: #21262d !important;
+}
+</style>
 </head>
 <body>
+
 <div class="topbar">
-  <div style="display:flex; align-items:center; gap:15px;"><h2 style="margin:0;">WoW Packet Parser — Visor Web</h2></div>
+  <div style="display:flex; align-items:center; gap:15px;"><div id="nav-hamburger-wrap" style="position:relative;display:none;align-items:center;margin-right:12px;vertical-align:middle;">
+  <button id="nav-hamburger-btn" type="button" title="Menú"
+    onclick="const m=document.getElementById('nav-hamburger-menu'); m.style.display=(m.style.display==='block'?'none':'block');">☰</button>
+  <div id="nav-hamburger-menu" style="display:none;position:absolute;left:0;top:calc(100% + 6px);z-index:9999;text-align:left;font-weight:normal;">
+    <div id="nav-hamburger-admin-items" style="display:none;">
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/search';" class="hamb-item">🔎 Buscar Sniffs</button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/upload';" class="hamb-item">⬆️ Subir Sniffs</button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=config';" class="hamb-item">⚙️ Configuración e Importación</button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=stats';" class="hamb-item">📊 Estadísticas</button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=duplicates';" class="hamb-item">🔍 Buscar Duplicados</button>
+        <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=programs';" class="hamb-item">💻 Programas</button>
+      <div style="height:1px;background:#30363d;margin:3px 0;"></div>
+    </div>
+    <button type="button" onclick="closeNavHamburger(); if(typeof openProfileModal==='function') openProfileModal();" class="hamb-item" style="color:#58a6ff;">👤 Mi Cuenta</button>
+  </div>
+</div><h2 style="margin:0;">WoW Packet Parser — Visor Web</h2></div>
   <div class="actions-group" id="portal-top-actions"></div>
 </div>
 
@@ -25,7 +97,7 @@
     <p style="margin:0 0 18px 0;color:#8b949e;font-size:13px;">Crea la cuenta principal de administrador. La contraseña requiere mínimo 10 caracteres y se almacena cifrada.</p>
     <input id="setup-user" class="auth-input" type="text" placeholder="Usuario administrador (ej: admin)">
     <input id="setup-email" class="auth-input" type="email" placeholder="Correo electrónico (ej: admin@dominio.com)">
-    <input id="setup-pass" class="auth-input" type="password" placeholder="Contraseña (mínimo 10 caracteres)">
+    <input id="setup-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="Contraseña (mínimo 10 caracteres)">
     <div id="setup-err" style="display:none;color:#f85149;font-size:12.5px;margin-bottom:10px;"></div>
     <button onclick="submitAdminSetup()" style="width:100%;padding:10px;background:#238636;border:1px solid #2ea043;color:#fff;font-weight:bold;border-radius:8px;cursor:pointer;">Crear Cuenta Administrador</button>
   </div>
@@ -35,22 +107,35 @@
   <div style="text-align:center;">
     <h1 style="margin:0 0 10px 0;font-size:28px;color:#e6edf3;">¿Qué deseas hacer hoy?</h1>
     <p id="portal-subtitle" style="margin:0;color:#8b949e;font-size:14.5px;"></p>
-  </div>
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:26px;width:100%;max-width:760px;">
-    <a id="card-link-search" href="/search" class="portal-card search" style="display:none;">
-      <div style="width:82px;height:82px;border-radius:50%;background:rgba(88,166,255,0.12);border:1px solid rgba(88,166,255,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:18px;">
-        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+  <div id="portal-cards-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;width:100%;max-width:960px;margin:28px auto 0 auto;">
+    <a id="card-link-search" href="/search" class="portal-card search" style="display:none;aspect-ratio:1/1;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;">
+      <div style="width:78px;height:78px;border-radius:50%;background:rgba(88,166,255,0.12);border:1px solid rgba(88,166,255,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:16px;">
+        <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
       </div>
-      <h2 style="margin:0 0 10px 0;font-size:22px;color:#58a6ff;">Buscar Sniffs</h2>
-      <p style="margin:0;color:#8b949e;font-size:13.5px;line-height:1.5;">Explora expansiones, filtra por opcode o entidad, inspecciona paquetes y gestiona el parseo.</p>
+      <h2 style="margin:0 0 8px 0;font-size:21px;color:#58a6ff;">Buscar Sniffs</h2>
+      <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.45;">Explora expansiones, filtra por opcode o entidad, inspecciona paquetes y gestiona el parseo.</p>
     </a>
-    <a href="/upload" class="portal-card upload">
-      <div style="width:82px;height:82px;border-radius:50%;background:rgba(63,185,80,0.12);border:1px solid rgba(63,185,80,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:18px;">
-        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#3fb950" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+    <a href="/upload" class="portal-card upload" style="display:flex;aspect-ratio:1/1;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;">
+      <div style="width:78px;height:78px;border-radius:50%;background:rgba(63,185,80,0.12);border:1px solid rgba(63,185,80,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:16px;">
+        <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#3fb950" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
       </div>
-      <h2 style="margin:0 0 10px 0;font-size:22px;color:#3fb950;">Subir Sniffs</h2>
-      <p style="margin:0;color:#8b949e;font-size:13.5px;line-height:1.5;">Sube sniffs comprimidos o sin comprimir. Valida &ge;100 paquetes, rechaza basura y comprime con 7-Zip.</p>
+      <h2 style="margin:0 0 8px 0;font-size:21px;color:#3fb950;">Subir Sniffs</h2>
+      <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.45;">Sube sniffs comprimidos o sin comprimir. Valida &ge;100 paquetes, rechaza basura y comprime con 7-Zip.</p>
     </a>
+    <a id="card-link-tools" href="javascript:void(0)" onclick="document.getElementById('tools-hub-modal').style.display='flex'" class="portal-card" style="display:flex;aspect-ratio:1/1;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;cursor:pointer;">
+      <div style="width:78px;height:78px;border-radius:50%;background:rgba(248,183,0,0.12);border:1px solid rgba(248,183,0,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:16px;">
+        <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#f8b700" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>
+      </div>
+      <h2 style="margin:0 0 8px 0;font-size:21px;color:#f8b700;">Herramientas</h2>
+      <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.45;">Consulta estadísticas globales del servidor y detecta o limpia sniffs duplicados.</p>
+    </a>
+      <a href="/search?view=programs" style="text-decoration:none;background:#161b22;border:1px solid #30363d;border-radius:16px;padding:34px 24px;display:flex;flex-direction:column;align-items:center;text-align:center;transition:transform 0.18s,border-color 0.18s;" onmouseover="this.style.transform='translateY(-4px)';this.style.borderColor='#58a6ff'" onmouseout="this.style.transform='none';this.style.borderColor='#30363d'">
+        <div style="width:76px;height:76px;border-radius:50%;background:rgba(88,166,255,0.12);border:1px solid rgba(88,166,255,0.4);display:flex;align-items:center;justify-content:center;margin-bottom:18px;">
+          <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+        </div>
+        <h2 style="margin:0 0 8px 0;font-size:21px;color:#58a6ff;">Programas</h2>
+        <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.45;">Descarga Ymir y herramientas complementarias para captura y análisis de sniffs.</p>
+      </a>
   </div>
 </div>
 <div id="login-modal" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.82);z-index:10000;align-items:center;justify-content:center;padding:20px;">
@@ -60,7 +145,7 @@
       <button class="secondary" style="padding:4px 10px;" onclick="document.getElementById('login-modal').style.display='none'">Cerrar</button>
     </div>
     <input id="login-user" class="auth-input" type="text" placeholder="Usuario o correo electrónico">
-    <input id="login-pass" class="auth-input" type="password" placeholder="Contraseña" onkeydown="if(event.key==='Enter') submitLogin()">
+    <input id="login-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="Contraseña" onkeydown="if(event.key==='Enter') submitLogin()">
     <div id="login-err" style="display:none;color:#f85149;font-size:12.5px;margin-bottom:10px;"></div>
     <button onclick="submitLogin()" style="width:100%;padding:10px;background:#1f6feb;border:1px solid #388bfd;color:#fff;font-weight:bold;border-radius:8px;cursor:pointer;">Entrar</button>
   </div>
@@ -73,9 +158,9 @@
       <button class="secondary" style="padding:4px 10px;" onclick="document.getElementById('profile-modal').style.display='none'">Cerrar</button>
     </div>
     <div id="prof-current-info" style="font-size:12.5px;color:#8b949e;margin-bottom:12px;"></div>
-    <input id="prof-cur-pass" class="auth-input" type="password" placeholder="Contraseña actual (obligatoria)">
+    <input id="prof-cur-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="Contraseña actual (obligatoria)">
     <input id="prof-new-email" class="auth-input" type="email" placeholder="Nuevo correo electrónico (o vacío para mantener)">
-    <input id="prof-new-pass" class="auth-input" type="password" placeholder="Nueva contraseña (mín. 10 caracteres, o vacío)">
+    <input id="prof-new-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="Nueva contraseña (mín. 10 caracteres, o vacío)">
     <div id="prof-msg" style="display:none;font-size:12.5px;margin-bottom:10px;"></div>
     <button onclick="submitProfileUpdate()" style="width:100%;padding:10px;background:#238636;border:1px solid #2ea043;color:#fff;font-weight:bold;border-radius:8px;cursor:pointer;">Guardar Cambios</button>
   </div>
@@ -90,7 +175,7 @@
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
       <input id="new-u-name" type="text" placeholder="Nuevo usuario" style="padding:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;">
       <input id="new-u-email" type="email" placeholder="Correo electrónico" style="padding:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;">
-      <input id="new-u-pass" type="password" placeholder="Contraseña (mín. 10 caracteres)" style="padding:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;">
+      <input id="new-u-pass" type="password" autocomplete="new-password" placeholder="Contraseña (mín. 10 caracteres)" style="padding:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;">
       <div style="display:flex;gap:8px;">
         <select id="new-u-role" style="flex:1;padding:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;"><option value="user">Usuario</option><option value="admin">Admin</option><option value="owner">Owner</option></select>
         <button onclick="createNewAccount()" style="padding:8px 16px;background:#238636;border:1px solid #2ea043;color:#fff;border-radius:6px;cursor:pointer;font-weight:bold;">Crear</button>
@@ -235,6 +320,57 @@ document.addEventListener("click", function(e) {
   const menu = document.getElementById("user-dropdown-menu");
   if (wrap && menu && !wrap.contains(e.target)) {
     menu.style.display = "none";
+  }
+});
+</script>
+
+
+
+
+<div id="tools-hub-modal" onclick="if(event.target===this) this.style.display='none'"
+  style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.82);z-index:10000;align-items:center;justify-content:center;padding:20px;">
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:14px;max-width:660px;width:100%;padding:26px;box-shadow:0 16px 48px rgba(0,0,0,0.65);">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
+      <h3 style="margin:0;font-size:20px;color:#f8b700;">Herramientas</h3>
+      <button type="button" class="secondary" style="padding:4px 10px;" onclick="document.getElementById('tools-hub-modal').style.display='none'">Cerrar</button>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;">
+      <a href="/search?view=stats" class="portal-card" style="text-decoration:none;aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:22px;">
+        <div style="width:76px;height:76px;border-radius:50%;background:rgba(88,166,255,0.12);border:1px solid rgba(88,166,255,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:16px;">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+        </div>
+        <h2 style="margin:0 0 8px 0;font-size:20px;color:#58a6ff;">Estadísticas</h2>
+        <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.5;">Métricas globales, expansiones y conteo de paquetes.</p>
+      </a>
+      <a href="/search?view=duplicates" class="portal-card" style="text-decoration:none;aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:22px;">
+        <div style="width:76px;height:76px;border-radius:50%;background:rgba(248,183,0,0.12);border:1px solid rgba(248,183,0,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:16px;">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#f8b700" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+        </div>
+        <h2 style="margin:0 0 8px 0;font-size:20px;color:#f8b700;">Buscar Duplicados</h2>
+        <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.5;">Detecta y limpia archivos sniff repetidos.</p>
+      </a>
+    </div>
+  </div>
+</div>
+<script id="navHamburgerLogic">
+function closeNavHamburger() {
+  const m = document.getElementById("nav-hamburger-menu");
+  if (m) m.style.display = "none";
+}
+document.addEventListener("click", function(e) {
+  const wrap = document.getElementById("nav-hamburger-wrap");
+  const menu = document.getElementById("nav-hamburger-menu");
+  if (wrap && menu && !wrap.contains(e.target)) menu.style.display = "none";
+});
+fetch("/api/auth/status").then(r => r.json()).then(d => {
+  const wrap = document.getElementById("nav-hamburger-wrap");
+  const adminItems = document.getElementById("nav-hamburger-admin-items");
+  const u = (d && d.user) ? d.user : d;
+  if (d && d.authenticated && u) {
+    if (wrap) wrap.style.display = "inline-flex";
+    if (adminItems && (u.role === "owner" || u.role === "admin")) {
+      adminItems.style.display = "block";
+    }
   }
 });
 </script></body>

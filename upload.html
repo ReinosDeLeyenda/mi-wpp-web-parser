@@ -4,11 +4,84 @@
 <meta charset="UTF-8">
 <title>Subir Sniffs - WPP Explorer</title>
 <link rel="stylesheet" href="/static/styles.css?v=10">
+<style id="nav-hamburger-style">
+#nav-hamburger-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 36px !important;
+  height: 34px !important;
+  min-width: 36px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 6px !important;
+  background: #161b22 !important;
+  border: 1px solid #30363d !important;
+  color: #e6edf3 !important;
+  cursor: pointer !important;
+  font-size: 18px !important;
+  line-height: 1 !important;
+  box-sizing: border-box !important;
+}
+#nav-hamburger-btn:hover {
+  background: #21262d !important;
+  border-color: #8b949e !important;
+}
+#nav-hamburger-menu {
+  min-width: 210px !important;
+  width: max-content !important;
+  padding: 4px 0 !important;
+  background: #161b22 !important;
+  border: 1px solid #30363d !important;
+  border-radius: 8px !important;
+  box-shadow: 0 10px 28px rgba(0,0,0,0.55) !important;
+  box-sizing: border-box !important;
+}
+.hamb-item {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: 100% !important;
+  margin: 0 !important;
+  text-align: left !important;
+  padding: 9px 14px !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  color: #e6edf3 !important;
+  cursor: pointer !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  line-height: 1.35 !important;
+  white-space: nowrap !important;
+  box-sizing: border-box !important;
+}
+.hamb-item:hover {
+  background: #21262d !important;
+}
+</style>
 </head>
 <body>
+
 <div class="topbar">
   <div style="display:flex; align-items:center; gap:15px;">
-    <h2 style="margin:0; cursor:pointer;" onclick="window.location.href='/'">WoW Packet Parser — Subir Sniffs</h2>
+    <div id="nav-hamburger-wrap" style="position:relative;display:none;align-items:center;margin-right:12px;vertical-align:middle;">
+  <button id="nav-hamburger-btn" type="button" title="Menú"
+    onclick="const m=document.getElementById('nav-hamburger-menu'); m.style.display=(m.style.display==='block'?'none':'block');"
+    style="display:inline-flex;align-items:center;justify-content:center;width:36px;height:34px;border-radius:6px;background:#161b22;border:1px solid #30363d;color:#e6edf3;cursor:pointer;font-size:18px;line-height:1;">☰</button>
+  <div id="nav-hamburger-menu" style="display:none;position:absolute;left:0;top:calc(100% + 6px);min-width:215px;background:#161b22;border:1px solid #30363d;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,0.55);z-index:9999;overflow:hidden;font-weight:normal;text-align:left;">
+    <div id="nav-hamburger-admin-items" style="display:none;">
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/';" class="hamb-item">🏠 Portada</button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/search';" class="hamb-item">🔎 Buscar Sniffs</button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=config';" class="hamb-item">⚙️ Configuración e Importación</button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=stats';" class="hamb-item">📊 Estadísticas</button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=duplicates';" class="hamb-item">🔍 Buscar Duplicados</button>
+        <button type="button" onclick="closeNavHamburger(); window.location.href=\'/search?view=programs\';" class="hamb-item">💻 Programas</button>
+      <div style="height:1px;background:#30363d;margin:3px 0;"></div>
+    </div>
+    <button type="button" onclick="closeNavHamburger(); openUploadProfileModal();" class="hamb-item" style="color:#58a6ff;">👤 Mi Cuenta</button>
+  </div>
+</div><h2 style="margin:0; cursor:pointer;" onclick="window.location.href='/'">WoW Packet Parser — Subir Sniffs</h2>
   </div>
   <div class="actions-group">
     <button class="secondary" onclick="window.location.href='/'">Portada</button>
@@ -93,5 +166,46 @@ async function uploadFiles(fileList) {
   }
 }
 </script>
-</body>
+<script id="navHamburgerLogic">
+let UPLOAD_AUTH_USER = null;
+function closeNavHamburger() {
+  const m = document.getElementById("nav-hamburger-menu");
+  if (m) m.style.display = "none";
+}
+function openUploadProfileModal() {
+  const modal = document.getElementById("profile-modal");
+  if (!modal) { window.location.href = "/"; return; }
+  modal.style.display = "flex";
+  const info = document.getElementById("prof-current-info");
+  if (info && UPLOAD_AUTH_USER) {
+    info.textContent = "Usuario: " + (UPLOAD_AUTH_USER.username || "") + " | Rol: " + (UPLOAD_AUTH_USER.role || "user").toUpperCase() + " | Correo actual: " + (UPLOAD_AUTH_USER.email || "(sin correo)");
+  }
+  const msg = document.getElementById("prof-msg");
+  if (msg) msg.style.display = "none";
+}
+document.addEventListener("click", function(e) {
+  const wrap = document.getElementById("nav-hamburger-wrap");
+  const menu = document.getElementById("nav-hamburger-menu");
+  if (wrap && menu && !wrap.contains(e.target)) menu.style.display = "none";
+});
+fetch("/api/auth/status").then(r => r.json()).then(d => {
+  const wrap = document.getElementById("nav-hamburger-wrap");
+  const adminItems = document.getElementById("nav-hamburger-admin-items");
+  const u = (d && d.user) ? d.user : d;
+  if (d && d.authenticated && u) {
+    UPLOAD_AUTH_USER = u;
+    if (wrap) wrap.style.display = "inline-flex";
+    if (adminItems && (u.role === "owner" || u.role === "admin")) {
+      adminItems.style.display = "block";
+    }
+    // Ocultar botones redundantes 'Volver a Portada' e 'Ir a Buscar' si existen
+    document.querySelectorAll("a, button").forEach(el => {
+      const t = (el.textContent || "").trim();
+      if (t.includes("Volver a Portada") || t.includes("Ir a Buscar")) {
+        el.style.display = "none";
+      }
+    });
+  }
+});
+</script></body>
 </html>

@@ -4,10 +4,60 @@
 <meta charset="UTF-8">
 <title>WPP Sniff Explorer</title>
 <link rel="stylesheet" href="/static/styles.css?v=10">
+<style id="nav-hamburger-style">
+.hamb-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 9px 14px;
+  background: none;
+  border: none;
+  color: #e6edf3;
+  cursor: pointer;
+  font-size: 13px;
+}
+.hamb-item:hover { background: #21262d; }
+</style>
 </head>
 <body>
 
-<div id="live-telemetry-bar" style="background:#0d1117;border-bottom:1px solid #30363d;padding:10px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;font-size:12.5px;position:sticky;top:0;z-index:999;">
+
+
+<div class="topbar">
+<div style="display:flex; align-items:center; gap:15px;">
+<div id="nav-hamburger-wrap" style="position:relative;display:inline-flex;align-items:center;margin-right:12px;">
+  <button id="nav-hamburger-btn" type="button" title="Menú"
+    onclick="const m=document.getElementById('nav-hamburger-menu'); m.style.display=(m.style.display==='block'?'none':'block');"
+    style="display:inline-flex;align-items:center;justify-content:center;width:36px;height:34px;border-radius:6px;background:#161b22;border:1px solid #30363d;color:#e6edf3;cursor:pointer;font-size:18px;line-height:1;">☰</button>
+  <div id="nav-hamburger-menu" style="display:none;position:absolute;left:0;top:calc(100% + 6px);min-width:205px;background:#161b22;border:1px solid #30363d;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,0.55);z-index:9999;overflow:hidden;">
+    <div id="nav-hamburger-admin-items" style="display:none;">
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/';" class="hamb-item">🏠 Portada</button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/upload';" class="hamb-item">⬆️ Subir Sniffs</button>
+      <button type="button" onclick="closeNavHamburger(); openHambSection('config');" class="hamb-item">⚙️ Configuración</button>
+      <button type="button" onclick="closeNavHamburger(); openHambSection('import');" class="hamb-item">📥 Importación</button>
+      <button type="button" onclick="closeNavHamburger(); openHambSection('stats');" class="hamb-item">📊 Estadísticas</button>
+      <button type="button" onclick="closeNavHamburger(); openHambSection('dups');" class="hamb-item">🔍 Buscar Duplicados</button>
+        <button type="button" onclick="closeNavHamburger(); openHambSection('programs');" class="hamb-item">💻 Programas</button>
+      <div style="height:1px;background:#30363d;margin:3px 0;"></div>
+    </div>
+    <button type="button" onclick="closeNavHamburger(); openSearchProfileModal();" class="hamb-item" style="color:#58a6ff;">👤 Mi Cuenta</button>
+  </div>
+</div><h2 style="margin:0; cursor:pointer;" onclick="showHome()">WoW Packet Parser - Visor Web</h2>
+<span id="current-exp-badge" class="badge hidden" style="background:#f8b700; color:#111; font-weight:bold;"></span>
+</div>
+<div class="actions-group">
+
+
+<button id="btn-back-home" class="secondary hidden" onclick="showHome()">Cambiar Expansion</button>
+
+
+
+<button class="secondary" style="border-color:#f85149;color:#f85149;" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>window.location.href='/')">Cerrar Sesión</button>
+<button id="btn-owner-shutdown" class="danger" onclick="triggerSafeShutdown()" style="display:none;">Apagar</button>
+</div>
+</div>
+<div id="stats-panel" class="panel hidden" style="border-color: #4fc3f7; overflow:hidden;">
+<div id="live-telemetry-bar" style="margin-bottom:16px;background:#0d1117;border-bottom:1px solid #30363d;padding:10px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;font-size:12.5px;position:sticky;top:0;z-index:999;">
   <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
     <div style="display:flex;justify-content:space-between;color:#8b949e;margin-bottom:5px;">
       <span>RAM: <strong id="g-ram-used" style="color:#e6edf3;">--</strong> GB</span>
@@ -50,27 +100,10 @@
   </div>
 </div>
 
-<div class="topbar">
-<div style="display:flex; align-items:center; gap:15px;">
-<h2 style="margin:0; cursor:pointer;" onclick="showHome()">WoW Packet Parser - Visor Web</h2>
-<span id="current-exp-badge" class="badge hidden" style="background:#f8b700; color:#111; font-weight:bold;"></span>
-</div>
-<div class="actions-group">
-<button class="secondary" style="border-color:#58a6ff;color:#58a6ff;" onclick="window.location.href='/'">Portada</button>
-<button class="secondary" style="border-color:#3fb950;color:#3fb950;" onclick="window.location.href='/upload'">Subir Sniffs</button>
-<button id="btn-back-home" class="secondary hidden" onclick="showHome()">Cambiar Expansion</button>
-<button class="secondary" onclick="toggleStatsModal()">Estadisticas</button>
-<button class="secondary" onclick="checkDuplicates()">Buscar Duplicados</button>
-<button class="secondary" onclick="toggleConfig()">Configuracion e Importacion</button>
-<button class="secondary" style="border-color:#f85149;color:#f85149;" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>window.location.href='/')">Cerrar Sesión</button>
-<button id="btn-owner-shutdown" class="danger" onclick="triggerSafeShutdown()" style="display:none;">Apagar</button>
-</div>
-</div>
-<div id="stats-panel" class="panel hidden" style="border-color: #4fc3f7; overflow:hidden;">
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
 <h3 style="margin:0; color:#4fc3f7;">Estadisticas Globales de Parseo (WPP)</h3>
 <div class="actions-group">
-<button class="secondary" style="border-color:#58a6ff;color:#58a6ff;font-weight:bold;" onclick="window.location.href='/api/export-stats-html'">Exportar Estadísticas (.html)</button>
+
         <button class="secondary" onclick="loadGlobalStats()">Actualizar</button>
 <button class="secondary" onclick="document.getElementById('stats-panel').classList.add('hidden')">Cerrar</button>
 </div>
@@ -89,15 +122,44 @@
 <div id="duplicates-list">Analizando base de datos...</div>
 </div>
 
+<div id="programs-panel" class="panel hidden">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
+    <div>
+      <h3 style="margin:0; color:#58a6ff;">💻 Programas y Herramientas</h3>
+      <div style="font-size:12px; color:#8b949e; margin-top:3px;">Utilidades recomendadas para captura, análisis y parseo de paquetes de World of Warcraft</div>
+    </div>
+    <button class="secondary" onclick="document.getElementById('programs-panel').classList.add('hidden');">Cerrar</button>
+  </div>
+  <div id="programs-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:14px;">
+    <div style="background:#12151c; border:1px solid #30363d; border-radius:10px; padding:16px; display:flex; flex-direction:column; justify-content:space-between; gap:12px;">
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+          <strong style="font-size:16px; color:#e6edf3;">Ymir</strong>
+          <span class="badge" style="background:#1f6feb; color:#fff; margin:0;">Sniffer</span>
+        </div>
+        <p style="margin:0; font-size:13px; color:#8b949e; line-height:1.45;">
+          Herramienta de captura de paquetes de red (sniffer) para World of Warcraft compatible con múltiples versiones y expansiones.
+        </p>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid #21262d; padding-top:10px;">
+        <a href="https://github.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">
+          <button type="button" style="background:#238636; padding:6px 14px; font-size:12.5px;">Abrir / Descargar</button>
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
+
+
 <div id="config-panel" class="panel hidden">
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
 <h3 style="margin:0;">Rutas del Sistema</h3>
 <button class="secondary" style="font-size:12px;padding:4px 10px;" onclick="togglePrivacy()" id="privacy-btn">Modo Privacidad: ON</button>
 </div>
 <div class="config-grid">
-<div class="field"><label>Ejecutable WowPacketParser.exe</label><div class="input-group"><input type="text" id="cfg_wpp" readonly><button class="secondary" onclick="pickFile('cfg_wpp')">Examinar...</button></div></div>
-<div class="field"><label>Carpeta origen de sniffs</label><div class="input-group"><input type="text" id="cfg_sniffs" readonly><button class="secondary" onclick="pickFolder('cfg_sniffs')">Examinar...</button></div></div>
-<div class="field"><label>Carpeta destino temporales</label><div class="input-group"><input type="text" id="cfg_temp" readonly><button class="secondary" onclick="pickFolder('cfg_temp')">Examinar...</button></div></div>
+<div class="field"><label>Ejecutable WowPacketParser.exe</label><div class="input-group"><input type="text" id="cfg_wpp" readonly autocomplete="off" data-lpignore="true"><button class="secondary" onclick="pickFile('cfg_wpp')">Examinar...</button></div></div>
+<div class="field"><label>Carpeta origen de sniffs</label><div class="input-group"><input type="text" id="cfg_sniffs" readonly autocomplete="off" data-lpignore="true"><button class="secondary" onclick="pickFolder('cfg_sniffs')">Examinar...</button></div></div>
+<div class="field"><label>Carpeta destino temporales</label><div class="input-group"><input type="text" id="cfg_temp" readonly autocomplete="off" data-lpignore="true"><button class="secondary" onclick="pickFolder('cfg_temp')">Examinar...</button></div></div>
 <div class="field"><label>Hilos</label><input type="number" id="cfg_workers" min="1" value="8" style="width:100%; box-sizing:border-box;"></div>
 <div class="field"><label>RAM Max (GB)</label><input type="number" id="cfg_ram" min="1" step="0.5" value="8" style="width:100%; box-sizing:border-box;"></div>
 <button onclick="saveSettings()">Guardar</button>
@@ -194,5 +256,250 @@ fetch("/api/auth/status").then(r=>r.json()).then(d=>{
   const btn = document.getElementById("btn-owner-shutdown");
   const _role = (d && d.user && d.user.role) ? d.user.role : (d && d.role); if (btn) btn.style.display = (_role === "owner") ? "inline-block" : "none";
 });
-</script></body>
+</script><div id="profile-modal" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.84);z-index:10002;align-items:center;justify-content:center;padding:20px;">
+  <div class="auth-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h3 style="margin:0;color:#58a6ff;font-size:18px;">Mi Cuenta — Correo y Contraseña</h3>
+      <button class="secondary" style="padding:4px 10px;" onclick="document.getElementById('profile-modal').style.display='none'">Cerrar</button>
+    </div>
+    <div id="prof-current-info" style="font-size:12.5px;color:#8b949e;margin-bottom:12px;"></div>
+    <input id="prof-cur-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="Contraseña actual (obligatoria)">
+    <input id="prof-new-email" class="auth-input" type="email" placeholder="Nuevo correo electrónico (o vacío para mantener)">
+    <input id="prof-new-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="Nueva contraseña (mín. 10 caracteres, o vacío)">
+    <div id="prof-msg" style="display:none;font-size:12.5px;margin-bottom:10px;"></div>
+    <button onclick="submitProfileUpdate()" style="width:100%;padding:10px;background:#238636;border:1px solid #2ea043;color:#fff;font-weight:bold;border-radius:8px;cursor:pointer;">Guardar Cambios</button>
+  </div>
+</div>
+<script id="navHamburgerLogic">
+let SEARCH_AUTH_USER = null;
+function closeNavHamburger() {
+  const m = document.getElementById("nav-hamburger-menu");
+  if (m) m.style.display = "none";
+}
+function openSearchProfileModal() {
+  const modal = document.getElementById("profile-modal");
+  if (!modal) { window.location.href = "/"; return; }
+  modal.style.display = "flex";
+  const info = document.getElementById("prof-current-info");
+  if (info && SEARCH_AUTH_USER) {
+    info.textContent = "Usuario: " + (SEARCH_AUTH_USER.username || "") + " | Rol: " + (SEARCH_AUTH_USER.role || "user").toUpperCase() + " | Correo actual: " + (SEARCH_AUTH_USER.email || "(sin correo)");
+  }
+  const msg = document.getElementById("prof-msg");
+  if (msg) msg.style.display = "none";
+}
+async function submitProfileUpdate() {
+  const msgEl = document.getElementById('prof-msg');
+  const res = await fetch('/api/auth/update-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ current_password: document.getElementById('prof-cur-pass').value, new_email: document.getElementById('prof-new-email').value, new_password: document.getElementById('prof-new-pass').value }) });
+  const d = await res.json();
+  msgEl.style.display = 'block';
+  if (!res.ok) { msgEl.style.color = '#f85149'; msgEl.textContent = d.detail || 'Error'; return; }
+  msgEl.style.color = '#3fb950'; msgEl.textContent = '¡Datos actualizados correctamente!';
+  document.getElementById('prof-cur-pass').value = ''; document.getElementById('prof-new-email').value = ''; document.getElementById('prof-new-pass').value = '';
+  initPortalAuth();
+}
+document.addEventListener("click", function(e) {
+  const wrap = document.getElementById("nav-hamburger-wrap");
+  const menu = document.getElementById("nav-hamburger-menu");
+  if (wrap && menu && !wrap.contains(e.target)) menu.style.display = "none";
+});
+fetch("/api/auth/status").then(r => r.json()).then(d => {
+  const u = (d && d.user) ? d.user : d;
+  SEARCH_AUTH_USER = u;
+  const adminItems = document.getElementById("nav-hamburger-admin-items");
+  if (adminItems && u && (u.role === "owner" || u.role === "admin")) {
+    adminItems.style.display = "block";
+  }
+});
+</script><script id="clearAutofilledUsername">
+window.addEventListener("load", () => {
+  setTimeout(() => {
+    const u = (typeof SEARCH_AUTH_USER !== "undefined" && SEARCH_AUTH_USER) ? SEARCH_AUTH_USER.username : "";
+    if (!u) return;
+    document.querySelectorAll('input[type="text"]').forEach(inp => {
+      if (inp.value === u && !new URLSearchParams(window.location.search).toString()) {
+        inp.value = "";
+      }
+    });
+  }, 120);
+});
+</script><script id="autoOpenViewParam">
+(function() {
+  const v = new URLSearchParams(window.location.search).get("view");
+  if (!v) return;
+  let tries = 0;
+  const timer = setInterval(() => {
+    tries++;
+    const _pp = document.getElementById("programs-panel"); if (_pp && v !== "programs") _pp.classList.add("hidden"); if (v === "config" && typeof toggleConfig === "function") {
+      clearInterval(timer);
+      toggleConfig();
+      const cp = document.getElementById("config-panel");
+      if (cp) cp.scrollIntoView({ behavior: "smooth" });
+    } else if (v === "programs") { clearInterval(timer); openHambSection("programs"); } else if (v === "stats" && typeof toggleStatsModal === "function") {
+      clearInterval(timer);
+      toggleStatsModal();
+    } else if (v === "duplicates" && typeof checkDuplicates === "function") {
+      clearInterval(timer);
+      checkDuplicates();
+    } else if (tries > 60) {
+      clearInterval(timer);
+    }
+  }, 50);
+})();
+</script><script id="statsExclusiveView">
+(function() {
+  let prevHomeDisplay = "";
+  let prevExplorerDisplay = "";
+
+  function isVisible(el) {
+    return !!(el && el.style.display !== "none" && getComputedStyle(el).display !== "none");
+  }
+
+  function getOuterSearchBox() {
+    const home = document.getElementById("home-view");
+    if (!home) return null;
+    // Localizar el nodo exacto con texto 'Sniff Search'
+    const label = Array.from(document.querySelectorAll("span, div, label, strong, b, h3, h4"))
+      .find(el => el.children.length === 0 && (el.textContent || "").trim() === "Sniff Search");
+    if (!label) return null;
+    // Subir hasta el contenedor hermano directo de #home-view
+    let box = label;
+    while (box.parentElement && !box.parentElement.contains(home)) {
+      box = box.parentElement;
+    }
+    return (box !== home && !box.contains(home)) ? box : null;
+  }
+
+  function syncPanelsVisibility() {
+    const stats = document.getElementById("stats-panel");
+    const config = document.getElementById("config-panel");
+    const dups = document.getElementById("duplicates-panel"); const prog = document.getElementById("programs-panel"); const anyPanelOpen = isVisible(stats) || isVisible(config) || isVisible(dups) || isVisible(prog);
+
+    const home = document.getElementById("home-view");
+    const explorer = document.getElementById("explorer-view");
+    const searchBox = getOuterSearchBox();
+
+    if (anyPanelOpen) {
+      if (home && home.style.display !== "none") {
+        prevHomeDisplay = home.style.display || "block";
+        home.style.display = "none";
+      }
+      if (explorer && explorer.style.display !== "none") {
+        prevExplorerDisplay = explorer.style.display || "block";
+        explorer.style.display = "none";
+      }
+      if (searchBox) {
+        searchBox.style.setProperty("display", "none", "important");
+      }
+    } else {
+      if (searchBox) {
+        searchBox.style.removeProperty("display");
+      }
+      if (explorer && prevExplorerDisplay && prevExplorerDisplay !== "none") {
+        explorer.style.display = prevExplorerDisplay;
+        prevExplorerDisplay = "";
+      } else if (home && home.style.display === "none") {
+        home.style.display = prevHomeDisplay || "block";
+      }
+    }
+  }
+
+  window.addEventListener("DOMContentLoaded", () => {
+    ["stats-panel", "config-panel", "duplicates-panel", "programs-panel"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        new MutationObserver(syncPanelsVisibility).observe(el, { attributes: true, attributeFilter: ["style", "class"] });
+      }
+    });
+    syncPanelsVisibility();
+  });
+})();
+</script>
+<script>
+function openHambSection(section) {
+  const cfg = document.getElementById('config-panel');
+  const stats = document.getElementById('stats-panel');
+  const dups = document.getElementById('duplicates-panel');
+  const prog = document.getElementById('programs-panel');
+
+  if (section === 'config' || section === 'import') {
+    if (stats) stats.classList.add('hidden');
+    if (dups) dups.classList.add('hidden');
+    if (prog) prog.classList.add('hidden');
+    if (cfg && cfg.classList.contains('hidden') && typeof toggleConfig === 'function') {
+      toggleConfig();
+    } else if (cfg && typeof loadSettings === 'function') {
+      cfg.classList.remove('hidden');
+      loadSettings();
+    }
+    const target = (section === 'import')
+      ? (document.getElementById('local-sniffs-list') || cfg)
+      : cfg;
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else if (section === 'stats') {
+    if (cfg) cfg.classList.add('hidden');
+    if (dups) dups.classList.add('hidden');
+    if (prog) prog.classList.add('hidden');
+    if (stats && stats.classList.contains('hidden') && typeof toggleStatsModal === 'function') {
+      toggleStatsModal();
+    } else if (stats && typeof loadGlobalStats === 'function') {
+      stats.classList.remove('hidden');
+      loadGlobalStats();
+    }
+    if (stats) stats.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else if (section === 'dups') {
+    if (cfg) cfg.classList.add('hidden');
+    if (stats) stats.classList.add('hidden');
+    if (typeof checkDuplicates === 'function') checkDuplicates(); if (typeof syncPanelsVisibility === 'function') syncPanelsVisibility();
+    if (dups) dups.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+else if (section === 'programs') {
+    if (cfg) cfg.classList.add('hidden');
+    if (stats) stats.classList.add('hidden');
+    if (dups) dups.classList.add('hidden');
+    if (prog) {
+      prog.classList.remove('hidden');
+      prog.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    if (typeof syncPanelsVisibility === 'function') syncPanelsVisibility();
+  }
+}
+</script>
+
+
+<script>
+window.addEventListener('DOMContentLoaded', () => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('view') === 'programs') {
+    setTimeout(() => {
+      if (typeof openHambSection === 'function') {
+        openHambSection('programs');
+      } else {
+        const p = document.getElementById('programs-panel');
+        if (p) p.classList.remove('hidden');
+      }
+    }, 150);
+  }
+});
+</script>
+
+
+<script>
+window.addEventListener('DOMContentLoaded', () => {
+  if (typeof window.checkDuplicates === 'function' && !window.checkDuplicates._wrappedExclusive) {
+    const _origCheckDups = window.checkDuplicates;
+    window.checkDuplicates = function() {
+      ['programs-panel', 'stats-panel', 'config-panel'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+      });
+      const res = _origCheckDups.apply(this, arguments);
+      if (typeof syncPanelsVisibility === 'function') syncPanelsVisibility();
+      return res;
+    };
+    window.checkDuplicates._wrappedExclusive = true;
+  }
+});
+</script>
+
+</body>
 </html>
