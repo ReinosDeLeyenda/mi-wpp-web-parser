@@ -1,3 +1,4 @@
+from routers.notifications_routes import notifications_router
 from routers.programs_routes import programs_router
 from datetime import datetime
 from fastapi import FastAPI
@@ -135,6 +136,7 @@ app.include_router(search_routes.router)
 app.include_router(upload_routes.upload_router)
 app.include_router(auth_routes.auth_router)
 app.include_router(programs_router)
+app.include_router(notifications_router)
 
 @app.middleware("http")
 async def auth_guard_middleware(request: Request, call_next):

@@ -429,12 +429,14 @@ function ensureTwoColumnStatsLayout() {
       'packet-stats-summary-box',
       'format-stats-summary-box'
     ]);
-    const bottomNodes = Array.from(container.childNodes).filter(n => !summaryIds.has(n.id));
+    const allChildren = Array.from(container.children);
+      const errPackIdx = allChildren.findIndex(el => /Sniffs con paquetes err/i.test(el.textContent || ''));
+      const bottomNodes = errPackIdx >= 0 ? allChildren.slice(errPackIdx) : (allChildren.length ? [allChildren[allChildren.length - 1]] : []);
     if (!bottomNodes.length) return null;
 
     grid = document.createElement('div');
     grid.id = 'stats-bottom-two-col';
-    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:16px;align-items:start;margin-top:8px;';
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:16px;align-items:stretch;margin-top:8px;';
 
     const leftCol = document.createElement('div');
     leftCol.id = 'stats-left-col';

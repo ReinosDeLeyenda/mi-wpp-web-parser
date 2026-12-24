@@ -1,0 +1,25 @@
+{
+  "events": {
+    "on_upload": true,
+    "on_parse_done": true,
+    "on_parse_error": true,
+    "on_cleanup": false
+  },
+  "telegram": {
+    "enabled": false,
+    "bot_token": "",
+    "chat_id": ""
+  },
+  "discord": {
+    "enabled": false,
+    "webhook_url": "",
+    "username": "WPP Web Parser"
+  },
+  "custom": {
+    "enabled": false,
+    "url": "",
+    "method": "POST",
+    "headers_json": "{\"Content-Type\": \"application/json\"}",
+    "payload_template": "{\"event\": \"{event}\", \"title\": \"{title}\", \"message\": \"{message}\", \"timestamp\": \"{timestamp}\"}"
+  }
+}

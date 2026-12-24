@@ -503,3 +503,57 @@ window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "
   "Seleccionar archivo": "Choisir un fichier",
   "Ningún archivo seleccionado": "Aucun fichier sélectionné"
 });
+
+
+window.WPP_I18N && window.WPP_I18N.registerLanguage("en", { label: "EN", name: "English" }, {
+  "Exportar Estadísticas (.html)": "Export Statistics (.html)"
+});
+window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "Français" }, {
+  "Exportar Estadísticas (.html)": "Exporter les Statistiques (.html)"
+});
+
+
+window.WPP_I18N && window.WPP_I18N.registerLanguage("en", { label: "EN", name: "English" }, {
+  "Notificaciones": "Notifications",
+  "Notificaciones (Telegram, Discord y Personalizado)": "Notifications (Telegram, Discord & Custom)",
+  "Configura alertas automáticas al subir sniffs, finalizar parseos o detectar errores.": "Configure automatic alerts when uploading sniffs, finishing parses, or detecting errors.",
+  "Eventos activos": "Active Events",
+  "Subida de sniffs": "Sniff uploads",
+  "Parseo completado": "Parse completed",
+  "Errores de parseo": "Parse errors",
+  "Limpieza de basura / duplicados": "Junk / duplicate cleanup",
+  "Activado": "Enabled",
+  "Probar Telegram": "Test Telegram",
+  "Probar Discord": "Test Discord",
+  "Webhook Personalizado": "Custom Webhook",
+  "Probar Personalizado": "Test Custom",
+  "Nombre del Bot": "Bot Name",
+  "Método": "Method",
+  "Cabeceras (JSON)": "Headers (JSON)"
+});
+window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "Français" }, {
+  "Notificaciones": "Notifications",
+  "Notificaciones (Telegram, Discord y Personalizado)": "Notifications (Telegram, Discord et Personnalisé)",
+  "Configura alertas automáticas al subir sniffs, finalizar parseos o detectar errores.": "Configurez des alertes automatiques lors de l'envoi de sniffs, de la fin d'analyse ou d'erreurs.",
+  "Eventos activos": "Événements actifs",
+  "Subida de sniffs": "Envoi de sniffs",
+  "Parseo completado": "Analyse terminée",
+  "Errores de parseo": "Erreurs d'analyse",
+  "Limpieza de basura / duplicados": "Nettoyage des doublons / inutiles",
+  "Activado": "Activé",
+  "Probar Telegram": "Tester Telegram",
+  "Probar Discord": "Tester Discord",
+  "Webhook Personalizado": "Webhook Personnalisé",
+  "Probar Personalizado": "Tester Personnalisé",
+  "Nombre del Bot": "Nom du Bot",
+  "Método": "Méthode",
+  "Cabeceras (JSON)": "En-têtes (JSON)"
+});
+
+
+window.WPP_I18N && window.WPP_I18N.registerLanguage("en", { label: "EN", name: "English" }, {
+  "Rutas y Rendimiento": "Paths & Performance"
+});
+window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "Français" }, {
+  "Rutas y Rendimiento": "Chemins et Performances"
+});

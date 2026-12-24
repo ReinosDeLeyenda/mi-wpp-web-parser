@@ -18,6 +18,31 @@
 }
 .hamb-item:hover { background: #21262d; }
 </style>
+
+
+<style id="stats-bottom-stretch">
+  #stats-bottom-two-col {
+    align-items: stretch !important;
+  }
+  #stats-left-col,
+  #stats-right-col {
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  #stats-left-col > div {
+    flex: 1 !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  #stats-left-col .sniff-list,
+  #stats-left-col > div > div:last-child {
+    max-height: 560px !important;
+    height: 560px !important;
+    flex: 1 !important;
+    overflow-y: auto !important;
+  }
+</style>
+
 </head>
 <body>
 
@@ -106,6 +131,7 @@
 <h3 style="margin:0; color:#4fc3f7;">Estadisticas Globales de Parseo (WPP)</h3>
 <div class="actions-group">
 
+        <button class="secondary" style="border-color:#58a6ff;color:#58a6ff;font-weight:bold;" onclick="window.location.href='/api/export-stats-html'">Exportar Estadísticas (.html)</button>
         <button class="secondary" onclick="loadGlobalStats()">Actualizar</button>
 <button class="secondary" onclick="document.getElementById('stats-panel').classList.add('hidden')">Cerrar</button>
 </div>
@@ -410,7 +436,7 @@ window.addEventListener("load", () => {
   function syncPanelsVisibility() {
     const stats = document.getElementById("stats-panel");
     const config = document.getElementById("config-panel");
-    const dups = document.getElementById("duplicates-panel"); const prog = document.getElementById("programs-panel"); const jnk = document.getElementById("junk-panel"); const anyPanelOpen = isVisible(stats) || isVisible(config) || isVisible(dups) || isVisible(prog) || isVisible(jnk) || isVisible(document.getElementById("analyze-panel"));
+    const dups = document.getElementById("duplicates-panel"); const prog = document.getElementById("programs-panel"); const jnk = document.getElementById("junk-panel"); const anyPanelOpen = isVisible(stats) || isVisible(config) || isVisible(dups) || isVisible(prog) || isVisible(jnk) || isVisible(document.getElementById("analyze-panel")) || isVisible(document.getElementById("notifications-panel"));
 
     const home = document.getElementById("home-view");
     const explorer = document.getElementById("explorer-view");
@@ -442,7 +468,7 @@ window.addEventListener("load", () => {
   }
 
   window.addEventListener("DOMContentLoaded", () => {
-    ["stats-panel", "config-panel", "duplicates-panel", "programs-panel", "junk-panel", "analyze-panel"].forEach(id => {
+    ["stats-panel", "config-panel", "duplicates-panel", "programs-panel", "junk-panel", "analyze-panel", "notifications-panel"].forEach(id => {
       const el = document.getElementById(id);
       if (el) {
         new MutationObserver(syncPanelsVisibility).observe(el, { attributes: true, attributeFilter: ["style", "class"] });
@@ -546,5 +572,8 @@ window.addEventListener('DOMContentLoaded', () => {
   <script src="/static/nav_menu.js"></script>
   <script src="/static/programs_manager.js"></script>
   <script src="/static/guest_guard.js"></script>
+
+  <script src="/static/notifications_manager.js"></script>
+  <script src="/static/config_tabs.js"></script>
 </body>
 </html>
