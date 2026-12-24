@@ -573,3 +573,11 @@ window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "
   "Notificar al acabar el parseo (texto rico)": "Notifier à la fin de l'analyse (texte riche)",
   "Notificar si el parseo falla (con razón)": "Notifier en cas d'échec de l'analyse (avec raison)"
 });
+
+
+window.WPP_I18N && window.WPP_I18N.registerLanguage("en", { label: "EN", name: "English" }, {
+  "Abrir Ruta": "Open Path"
+});
+window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "Français" }, {
+  "Abrir Ruta": "Ouvrir le Chemin"
+});

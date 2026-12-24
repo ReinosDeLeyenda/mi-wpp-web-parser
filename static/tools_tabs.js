@@ -63,7 +63,7 @@
       if (typeof window.openHambSection === 'function' && !window.openHambSection._wrappedToolTabs) {
         const _orig = window.openHambSection;
         window.openHambSection = function (section) {
-          const isTool = TOOLS.some(t => t.key === section);
+          const isTool = TOOLS.some(t => t.key === section) && section !== 'config' && section !== 'import';
           updateToolsTabsState(isTool ? section : null);
           return _orig.apply(this, arguments);
         };

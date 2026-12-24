@@ -576,5 +576,24 @@ window.addEventListener('DOMContentLoaded', () => {
   <script src="/static/notifications_manager.js"></script>
   <script src="/static/config_tabs.js"></script>
   <script src="/static/tools_tabs.js"></script>
+
+<script>
+async function openCurrentSniffFolder() {
+  const sub = (typeof window._currentLocalSubdir === 'string')
+    ? window._currentLocalSubdir
+    : (document.getElementById('local-sniffs-path')?.dataset?.subpath || '');
+  try {
+    const res = await fetch('/api/open-sniffs-folder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subpath: sub })
+    });
+    if (!res.ok && typeof showToast === 'function') {
+      showToast('No se pudo abrir la carpeta en el explorador.', 'error');
+    }
+  } catch (e) {}
+}
+</script>
+
 </body>
 </html>

@@ -41,6 +41,8 @@
 
   window.switchConfigSubTab = function (tab) {
     setupConfigSubTabs();
+    const tBar = document.getElementById('tools-quick-tabs');
+    if (tBar) { tBar.classList.add('hidden'); tBar.style.display = 'none'; }
     const rWrap = document.getElementById('cfg-tab-routes');
     const nWrap = document.getElementById('cfg-tab-notifs');
     const bRoutes = document.getElementById('btn-subtab-routes');
@@ -86,9 +88,105 @@
       }
 
       const p = new URLSearchParams(window.location.search);
-      if (p.get('view') === 'notifications') {
+      const v = p.get('view');
+      if (v === 'notifications') {
         if (typeof window.openHambSection === 'function') window.openHambSection('notifications');
+      } else if (v === 'import') {
+        if (typeof window.openHambSection === 'function') window.openHambSection('import');
+      } else if (v === 'config') {
+        if (typeof window.openHambSection === 'function') window.openHambSection('config');
       }
     }, 220);
+  });
+})();
+
+(function () {
+  function ensureOpenPathButton() {
+    if (document.getElementById('btn-open-sniff-path')) return;
+    const parseSelBtn = Array.from(document.querySelectorAll('#config-panel button')).find(b =>
+      /Parsear Seleccionados|Parse Selected|Analyser la sélection/i.test(b.textContent || '')
+    );
+    if (!parseSelBtn || !parseSelBtn.parentElement) return;
+
+    const btn = document.createElement('button');
+    btn.id = 'btn-open-sniff-path';
+    btn.type = 'button';
+    btn.className = 'secondary';
+    btn.style.cssText = 'border-color:#58a6ff;color:#58a6ff;font-weight:bold;';
+    const lang = (window.WPP_I18N && window.WPP_I18N.current) || 'es';
+    btn.textContent = lang === 'en' ? '📂 Open Path' : (lang === 'fr' ? '📂 Ouvrir le Chemin' : '📂 Abrir Ruta');
+    btn.onclick = () => {
+      if (typeof window.openCurrentSniffFolder === 'function') {
+        window.openCurrentSniffFolder();
+      } else {
+        const sub = window._currentLocalSubdir || '';
+        fetch('/api/open-sniffs-folder', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subpath: sub })
+        });
+      }
+    };
+    parseSelBtn.parentElement.insertBefore(btn, parseSelBtn.nextSibling);
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    ensureOpenPathButton();
+    setTimeout(ensureOpenPathButton, 300);
+  });
+})();
+
+
+(function () {
+  function syncConfigCleanState() {
+    const cfg = document.getElementById('config-panel');
+    if (!cfg || cfg.classList.contains('hidden')) return;
+
+    // 1. Ocultar siempre la barra de herramientas si Configuracion/Importacion esta visible
+    const tBar = document.getElementById('tools-quick-tabs');
+    if (tBar) {
+      tBar.classList.add('hidden');
+      tBar.style.setProperty('display', 'none', 'important');
+    }
+
+    // 2. Asegurar boton Open Path / Abrir Ruta junto a Parse Selected
+    if (!document.getElementById('btn-open-sniff-path')) {
+      const parseSelBtn = Array.from(cfg.querySelectorAll('button')).find(b =>
+        /Parsear Seleccionados|Parse Selected|Analyser la sélection/i.test(b.textContent || '')
+      );
+      if (parseSelBtn && parseSelBtn.parentElement) {
+        const btn = document.createElement('button');
+        btn.id = 'btn-open-sniff-path';
+        btn.type = 'button';
+        btn.className = 'secondary';
+        btn.style.cssText = 'border-color:#58a6ff;color:#58a6ff;font-weight:bold;';
+        const lang = (window.WPP_I18N && window.WPP_I18N.current) || 'es';
+        btn.textContent = lang === 'en' ? '📂 Open Path' : (lang === 'fr' ? '📂 Ouvrir le Chemin' : '📂 Abrir Ruta');
+        btn.onclick = () => {
+          const pathText = (document.getElementById('local-sniffs-path')?.textContent || '');
+          let sub = '';
+          const m = pathText.match(/(?:Raiz|Root|Racine)[^\\\/]*[\\\/](.+)$/i);
+          if (m && m[1]) {
+            sub = m[1].split(/[\\\/]/).map(s => s.trim()).filter(Boolean).join('/');
+          } else if (window._currentLocalSubdir) {
+            sub = window._currentLocalSubdir;
+          }
+          fetch('/api/open-sniffs-folder', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ subpath: sub })
+          });
+        };
+        parseSelBtn.parentElement.insertBefore(btn, parseSelBtn.nextSibling);
+      }
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    const cfg = document.getElementById('config-panel');
+    if (cfg) {
+      new MutationObserver(syncConfigCleanState).observe(cfg, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+      syncConfigCleanState();
+    }
   });
 })();

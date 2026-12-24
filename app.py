@@ -97,6 +97,24 @@ def api_save_settings(settings: SettingsModel):
     apply_memory_limit(settings.max_ram_gb)
     return {"status": "ok"}
 
+
+@app.post("/api/open-sniffs-folder")
+async def open_sniffs_folder(request: Request):
+    user = auth_routes.get_current_user(request)
+    if not user or (user.get("role") or "").lower() not in ("admin", "owner", "propietario"):
+        raise HTTPException(status_code=403, detail="Solo administradores o propietario.")
+    body = await request.json()
+    sub = (body.get("subpath") or "").strip().lstrip("/\\")
+    cfg = load_config()
+    base_dir = os.path.abspath(cfg.get("sniffs_dir", ""))
+    target = os.path.abspath(os.path.join(base_dir, sub)) if sub else base_dir
+    if not target.startswith(base_dir) or not os.path.isdir(target):
+        target = base_dir
+    if os.path.isdir(target):
+        os.startfile(target)
+        return {"status": "ok", "opened": target}
+    raise HTTPException(status_code=404, detail="Carpeta no encontrada.")
+
 @app.get("/api/browse-file")
 def browse_file():
     import tkinter as tk
