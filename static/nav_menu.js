@@ -5,12 +5,17 @@
 
     if (isSearchPage) {
       if (action === 'search') {
-        ['config-panel', 'stats-panel', 'duplicates-panel', 'programs-panel', 'junk-panel', 'analyze-panel'].forEach(id => {
+        ['config-panel', 'stats-panel', 'duplicates-panel', 'programs-panel', 'junk-panel', 'analyze-panel', 'notifications-panel'].forEach(id => {
           const el = document.getElementById(id);
           if (el) el.classList.add('hidden');
         });
+        const tTabs = document.getElementById('tools-quick-tabs');
+        if (tTabs) { tTabs.classList.add('hidden'); tTabs.style.display = 'none'; }
+        window.history.replaceState(null, '', '/search');
         if (typeof window.showHome === 'function') window.showHome();
         if (typeof window.syncPanelsVisibility === 'function') window.syncPanelsVisibility();
+        const hv = document.getElementById('home-view');
+        if (hv) { hv.classList.remove('hidden'); hv.style.display = ''; }
         return;
       }
       if (action && typeof window.openHambSection === 'function') {
