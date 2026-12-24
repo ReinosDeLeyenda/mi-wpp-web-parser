@@ -113,7 +113,28 @@ async function initPortalAuth() {
   if (st.authenticated) {
     searchCard.style.display = 'flex';
     subtitle.textContent = 'Sesión iniciada como ' + st.username + (st.email ? ' (' + st.email + ')' : '');
-    topActions.innerHTML = '<span style="color:#8b949e;font-size:13px;">&#128100; <strong style="color:#e6edf3;">' + st.username + '</strong></span><button class="secondary" style="border-color:#58a6ff;color:#58a6ff;" onclick="openProfileModal()">Mi Cuenta</button>' + ((st.role === 'owner' || (st.role === 'owner' || st.role === 'admin')) ? '<button class="secondary" style="border-color:#f8b700;color:#f8b700;" onclick="openUsersAdminModal()">Cuentas</button>' : '') + '<button class="danger" onclick="logoutUser()">Cerrar Sesión</button>';
+    topActions.innerHTML =
+      '<div id="user-dropdown-wrap" style="position:relative;display:inline-block;">' +
+        '<button type="button" onclick="const m=document.getElementById(\'user-dropdown-menu\'); m.style.display=(m.style.display===\'block\'?\'none\':\'block\');" ' +
+          'style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:6px;background:#161b22;border:1px solid #30363d;color:#e6edf3;cursor:pointer;font-size:13px;font-weight:600;">' +
+          '<span>👤 ' + st.username + '</span>' +
+          '<span style="font-size:10px;color:#8b949e;">▼</span>' +
+        '</button>' +
+        '<div id="user-dropdown-menu" style="display:none;position:absolute;right:0;top:calc(100% + 6px);min-width:165px;background:#161b22;border:1px solid #30363d;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.5);z-index:9999;overflow:hidden;">' +
+          '<button type="button" onclick="document.getElementById(\'user-dropdown-menu\').style.display=\'none\'; openProfileModal();" ' +
+            'style="display:block;width:100%;text-align:left;padding:8px 14px;background:none;border:none;color:#58a6ff;cursor:pointer;font-size:13px;" ' +
+            'onmouseover="this.style.background=\'#21262d\'" onmouseout="this.style.background=\'none\'">⚙️ Mi Cuenta</button>' +
+          ((st.role === 'owner' || st.role === 'admin')
+            ? '<button type="button" onclick="document.getElementById(\'user-dropdown-menu\').style.display=\'none\'; openUsersAdminModal();" ' +
+              'style="display:block;width:100%;text-align:left;padding:8px 14px;background:none;border:none;color:#f8b700;cursor:pointer;font-size:13px;" ' +
+              'onmouseover="this.style.background=\'#21262d\'" onmouseout="this.style.background=\'none\'">👥 Cuentas</button>'
+            : '') +
+          '<div style="height:1px;background:#30363d;margin:2px 0;"></div>' +
+          '<button type="button" onclick="document.getElementById(\'user-dropdown-menu\').style.display=\'none\'; logoutUser();" ' +
+            'style="display:block;width:100%;text-align:left;padding:8px 14px;background:none;border:none;color:#f85149;cursor:pointer;font-size:13px;" ' +
+            'onmouseover="this.style.background=\'#21262d\'" onmouseout="this.style.background=\'none\'">🚪 Cerrar Sesión</button>' +
+        '</div>' +
+      '</div>';
   } else {
     searchCard.style.display = 'none';
     subtitle.textContent = 'Puedes subir sniffs libremente o iniciar sesión para acceder al buscador';
@@ -123,7 +144,7 @@ async function initPortalAuth() {
 }
 function openProfileModal() {
   document.getElementById('profile-modal').style.display = 'flex';
-  document.getElementById('prof-current-info').textContent = 'Usuario: ' + (CURRENT_AUTH_STATE?.username || '') + ' | Rol: ... | Correo actual: ' + (CURRENT_AUTH_STATE?.email || '(sin correo)');
+  document.getElementById('prof-current-info').textContent = 'Usuario: ' + (CURRENT_AUTH_STATE?.username || '') + ' | Rol: ' + (CURRENT_AUTH_STATE?.role || 'user').toUpperCase() + ' | Correo actual: ' + (CURRENT_AUTH_STATE?.email || '(sin correo)');
   document.getElementById('prof-msg').style.display = 'none';
 }
 async function submitProfileUpdate() {
@@ -208,5 +229,13 @@ initPortalAuth();
   });
   new MutationObserver(filterAccountUi).observe(document.body, { childList: true, subtree: true });
 })();
+</script><script id="closeUserDropdownOutside">
+document.addEventListener("click", function(e) {
+  const wrap = document.getElementById("user-dropdown-wrap");
+  const menu = document.getElementById("user-dropdown-menu");
+  if (wrap && menu && !wrap.contains(e.target)) {
+    menu.style.display = "none";
+  }
+});
 </script></body>
 </html>
