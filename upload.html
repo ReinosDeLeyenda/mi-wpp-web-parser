@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Subir Sniffs - WPP Explorer</title>
+<link rel="stylesheet" href="/static/styles.css?v=10">
+</head>
+<body>
+<div class="topbar">
+  <div style="display:flex; align-items:center; gap:15px;">
+    <h2 style="margin:0; cursor:pointer;" onclick="window.location.href='/'">WoW Packet Parser — Subir Sniffs</h2>
+  </div>
+  <div class="actions-group">
+    <button class="secondary" onclick="window.location.href='/'">Portada</button>
+    <button id="btn-up-search-auth" class="secondary" style="display:none;border-color:#58a6ff;color:#58a6ff;font-weight:bold;" onclick="window.location.href='/search'">Ir a Buscar Sniffs</button>
+<script>fetch("/api/auth/status").then(r=>r.json()).then(d=>{if(d.authenticated) document.getElementById("btn-up-search-auth").style.display="inline-block";});</script>
+  </div>
+</div>
+
+<div style="max-width:920px;margin:28px auto;padding:24px;background:#161b22;border:1px solid #30363d;border-radius:14px;color:#e6edf3;box-shadow:0 12px 32px rgba(0,0,0,0.5);">
+  <h2 style="margin:0 0 6px 0;font-size:20px;color:#3fb950;">Subir y Validar Sniffs</h2>
+  <div style="font-size:12.5px;color:#8b949e;margin-bottom:18px;">
+    Acepta <strong>.pkt</strong>, <strong>.txt</strong> (parseados WPP), <strong>.awps</strong>, <strong>.sqlite</strong>, <strong>.7z</strong>, <strong>.zip</strong>, <strong>.gz</strong>, <strong>.rar</strong> &bull; Mínimo 100 paquetes &bull; Rechaza SQL, imágenes, vídeos y links
+  </div>
+
+  <div style="margin-bottom:16px;">
+    <label style="display:block;font-size:12px;color:#8b949e;margin-bottom:5px;">Subcarpeta destino opcional (vacío = autodetección automática por Build):</label>
+    <input id="upload-target-subdir" type="text" placeholder="Ej: V12\V12_0_0_67186 (opcional)" style="width:100%;max-width:440px;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;font-size:13px;">
+  </div>
+
+  <div id="wpp-dropzone" style="border:2px dashed #30363d;border-radius:12px;padding:42px 20px;text-align:center;background:#0d1117;cursor:pointer;transition:border-color 0.2s;">
+    <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#3fb950" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom:10px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+    <div style="font-size:15.5px;font-weight:bold;color:#e6edf3;margin-bottom:8px;">Arrastra tus archivos aquí o haz clic para seleccionarlos</div>
+    <div style="font-size:12.5px;color:#8b949e;line-height:1.5;">
+      &bull; Comprimidos con <strong>1 solo sniff</strong>: se guardan intactos sin recomprimir<br>
+      &bull; Comprimidos con <strong>varios sniffs</strong>: se extraen y comprimen individualmente en <strong>.7z</strong><br>
+      &bull; Archivos <strong>sin comprimir</strong>: se validan y comprimen automáticamente con <strong>7-Zip</strong>
+    </div>
+    <input id="wpp-upload-input" type="file" multiple style="display:none;">
+  </div>
+
+  <div id="wpp-upload-progress" style="display:none;margin-top:16px;padding:12px;background:#0d1117;border:1px solid #388bfd;border-radius:8px;color:#79c0ff;font-size:13px;">Subiendo y validando archivos...</div>
+  <div id="wpp-upload-results" style="margin-top:16px;"></div>
+</div>
+
+<script>
+const dz = document.getElementById('wpp-dropzone');
+const fileInput = document.getElementById('wpp-upload-input');
+dz.onclick = () => fileInput.click();
+dz.ondragover = (e) => { e.preventDefault(); dz.style.borderColor = '#3fb950'; };
+dz.ondragleave = () => { dz.style.borderColor = '#30363d'; };
+dz.ondrop = (e) => {
+  e.preventDefault();
+  dz.style.borderColor = '#30363d';
+  if (e.dataTransfer && e.dataTransfer.files.length > 0) uploadFiles(e.dataTransfer.files);
+};
+fileInput.onchange = () => {
+  if (fileInput.files.length > 0) { uploadFiles(fileInput.files); fileInput.value = ''; }
+};
+
+async function uploadFiles(fileList) {
+  const progEl = document.getElementById('wpp-upload-progress');
+  const resEl = document.getElementById('wpp-upload-results');
+  const subdir = document.getElementById('upload-target-subdir').value || '';
+  progEl.style.display = 'block';
+  progEl.textContent = 'Subiendo ' + fileList.length + ' archivo(s), validando (>=100 paquetes) y procesando con 7-Zip...';
+
+  const fd = new FormData();
+  fd.append('target_subdir', subdir);
+  for (let i = 0; i < fileList.length; i++) fd.append('files', fileList[i]);
+
+  try {
+    const resp = await fetch('/api/upload-sniffs', { method: 'POST', body: fd });
+    const data = await resp.json();
+    progEl.style.display = 'none';
+    if (!resp.ok || data.status === 'error') {
+      resEl.innerHTML = '<div style="padding:10px;background:#2d1215;border:1px solid #f85149;border-radius:8px;color:#f85149;">Error: ' + (data.detail || 'Fallo al subir') + '</div>';
+      return;
+    }
+    resEl.innerHTML = (data.results || []).map(item => {
+      if (item.status === 'accepted') {
+        const paths = (item.saved_as || []).map(p => '<div style="font-family:monospace;font-size:11.5px;color:#79c0ff;margin-top:3px;">&rarr; ' + p + '</div>').join('');
+        return '<div style="padding:10px 12px;background:#0f291e;border:1px solid #2ea043;border-radius:8px;margin-bottom:8px;">' +
+          '<div style="display:flex;justify-content:space-between;"><strong style="color:#3fb950;">&#10004; ' + item.file + '</strong><span style="font-family:monospace;font-size:12px;">' + (item.packets || 0).toLocaleString() + ' paquetes</span></div>' +
+          '<div style="font-size:12px;color:#c9d1d9;margin-top:4px;">' + (item.note || '') + '</div>' + paths + '</div>';
+      }
+      return '<div style="padding:10px 12px;background:#2d1215;border:1px solid #f85149;border-radius:8px;margin-bottom:8px;">' +
+        '<strong style="color:#f85149;">&#10006; ' + item.file + '</strong><div style="font-size:12px;color:#ffcdd2;margin-top:4px;">' + (item.reason || 'Rechazado') + '</div></div>';
+    }).join('');
+  } catch (err) {
+    progEl.style.display = 'none';
+    resEl.innerHTML = '<div style="padding:10px;background:#2d1215;border:1px solid #f85149;border-radius:8px;color:#f85149;">Error de red: ' + err + '</div>';
+  }
+}
+</script>
+</body>
+</html>

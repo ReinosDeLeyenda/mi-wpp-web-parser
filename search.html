@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>WPP Sniff Explorer</title>
+<link rel="stylesheet" href="/static/styles.css?v=10">
+</head>
+<body>
+
+<div id="live-telemetry-bar" style="background:#0d1117;border-bottom:1px solid #30363d;padding:10px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;font-size:12.5px;position:sticky;top:0;z-index:999;">
+  <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
+    <div style="display:flex;justify-content:space-between;color:#8b949e;margin-bottom:5px;">
+      <span>RAM: <strong id="g-ram-used" style="color:#e6edf3;">--</strong> GB</span>
+      <span>Disp: <strong id="g-ram-avail" style="color:#3fb950;">--</strong> / <span id="g-ram-limit">--</span> GB</span>
+    </div>
+    <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
+      <div id="bar-ram" style="height:100%;width:0%;background:linear-gradient(90deg,#2ea043,#58a6ff);transition:width .35s ease;"></div>
+    </div>
+  </div>
+
+  <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
+    <div style="display:flex;justify-content:space-between;color:#8b949e;margin-bottom:5px;">
+      <span>Hilos activos: <strong id="g-workers-active" style="color:#e6edf3;">0</strong></span>
+      <span>Máximo: <strong id="g-workers-max" style="color:#58a6ff;">--</strong></span>
+    </div>
+    <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
+      <div id="bar-workers" style="height:100%;width:0%;background:linear-gradient(90deg,#d29922,#f0883e);transition:width .35s ease;"></div>
+    </div>
+  </div>
+
+  <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
+    <div style="display:flex;justify-content:space-between;color:#8b949e;margin-bottom:5px;">
+      <span>Temp libre: <strong id="g-temp-free" style="color:#58a6ff;">--</strong> GB</span>
+      <span>Total: <strong id="g-temp-total" style="color:#e6edf3;">--</strong> GB</span>
+    </div>
+    <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
+      <div id="bar-temp" style="height:100%;width:0%;background:linear-gradient(90deg,#1f6feb,#a371f7);transition:width .35s ease;"></div>
+    </div>
+  </div>
+
+  <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
+    <div style="display:flex;justify-content:space-between;gap:8px;color:#8b949e;margin-bottom:5px;flex-wrap:wrap;">
+      <span>Parseados: <strong id="g-sniffs-parsed" style="color:#3fb950;">--</strong></span>
+      <span id="g-partial-wrap" title="Haz clic para ver los sniffs con errores parciales o incompletos" style="cursor:pointer;" onclick="showPartialErrorsModal()">Errores parciales: <strong id="g-sniffs-partial" style="color:#8b949e;">0</strong></span>
+      <span>Sin parsear: <strong id="g-sniffs-unparsed" style="color:#d29922;">--</strong></span>
+    </div>
+    <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
+      <div id="bar-sniffs" style="height:100%;width:0%;background:linear-gradient(90deg,#238636,#3fb950);transition:width .35s ease;"></div>
+    </div>
+  </div>
+</div>
+
+<div class="topbar">
+<div style="display:flex; align-items:center; gap:15px;">
+<h2 style="margin:0; cursor:pointer;" onclick="showHome()">WoW Packet Parser - Visor Web</h2>
+<span id="current-exp-badge" class="badge hidden" style="background:#f8b700; color:#111; font-weight:bold;"></span>
+</div>
+<div class="actions-group">
+<button class="secondary" style="border-color:#58a6ff;color:#58a6ff;" onclick="window.location.href='/'">Portada</button>
+<button class="secondary" style="border-color:#3fb950;color:#3fb950;" onclick="window.location.href='/upload'">Subir Sniffs</button>
+<button id="btn-back-home" class="secondary hidden" onclick="showHome()">Cambiar Expansion</button>
+<button class="secondary" onclick="toggleStatsModal()">Estadisticas</button>
+<button class="secondary" onclick="checkDuplicates()">Buscar Duplicados</button>
+<button class="secondary" onclick="toggleConfig()">Configuracion e Importacion</button>
+<button class="secondary" style="border-color:#f85149;color:#f85149;" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>window.location.href='/')">Cerrar Sesión</button>
+<button class="danger" onclick="triggerSafeShutdown()">Apagar</button>
+</div>
+</div>
+<div id="stats-panel" class="panel hidden" style="border-color: #4fc3f7; overflow:hidden;">
+<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+<h3 style="margin:0; color:#4fc3f7;">Estadisticas Globales de Parseo (WPP)</h3>
+<div class="actions-group">
+<button class="secondary" style="border-color:#58a6ff;color:#58a6ff;font-weight:bold;" onclick="window.location.href='/api/export-stats-html'">Exportar Estadísticas (.html)</button>
+        <button class="secondary" onclick="loadGlobalStats()">Actualizar</button>
+<button class="secondary" onclick="document.getElementById('stats-panel').classList.add('hidden')">Cerrar</button>
+</div>
+</div>
+<div id="stats-content" style="font-size:13px; color:#ccc;">Cargando estadisticas...</div>
+</div>
+
+<div id="duplicates-panel" class="panel hidden" style="border-color: #ff9800;">
+<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+<h3 style="margin:0; color:#ffb74d;">Detector de Sniffs Duplicados en Base de Datos</h3>
+<div class="actions-group">
+<button class="danger hidden" id="btn-delete-all-dups" onclick="deleteAllSuggestedDuplicates(this)">Borrar Todos los Sugeridos</button>
+<button class="secondary" onclick="document.getElementById('duplicates-panel').classList.add('hidden')">Cerrar</button>
+</div>
+</div>
+<div id="duplicates-list">Analizando base de datos...</div>
+</div>
+
+<div id="config-panel" class="panel hidden">
+<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+<h3 style="margin:0;">Rutas del Sistema</h3>
+<button class="secondary" style="font-size:12px;padding:4px 10px;" onclick="togglePrivacy()" id="privacy-btn">Modo Privacidad: ON</button>
+</div>
+<div class="config-grid">
+<div class="field"><label>Ejecutable WowPacketParser.exe</label><div class="input-group"><input type="text" id="cfg_wpp" readonly><button class="secondary" onclick="pickFile('cfg_wpp')">Examinar...</button></div></div>
+<div class="field"><label>Carpeta origen de sniffs</label><div class="input-group"><input type="text" id="cfg_sniffs" readonly><button class="secondary" onclick="pickFolder('cfg_sniffs')">Examinar...</button></div></div>
+<div class="field"><label>Carpeta destino temporales</label><div class="input-group"><input type="text" id="cfg_temp" readonly><button class="secondary" onclick="pickFolder('cfg_temp')">Examinar...</button></div></div>
+<div class="field"><label>Hilos</label><input type="number" id="cfg_workers" min="1" value="8" style="width:100%; box-sizing:border-box;"></div>
+<div class="field"><label>RAM Max (GB)</label><input type="number" id="cfg_ram" min="1" step="0.5" value="8" style="width:100%; box-sizing:border-box;"></div>
+<button onclick="saveSettings()">Guardar</button>
+</div>
+<div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px; margin-bottom:10px;">
+<h3 style="margin:0;">Sniffs disponibles <button class="secondary" style="font-size:12px;padding:4px 8px;margin-left:10px;" onclick="loadLocalSniffs()">Refrescar</button></h3>
+<div class="actions-group">
+<button onclick="parseAll(true, this)">Parsear Nuevos</button>
+<button class="secondary" onclick="parseAll(false, this)">Re-importar Todos</button>
+</div>
+</div>
+<div id="parse-progress-box" class="hidden" style="background:#12151c; border:1px solid #2e7d32; border-radius:8px; padding:12px; margin-bottom:12px;">
+<div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:6px;">
+<span id="progress-text" style="color:#81c784; font-weight:bold;">Preparando archivos...</span>
+<div style="display:flex; align-items:center; gap:12px;">
+<span id="progress-counter" style="color:#f8b700; font-family:monospace;">0 / 0 (0%)</span>
+<button id="btn-cancel-parse" class="danger" style="padding:3px 10px; font-size:12px;" onclick="cancelParse(this)">Cancelar</button>
+</div>
+</div>
+<div style="width:100%; height:14px; background:#222630; border-radius:7px; overflow:hidden;">
+<div id="progress-fill" style="width:0%; height:100%; background:linear-gradient(90deg, #2e7d32, #66bb6a); transition:width 0.3s ease;"></div>
+</div>
+</div>
+<div id="local-sniffs-list">Cargando...</div>
+</div>
+
+<div class="panel" style="padding:14px 18px; margin-bottom:18px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+        <div style="display:flex; align-items:center; gap:10px;">
+            <strong style="color:#f8b700; font-size:14px;">Sniff Search</strong>
+            <button type="button" class="secondary" style="padding:3px 10px; font-size:12px;" onclick="addSearchRow('AND')">+ Add Search</button>
+            <button type="button" class="secondary" style="padding:3px 10px; font-size:12px;" onclick="removeLastSearchRow()">Remove Last</button>
+        </div>
+        <div class="actions-group">
+            <select id="direction" onchange="runSearch()" style="padding:5px 10px; font-size:12px;">
+                <option value="">Todas las direcciones</option>
+                <option value="ServerToClient">ServerToClient (SMSG)</option>
+                <option value="ClientToServer">ClientToServer (CMSG)</option>
+            </select>
+            <button type="button" class="secondary" style="padding:5px 12px; font-size:12px;" onclick="clearSearch()">Limpiar filtros</button>
+        </div>
+    </div>
+    <div id="search-rows-container" style="display:flex; flex-direction:column; gap:8px;"></div>
+    <input type="hidden" id="opcode" value="">
+    <input type="hidden" id="search" value="">
+</div>
+
+<div id="home-view">
+<h3 id="home-subtitle" style="color:#aaa; font-weight:normal; margin-top:0;">Selecciona una expansion para explorar sus sniffs:</h3>
+<div class="exp-grid" id="exp-grid"></div>
+</div>
+
+<div id="explorer-view" class="hidden">
+<div id="patch-bar" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:15px;"></div>
+<div id="files-list-section">
+<div id="files-summary" style="color:#aaa; font-size:13px; margin-bottom:10px;"></div>
+<div id="parsed-files-list"></div>
+</div>
+<div id="packets-section" class="hidden">
+<div style="display:flex; justify-content:space-between; align-items:center; background:#1c2029; padding:10px 14px; border-radius:8px; margin-bottom:12px; border:1px solid #333a48;">
+<span id="selected-file-title" style="font-weight:bold; color:#f8b700;"></span>
+<div class="actions-group"><button id="btn-download-sniff" style="padding:5px 12px; font-size:12px; background:#2e7d32;" onclick="downloadCurrentSniff()">Descargar Sniff</button><button class="secondary" style="padding:5px 12px; font-size:12px;" onclick="backToFilesList()">Volver a la lista de archivos</button></div>
+</div>
+<div id="results"></div>
+<div style="margin-top:20px;">
+<button onclick="prevPage()">Anterior</button>
+<span id="page-info" style="margin:0 15px;">Pagina 1</span>
+<button onclick="nextPage()">Siguiente</button>
+</div>
+</div>
+</div>
+<div id="toast-container"></div>
+
+<div id="graceful-shutdown-overlay" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.90);z-index:99999;align-items:center;justify-content:center;padding:20px;">
+  <div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:580px;width:100%;padding:24px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.65);">
+    <h3 id="shutdown-modal-title" style="margin:0 0 12px 0;font-size:18px;color:#f0883e;">
+      Esperando a que acabe el parseo de los siguientes sniffs:
+    </h3>
+    <ul id="shutdown-sniffs-list" style="margin:0 0 16px 0;padding-left:20px;max-height:260px;overflow-y:auto;color:#c9d1d9;font-family:monospace;font-size:13px;line-height:1.6;">
+      <li>Detectando archivos en proceso...</li>
+    </ul>
+    <div id="shutdown-modal-footer" style="font-size:13px;color:#8b949e;">
+      No se iniciarán nuevos sniffs de la cola. El servidor se cerrará automáticamente al terminar estos archivos.
+    </div>
+  </div>
+</div>
+
+<script src="/static/telemetry.js?v=21"></script>
+<script src="/static/app.js?v=54"></script>
+  <script src="/static/duplicates_ui.js?v=1"></script>
+  <script src="/static/errors_modal.js?v=34"></script>
+</body>
+</html>

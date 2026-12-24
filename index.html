@@ -4,187 +4,130 @@
 <meta charset="UTF-8">
 <title>WPP Sniff Explorer</title>
 <link rel="stylesheet" href="/static/styles.css?v=10">
+<style>
+  .portal-card { background:#161b22; border:1px solid #30363d; border-radius:18px; padding:40px 28px; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; transition:all 0.2s ease; box-shadow:0 10px 28px rgba(0,0,0,0.45); text-decoration:none; }
+  .portal-card:hover { transform:translateY(-4px); }
+  .portal-card.search:hover { border-color:#58a6ff; }
+  .portal-card.upload:hover { border-color:#3fb950; }
+  .auth-box { background:#161b22; border:1px solid #30363d; border-radius:14px; padding:28px; width:100%; max-width:420px; box-shadow:0 12px 32px rgba(0,0,0,0.6); }
+  .auth-input { width:100%; box-sizing:border-box; padding:10px 12px; margin-bottom:12px; background:#0d1117; border:1px solid #30363d; border-radius:8px; color:#e6edf3; font-size:14px; }
+</style>
 </head>
 <body>
-
-<div id="live-telemetry-bar" style="background:#0d1117;border-bottom:1px solid #30363d;padding:10px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;font-size:12.5px;position:sticky;top:0;z-index:999;">
-  <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
-    <div style="display:flex;justify-content:space-between;color:#8b949e;margin-bottom:5px;">
-      <span>RAM: <strong id="g-ram-used" style="color:#e6edf3;">--</strong> GB</span>
-      <span>Disp: <strong id="g-ram-avail" style="color:#3fb950;">--</strong> / <span id="g-ram-limit">--</span> GB</span>
-    </div>
-    <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
-      <div id="bar-ram" style="height:100%;width:0%;background:linear-gradient(90deg,#2ea043,#58a6ff);transition:width .35s ease;"></div>
-    </div>
-  </div>
-
-  <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
-    <div style="display:flex;justify-content:space-between;color:#8b949e;margin-bottom:5px;">
-      <span>Hilos activos: <strong id="g-workers-active" style="color:#e6edf3;">0</strong></span>
-      <span>Máximo: <strong id="g-workers-max" style="color:#58a6ff;">--</strong></span>
-    </div>
-    <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
-      <div id="bar-workers" style="height:100%;width:0%;background:linear-gradient(90deg,#d29922,#f0883e);transition:width .35s ease;"></div>
-    </div>
-  </div>
-
-  <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
-    <div style="display:flex;justify-content:space-between;color:#8b949e;margin-bottom:5px;">
-      <span>Temp libre: <strong id="g-temp-free" style="color:#58a6ff;">--</strong> GB</span>
-      <span>Total: <strong id="g-temp-total" style="color:#e6edf3;">--</strong> GB</span>
-    </div>
-    <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
-      <div id="bar-temp" style="height:100%;width:0%;background:linear-gradient(90deg,#1f6feb,#a371f7);transition:width .35s ease;"></div>
-    </div>
-  </div>
-
-  <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
-    <div style="display:flex;justify-content:space-between;gap:8px;color:#8b949e;margin-bottom:5px;flex-wrap:wrap;">
-      <span>Parseados: <strong id="g-sniffs-parsed" style="color:#3fb950;">--</strong></span>
-      <span id="g-partial-wrap" title="Haz clic para ver los sniffs con errores parciales o incompletos" style="cursor:pointer;" onclick="showPartialErrorsModal()">Errores parciales: <strong id="g-sniffs-partial" style="color:#8b949e;">0</strong></span>
-      <span>Sin parsear: <strong id="g-sniffs-unparsed" style="color:#d29922;">--</strong></span>
-    </div>
-    <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
-      <div id="bar-sniffs" style="height:100%;width:0%;background:linear-gradient(90deg,#238636,#3fb950);transition:width .35s ease;"></div>
-    </div>
-  </div>
-</div>
-
 <div class="topbar">
-<div style="display:flex; align-items:center; gap:15px;">
-<h2 style="margin:0; cursor:pointer;" onclick="showHome()">WoW Packet Parser - Visor Web</h2>
-<span id="current-exp-badge" class="badge hidden" style="background:#f8b700; color:#111; font-weight:bold;"></span>
-</div>
-<div class="actions-group">
-<button id="btn-back-home" class="secondary hidden" onclick="showHome()">Cambiar Expansion</button>
-<button class="secondary" onclick="toggleStatsModal()">Estadisticas</button>
-<button class="secondary" onclick="checkDuplicates()">Buscar Duplicados</button>
-<button class="secondary" onclick="toggleConfig()">Configuracion e Importacion</button>
-<button class="danger" onclick="triggerSafeShutdown()">Apagar</button>
-</div>
-</div>
-<div id="stats-panel" class="panel hidden" style="border-color: #4fc3f7; overflow:hidden;">
-<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-<h3 style="margin:0; color:#4fc3f7;">Estadisticas Globales de Parseo (WPP)</h3>
-<div class="actions-group">
-<button class="secondary" style="border-color:#58a6ff;color:#58a6ff;font-weight:bold;" onclick="window.location.href='/api/export-stats-html'">Exportar Estadísticas (.html)</button>
-        <button class="secondary" onclick="loadGlobalStats()">Actualizar</button>
-<button class="secondary" onclick="document.getElementById('stats-panel').classList.add('hidden')">Cerrar</button>
-</div>
-</div>
-<div id="stats-content" style="font-size:13px; color:#ccc;">Cargando estadisticas...</div>
+  <div style="display:flex; align-items:center; gap:15px;"><h2 style="margin:0;">WoW Packet Parser — Visor Web</h2></div>
+  <div class="actions-group" id="portal-top-actions"></div>
 </div>
 
-<div id="duplicates-panel" class="panel hidden" style="border-color: #ff9800;">
-<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-<h3 style="margin:0; color:#ffb74d;">Detector de Sniffs Duplicados en Base de Datos</h3>
-<div class="actions-group">
-<button class="danger hidden" id="btn-delete-all-dups" onclick="deleteAllSuggestedDuplicates(this)">Borrar Todos los Sugeridos</button>
-<button class="secondary" onclick="document.getElementById('duplicates-panel').classList.add('hidden')">Cerrar</button>
-</div>
-</div>
-<div id="duplicates-list">Analizando base de datos...</div>
-</div>
-
-<div id="config-panel" class="panel hidden">
-<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-<h3 style="margin:0;">Rutas del Sistema</h3>
-<button class="secondary" style="font-size:12px;padding:4px 10px;" onclick="togglePrivacy()" id="privacy-btn">Modo Privacidad: ON</button>
-</div>
-<div class="config-grid">
-<div class="field"><label>Ejecutable WowPacketParser.exe</label><div class="input-group"><input type="text" id="cfg_wpp" readonly><button class="secondary" onclick="pickFile('cfg_wpp')">Examinar...</button></div></div>
-<div class="field"><label>Carpeta origen de sniffs</label><div class="input-group"><input type="text" id="cfg_sniffs" readonly><button class="secondary" onclick="pickFolder('cfg_sniffs')">Examinar...</button></div></div>
-<div class="field"><label>Carpeta destino temporales</label><div class="input-group"><input type="text" id="cfg_temp" readonly><button class="secondary" onclick="pickFolder('cfg_temp')">Examinar...</button></div></div>
-<div class="field"><label>Hilos</label><input type="number" id="cfg_workers" min="1" value="8" style="width:100%; box-sizing:border-box;"></div>
-<div class="field"><label>RAM Max (GB)</label><input type="number" id="cfg_ram" min="1" step="0.5" value="8" style="width:100%; box-sizing:border-box;"></div>
-<button onclick="saveSettings()">Guardar</button>
-</div>
-<div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px; margin-bottom:10px;">
-<h3 style="margin:0;">Sniffs disponibles <button class="secondary" style="font-size:12px;padding:4px 8px;margin-left:10px;" onclick="loadLocalSniffs()">Refrescar</button></h3>
-<div class="actions-group">
-<button onclick="parseAll(true, this)">Parsear Nuevos</button>
-<button class="secondary" onclick="parseAll(false, this)">Re-importar Todos</button>
-</div>
-</div>
-<div id="parse-progress-box" class="hidden" style="background:#12151c; border:1px solid #2e7d32; border-radius:8px; padding:12px; margin-bottom:12px;">
-<div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:6px;">
-<span id="progress-text" style="color:#81c784; font-weight:bold;">Preparando archivos...</span>
-<div style="display:flex; align-items:center; gap:12px;">
-<span id="progress-counter" style="color:#f8b700; font-family:monospace;">0 / 0 (0%)</span>
-<button id="btn-cancel-parse" class="danger" style="padding:3px 10px; font-size:12px;" onclick="cancelParse(this)">Cancelar</button>
-</div>
-</div>
-<div style="width:100%; height:14px; background:#222630; border-radius:7px; overflow:hidden;">
-<div id="progress-fill" style="width:0%; height:100%; background:linear-gradient(90deg, #2e7d32, #66bb6a); transition:width 0.3s ease;"></div>
-</div>
-</div>
-<div id="local-sniffs-list">Cargando...</div>
-</div>
-
-<div class="panel" style="padding:14px 18px; margin-bottom:18px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-        <div style="display:flex; align-items:center; gap:10px;">
-            <strong style="color:#f8b700; font-size:14px;">Sniff Search</strong>
-            <button type="button" class="secondary" style="padding:3px 10px; font-size:12px;" onclick="addSearchRow('AND')">+ Add Search</button>
-            <button type="button" class="secondary" style="padding:3px 10px; font-size:12px;" onclick="removeLastSearchRow()">Remove Last</button>
-        </div>
-        <div class="actions-group">
-            <select id="direction" onchange="runSearch()" style="padding:5px 10px; font-size:12px;">
-                <option value="">Todas las direcciones</option>
-                <option value="ServerToClient">ServerToClient (SMSG)</option>
-                <option value="ClientToServer">ClientToServer (CMSG)</option>
-            </select>
-            <button type="button" class="secondary" style="padding:5px 12px; font-size:12px;" onclick="clearSearch()">Limpiar filtros</button>
-        </div>
-    </div>
-    <div id="search-rows-container" style="display:flex; flex-direction:column; gap:8px;"></div>
-    <input type="hidden" id="opcode" value="">
-    <input type="hidden" id="search" value="">
-</div>
-
-<div id="home-view">
-<h3 id="home-subtitle" style="color:#aaa; font-weight:normal; margin-top:0;">Selecciona una expansion para explorar sus sniffs:</h3>
-<div class="exp-grid" id="exp-grid"></div>
-</div>
-
-<div id="explorer-view" class="hidden">
-<div id="patch-bar" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:15px;"></div>
-<div id="files-list-section">
-<div id="files-summary" style="color:#aaa; font-size:13px; margin-bottom:10px;"></div>
-<div id="parsed-files-list"></div>
-</div>
-<div id="packets-section" class="hidden">
-<div style="display:flex; justify-content:space-between; align-items:center; background:#1c2029; padding:10px 14px; border-radius:8px; margin-bottom:12px; border:1px solid #333a48;">
-<span id="selected-file-title" style="font-weight:bold; color:#f8b700;"></span>
-<div class="actions-group"><button id="btn-download-sniff" style="padding:5px 12px; font-size:12px; background:#2e7d32;" onclick="downloadCurrentSniff()">Descargar Sniff</button><button class="secondary" style="padding:5px 12px; font-size:12px;" onclick="backToFilesList()">Volver a la lista de archivos</button></div>
-</div>
-<div id="results"></div>
-<div style="margin-top:20px;">
-<button onclick="prevPage()">Anterior</button>
-<span id="page-info" style="margin:0 15px;">Pagina 1</span>
-<button onclick="nextPage()">Siguiente</button>
-</div>
-</div>
-</div>
-<div id="toast-container"></div>
-
-<div id="graceful-shutdown-overlay" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.90);z-index:99999;align-items:center;justify-content:center;padding:20px;">
-  <div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:580px;width:100%;padding:24px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.65);">
-    <h3 id="shutdown-modal-title" style="margin:0 0 12px 0;font-size:18px;color:#f0883e;">
-      Esperando a que acabe el parseo de los siguientes sniffs:
-    </h3>
-    <ul id="shutdown-sniffs-list" style="margin:0 0 16px 0;padding-left:20px;max-height:260px;overflow-y:auto;color:#c9d1d9;font-family:monospace;font-size:13px;line-height:1.6;">
-      <li>Detectando archivos en proceso...</li>
-    </ul>
-    <div id="shutdown-modal-footer" style="font-size:13px;color:#8b949e;">
-      No se iniciarán nuevos sniffs de la cola. El servidor se cerrará automáticamente al terminar estos archivos.
-    </div>
+<div id="setup-admin-view" style="display:none;max-width:880px;margin:54px auto;padding:20px;flex-direction:column;align-items:center;">
+  <div class="auth-box" style="border-color:#f8b700;">
+    <h2 style="margin:0 0 8px 0;color:#f8b700;font-size:20px;">Primera Ejecución — Crear Administrador</h2>
+    <p style="margin:0 0 18px 0;color:#8b949e;font-size:13px;">Crea la cuenta principal de administrador. La contraseña se almacenará cifrada (PBKDF2-SHA256).</p>
+    <input id="setup-user" class="auth-input" type="text" placeholder="Usuario administrador (ej: admin)">
+    <input id="setup-pass" class="auth-input" type="password" placeholder="Contraseña (mín. 4 caracteres)">
+    <div id="setup-err" style="display:none;color:#f85149;font-size:12.5px;margin-bottom:10px;"></div>
+    <button onclick="submitAdminSetup()" style="width:100%;padding:10px;background:#238636;border:1px solid #2ea043;color:#fff;font-weight:bold;border-radius:8px;cursor:pointer;">Crear Cuenta Administrador</button>
   </div>
 </div>
 
-<script src="/static/telemetry.js?v=21"></script>
-<script src="/static/app.js?v=54"></script>
-  <script src="/static/duplicates_ui.js?v=1"></script>
-  <script src="/static/errors_modal.js?v=34"></script>
+<div id="main-portal-view" style="display:none;max-width:880px;margin:54px auto;padding:20px;flex-direction:column;align-items:center;gap:30px;">
+  <div style="text-align:center;">
+    <h1 style="margin:0 0 10px 0;font-size:28px;color:#e6edf3;">¿Qué deseas hacer hoy?</h1>
+    <p id="portal-subtitle" style="margin:0;color:#8b949e;font-size:14.5px;"></p>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:26px;width:100%;max-width:760px;">
+    <a id="card-link-search" href="/search" class="portal-card search" style="display:none;">
+      <div style="width:82px;height:82px;border-radius:50%;background:rgba(88,166,255,0.12);border:1px solid rgba(88,166,255,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:18px;">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+      </div>
+      <h2 style="margin:0 0 10px 0;font-size:22px;color:#58a6ff;">Buscar Sniffs</h2>
+      <p style="margin:0;color:#8b949e;font-size:13.5px;line-height:1.5;">Explora expansiones, filtra por opcode o entidad, inspecciona paquetes y gestiona el parseo.</p>
+    </a>
+    <a href="/upload" class="portal-card upload">
+      <div style="width:82px;height:82px;border-radius:50%;background:rgba(63,185,80,0.12);border:1px solid rgba(63,185,80,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:18px;">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#3fb950" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+      </div>
+      <h2 style="margin:0 0 10px 0;font-size:22px;color:#3fb950;">Subir Sniffs</h2>
+      <p style="margin:0;color:#8b949e;font-size:13.5px;line-height:1.5;">Sube sniffs comprimidos o sin comprimir. Valida &ge;100 paquetes, rechaza basura y comprime con 7-Zip.</p>
+    </a>
+  </div>
+</div>
+<div id="login-modal" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.82);z-index:10000;align-items:center;justify-content:center;padding:20px;">
+  <div class="auth-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h3 style="margin:0;color:#58a6ff;font-size:18px;">Iniciar Sesión</h3>
+      <button class="secondary" style="padding:4px 10px;" onclick="document.getElementById('login-modal').style.display='none'">Cerrar</button>
+    </div>
+    <input id="login-user" class="auth-input" type="text" placeholder="Usuario">
+    <input id="login-pass" class="auth-input" type="password" placeholder="Contraseña" onkeydown="if(event.key==='Enter') submitLogin()">
+    <div id="login-err" style="display:none;color:#f85149;font-size:12.5px;margin-bottom:10px;"></div>
+    <button onclick="submitLogin()" style="width:100%;padding:10px;background:#1f6feb;border:1px solid #388bfd;color:#fff;font-weight:bold;border-radius:8px;cursor:pointer;">Entrar</button>
+  </div>
+</div>
+
+<div id="users-admin-modal" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.84);z-index:10001;align-items:center;justify-content:center;padding:20px;">
+  <div style="background:#161b22;border:1px solid #30363d;border-radius:14px;padding:24px;width:100%;max-width:560px;color:#e6edf3;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h3 style="margin:0;color:#f8b700;font-size:18px;">Gestión de Cuentas</h3>
+      <button class="secondary" style="padding:4px 12px;" onclick="document.getElementById('users-admin-modal').style.display='none'">Cerrar</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+      <input id="new-u-name" type="text" placeholder="Nuevo usuario" style="flex:1;min-width:130px;padding:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;">
+      <input id="new-u-pass" type="password" placeholder="Contraseña" style="flex:1;min-width:130px;padding:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;">
+      <select id="new-u-role" style="padding:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;">
+        <option value="user">Usuario</option>
+        <option value="admin">Admin</option>
+      </select>
+      <button onclick="createNewAccount()" style="padding:8px 14px;background:#238636;border:1px solid #2ea043;color:#fff;border-radius:6px;cursor:pointer;font-weight:bold;">Crear</button>
+    </div>
+    <div id="users-list-box" style="max-height:280px;overflow-y:auto;"></div>
+  </div>
+</div>
+
+<script>
+async function initPortalAuth() {
+  const res = await fetch('/api/auth/status');
+  const st = await res.json();
+  const topActions = document.getElementById('portal-top-actions');
+  if (st.needs_setup) { document.getElementById('setup-admin-view').style.display = 'flex'; return; }
+  document.getElementById('main-portal-view').style.display = 'flex';
+  const searchCard = document.getElementById('card-link-search');
+  const subtitle = document.getElementById('portal-subtitle');
+  if (st.authenticated) {
+    searchCard.style.display = 'flex';
+    subtitle.textContent = 'Sesión iniciada como ' + st.username + ' (' + st.role + ')';
+    topActions.innerHTML = '<span style="color:#8b949e;font-size:13px;">&#128100; <strong style="color:#e6edf3;">' + st.username + '</strong></span>' + (st.role === 'admin' ? '<button class="secondary" style="border-color:#f8b700;color:#f8b700;" onclick="openUsersAdminModal()">Cuentas</button>' : '') + '<button class="danger" onclick="logoutUser()">Cerrar Sesión</button>';
+  } else {
+    searchCard.style.display = 'none';
+    subtitle.textContent = 'Puedes subir sniffs libremente o iniciar sesión para acceder al buscador';
+    topActions.innerHTML = '<button class="secondary" style="border-color:#58a6ff;color:#58a6ff;font-weight:bold;" onclick="document.getElementById(\'login-modal\').style.display=\'flex\'">Iniciar Sesión</button>';
+    if (window.location.search.includes('login=1')) document.getElementById('login-modal').style.display = 'flex';
+  }
+}
+async function submitAdminSetup() {
+  const res = await fetch('/api/auth/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: document.getElementById('setup-user').value, password: document.getElementById('setup-pass').value }) });
+  const d = await res.json();
+  if (!res.ok) { const e = document.getElementById('setup-err'); e.style.display = 'block'; e.textContent = d.detail || 'Error'; return; }
+  window.location.reload();
+}
+async function submitLogin() {
+  const res = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: document.getElementById('login-user').value, password: document.getElementById('login-pass').value }) });
+  const d = await res.json();
+  if (!res.ok) { const e = document.getElementById('login-err'); e.style.display = 'block'; e.textContent = d.detail || 'Error'; return; }
+  window.location.href = '/';
+}
+async function logoutUser() { await fetch('/api/auth/logout', { method: 'POST' }); window.location.href = '/'; }
+async function openUsersAdminModal() {
+  document.getElementById('users-admin-modal').style.display = 'flex';
+  const res = await fetch('/api/auth/users'); const d = await res.json();
+  document.getElementById('users-list-box').innerHTML = (d.users || []).map(u => '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:#0d1117;border:1px solid #21262d;border-radius:6px;margin-bottom:6px;"><span><strong>' + u.username + '</strong> <span style="color:#8b949e;">(' + u.role + ')</span></span><button class="danger" style="padding:3px 10px;font-size:11.5px;" onclick="deleteUserAccount(' + u.id + ')">Borrar</button></div>').join('');
+}
+async function createNewAccount() {
+  const res = await fetch('/api/auth/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: document.getElementById('new-u-name').value, password: document.getElementById('new-u-pass').value, role: document.getElementById('new-u-role').value }) });
+  if (res.ok) { document.getElementById('new-u-name').value = ''; document.getElementById('new-u-pass').value = ''; openUsersAdminModal(); } else { const d = await res.json(); alert(d.detail || 'Error'); }
+}
+async function deleteUserAccount(uid) { if (confirm('¿Eliminar esta cuenta?')) { const r = await fetch('/api/auth/users/' + uid, { method: 'DELETE' }); if (r.ok) openUsersAdminModal(); } }
+initPortalAuth();
+</script>
 </body>
 </html>

@@ -12,7 +12,9 @@ import os
 
 from database import load_config, save_config
 from parsers.versions import load_wow_versions
-from routers import parse_routes, search_routes, upload_routes
+from routers import parse_routes, search_routes, upload_routes, auth_routes
+from fastapi import Request
+from fastapi.responses import RedirectResponse, JSONResponse
 
 _orig_print = builtins.print
 def ts_print(*args, **kwargs):
@@ -130,6 +132,28 @@ async def _configure_win_loop():
 app.include_router(parse_routes.router)
 app.include_router(search_routes.router)
 app.include_router(upload_routes.upload_router)
+app.include_router(auth_routes.auth_router)
+
+@app.middleware("http")
+async def auth_guard_middleware(request: Request, call_next):
+    path = request.url.path
+    # Rutas publicas: portada (/), subida (/upload, /api/upload-sniffs), auth (/api/auth/*) y estaticos
+    if (
+        path in ("/", "/upload", "/api/upload-sniffs")
+        or path.startswith("/api/auth/")
+        or path.startswith("/static/")
+        or path.startswith("/logos/")
+    ):
+        return await call_next(request)
+
+    user = auth_routes.get_current_user(request)
+    if not user:
+        if path.startswith("/api/"):
+            return JSONResponse(status_code=401, content={"detail": "Debes iniciar sesion para acceder."})
+        return RedirectResponse(url="/?login=1", status_code=302)
+
+    return await call_next(request)
+
 
 @app.get("/", response_class=HTMLResponse)
 def index():

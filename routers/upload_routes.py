@@ -228,3 +228,15 @@ async def upload_sniffs(files: List[UploadFile] = File(...), target_subdir: str 
             shutil.rmtree(work_dir, ignore_errors=True)
 
     return {"status": "ok", "results": results}
+
+from fastapi.responses import HTMLResponse
+
+@upload_router.get("/search", response_class=HTMLResponse)
+def serve_search_page():
+    with open("search.html", "r", encoding="utf-8") as f:
+        return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-store"})
+
+@upload_router.get("/upload", response_class=HTMLResponse)
+def serve_upload_page():
+    with open("upload.html", "r", encoding="utf-8") as f:
+        return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-store"})
