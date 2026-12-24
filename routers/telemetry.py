@@ -931,20 +931,23 @@ def get_build_opcode_example(build: str, opcode: str, kind: str = ""):
 
 @telemetry_router.get("/api/export-build-examples/{build}")
 def export_build_category_examples(build: str):
-    import json
     from fastapi.responses import PlainTextResponse
 
     data = _analyze_build_opcodes_and_examples(build)
-    cat_ex = data.get("category_examples")
-    if cat_ex is None:
-        data = _analyze_build_opcodes_and_examples(build, force_refresh=True)
-        cat_ex = data.get("category_examples") or {}
+    cat_ex = data.get("category_examples") or {"errors": [], "skipped": [], "no_struct": []}
+
+    # Si viene de una cache antigua sin category_examples, reconstruirlo al instante desde data["examples"]
+    if not any(cat_ex.values()) and data.get("examples"):
+        for ex_item in data["examples"].values():
+            k = ex_item.get("kind", "")
+            if k in cat_ex and len(cat_ex[k]) < 5:
+                cat_ex[k].append(ex_item)
 
     lines = [
-        f"====================================================================",
+        "====================================================================",
         f" INFORME DE PAQUETES CON INCIDENCIAS - BUILD {build}",
         f" Sniffs muestreados: {data.get('scanned_files', 0)}",
-        f"====================================================================",
+        "====================================================================",
         ""
     ]
 
@@ -955,7 +958,7 @@ def export_build_category_examples(build: str):
     ]
 
     for key, title in labels:
-        ex_list = (cat_ex or {}).get(key) or []
+        ex_list = cat_ex.get(key) or []
         lines.append("--------------------------------------------------------------------")
         lines.append(f"{title} — Encontrados: {len(ex_list)}")
         lines.append("--------------------------------------------------------------------")

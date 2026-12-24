@@ -544,7 +544,29 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
   const refBtn = document.getElementById('btn-refresh-build-op-modal');
   if (refBtn) refBtn.onclick = () => openBuildOpcodesModal(buildStr, true);
   const expExBtn = document.getElementById('btn-export-build-examples');
-  if (expExBtn) expExBtn.onclick = () => { window.location.href = '/api/export-build-examples/' + encodeURIComponent(buildStr); };
+  if (expExBtn) {
+    expExBtn.onclick = async () => {
+      expExBtn.disabled = true;
+      expExBtn.textContent = 'Generando .txt...';
+      try {
+        const r = await fetch('/api/export-build-examples/' + encodeURIComponent(buildStr));
+        const blob = await r.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'build_' + buildStr + '_ejemplos_incidencias.txt';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        expExBtn.textContent = '¡Descargado!';
+      } catch (e) {
+        expExBtn.textContent = 'Error al exportar';
+      } finally {
+        setTimeout(() => { expExBtn.disabled = false; expExBtn.textContent = 'Exportar Ejemplos (.txt)'; }, 1800);
+      }
+    };
+  }
 
   const pollTimer = setInterval(async () => {
     try {
