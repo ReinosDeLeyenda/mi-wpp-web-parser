@@ -104,18 +104,45 @@ async function handleErrModalForce(relPath, btn, idx) {
   } catch (e) {
     if (btn) { btn.disabled = false; btn.textContent = 'Error red'; }
   }
-}\nfunction injectViewSniffButtonsInStats() {
+}\n
+function ensureExportStatsHtmlButton() {
+  if (document.getElementById('btn-export-stats-html')) return;
+  const allBtns = Array.from(document.querySelectorAll('button'));
+  const refreshBtn = allBtns.find(b =>
+    b.textContent.trim().toLowerCase() === 'actualizar' &&
+    (b.getAttribute('onclick') || '').includes('loadGlobalStats')
+  );
+  if (!refreshBtn || !refreshBtn.parentElement) return;
+
+  const btn = document.createElement('button');
+  btn.id = 'btn-export-stats-html';
+  btn.className = 'secondary';
+  btn.style.cssText = 'border-color:#58a6ff;color:#58a6ff;font-weight:bold;margin-right:8px;';
+  btn.textContent = 'Exportar Estadísticas (.html)';
+  btn.onclick = () => {
+    window.location.href = '/api/export-stats-html';
+  };
+  refreshBtn.parentElement.insertBefore(btn, refreshBtn);
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  ensureExportStatsHtmlButton();
+});
+
+function injectViewSniffButtonsInStats() {
+  ensureExportStatsHtmlButton();
   const statsBox = document.getElementById('stats-content');
   if (!statsBox) return;
 
-  // 1) Inyectar boton 'Ver Sniff' en cada fila de 'Ultimos archivos con error'
-  const candidates = Array.from(statsBox.querySelectorAll('.sniff-item'));
-  for (const el of candidates) {
-    if (el.dataset.hasViewSniffBtn) continue;
-    const txt = (el.textContent || '');
-    if (txt.includes('Sin paquetes validos') || txt.includes('corrupto') || txt.includes('Timeout') || txt.includes('Error')) {
-      const firstLine = txt.split('\n').map(s => s.trim()).filter(Boolean)[0] || '';
-      const relPath = (el.querySelector('strong, div')?.textContent || firstLine).trim();
+  // 1) Inyectar boton 'Ver Sniff' en cada fila de 'Ultimos archivos con error' (sin depender de clase CSS)
+  const h4s = Array.from(statsBox.querySelectorAll('h4'));
+  const errH4 = h4s.find(h => h.textContent.toLowerCase().includes('archivos con error'));
+  if (errH4 && errH4.nextElementSibling) {
+    const errRows = Array.from(errH4.nextElementSibling.children);
+    for (const el of errRows) {
+      if (el.dataset.hasViewSniffBtn) continue;
+      const lines = (el.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+      const relPath = lines[0] || '';
       if (!relPath || (!relPath.includes('\\') && !relPath.includes('/'))) continue;
       el.dataset.hasViewSniffBtn = '1';
       el.style.display = 'flex';
@@ -137,12 +164,36 @@ async function handleErrModalForce(relPath, btn, idx) {
     }
   }
 
-  // 2) Asegurar que el layout de 2 columnas inferior + tabla de Builds siga visible tras recargar Estadisticas
-  const h4s = Array.from(statsBox.querySelectorAll('h4'));
+  // 2) Reconstruir siempre la columna derecha de Builds aunque loadGlobalStats() recargue el panel durante el parseo
   const targetH4 = h4s.find(h => h.textContent.toLowerCase().includes('paquetes erroneos') || h.textContent.toLowerCase().includes('sin estructura'));
   if (targetH4 && !document.getElementById('stats-bottom-two-col')) {
     if (typeof applyEnhancedStatsLayout === 'function') {
       applyEnhancedStatsLayout();
+    }
+    // Si window._buildStatsList quedo vacio tras recargar, reconstruirlo directamente desde las filas visibles de la izquierda
+    if ((!window._buildStatsList || !window._buildStatsList.length) && document.getElementById('stats-left-col')) {
+      const leftRows = Array.from(document.querySelectorAll('#stats-left-col .sniff-item'));
+      const map = {};
+      for (const r of leftRows) {
+        const txt = r.innerText || '';
+        const fnLine = txt.split('\n')[0] || '';
+        const mB = fnLine.match(/(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)/);
+        const b = mB ? mB[1] : 'Desconocida';
+        const mErr = txt.match(/Errores:\s*([\d,\.]+)/i);
+        const mSkip = txt.match(/Skipped:\s*([\d,\.]+)/i);
+        const mNoSt = txt.match(/Sin estructura:\s*([\d,\.]+)/i);
+        const num = (m) => m ? parseInt(m[1].replace(/[,\.]/g, ''), 10) || 0 : 0;
+        if (!map[b]) map[b] = { build: b, sniffs: 0, skipped: 0, errors: 0, no_struct: 0 };
+        map[b].sniffs += 1;
+        map[b].errors += num(mErr);
+        map[b].skipped += num(mSkip);
+        map[b].no_struct += num(mNoSt);
+      }
+      const vals = Object.values(map);
+      if (vals.length && typeof renderBuildStatsTable === 'function') {
+        window._buildStatsList = vals;
+        renderBuildStatsTable();
+      }
     }
   }
 }

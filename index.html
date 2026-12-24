@@ -67,7 +67,8 @@
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
 <h3 style="margin:0; color:#4fc3f7;">Estadisticas Globales de Parseo (WPP)</h3>
 <div class="actions-group">
-<button class="secondary" onclick="loadGlobalStats()">Actualizar</button>
+<button class="secondary" style="border-color:#58a6ff;color:#58a6ff;font-weight:bold;" onclick="window.location.href='/api/export-stats-html'">Exportar Estadísticas (.html)</button>
+        <button class="secondary" onclick="loadGlobalStats()">Actualizar</button>
 <button class="secondary" onclick="document.getElementById('stats-panel').classList.add('hidden')">Cerrar</button>
 </div>
 </div>
@@ -182,8 +183,8 @@
 </div>
 
 <script src="/static/telemetry.js?v=19"></script>
-<script src="/static/app.js?v=52"></script>
+<script src="/static/app.js?v=53"></script>
   <script src="/static/duplicates_ui.js?v=1"></script>
-  <script src="/static/errors_modal.js?v=4"></script>
+  <script src="/static/errors_modal.js?v=7"></script>
 </body>
 </html>
