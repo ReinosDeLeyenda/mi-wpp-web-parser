@@ -137,7 +137,7 @@ def repair_corrupt_sniff(req: RepairRequest):
         try:
             indexed_pkts = process_single_entry(fixed_rel, cfg["wpp_path"], sdir, cfg["temp_dir"])
         except Exception:
-            fb_build = 58912 if ("V1\\" in req.rel_path or "V1/" in req.rel_path or "1.60." in req.rel_path) else (66500 if ("V12\\" in req.rel_path or "V12/" in req.rel_path) else 0)
+            fb_build = 69876 if ("V1\\" in req.rel_path or "V1/" in req.rel_path or "1.60." in req.rel_path) else (65390 if ("V12\\" in req.rel_path or "V12/" in req.rel_path) else 0)
             if fb_build > 0 and truncate_pkt_to_last_valid_packet(pkt_in, fixed_pkt_full, override_build=fb_build) > 0:
                 indexed_pkts = process_single_entry(fixed_rel, cfg["wpp_path"], sdir, cfg["temp_dir"])
             else:

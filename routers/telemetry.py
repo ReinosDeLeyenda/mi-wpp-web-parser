@@ -280,6 +280,39 @@ def force_parse_timeout_sniff(req: ForceTimeoutReq):
     return {"status": "ok", "rel_path": req.rel_path, "packets": pkts}
 
 
+def _find_repaired_sibling(sdir: str, rel_path: str, inner_fn: str = ""):
+    full_p = os.path.join(sdir, rel_path)
+    parent_dir = os.path.dirname(full_p)
+    if not os.path.isdir(parent_dir):
+        return None
+    stems = set()
+    for candidate_name in (os.path.basename(rel_path), inner_fn):
+        if not candidate_name:
+            continue
+        base = candidate_name
+        for ext in (".pkt.7z", ".pkt.zip", ".pkt.gz", ".7z", ".zip", ".gz", ".rar", ".pkt"):
+            if base.lower().endswith(ext):
+                base = base[:-len(ext)]
+                break
+        if base:
+            stems.add(base.lower())
+
+    valid_suffixes = ("_fixed.pkt", "_fixed.pkt.7z", "_fixed.7z", "_fixed.pkt.zip", "_fixed.zip", "_fixed.pkt.gz", "_fixed.gz")
+    for fn in os.listdir(parent_dir):
+        low = fn.lower()
+        for st in stems:
+            for suf in valid_suffixes:
+                if low == st + suf:
+                    sib_full = os.path.join(parent_dir, fn)
+                    sib_rel = os.path.relpath(sib_full, sdir)
+                    sz_mb = round(os.path.getsize(sib_full) / (1024 * 1024), 2)
+                    conn = get_db()
+                    sep = " -" + chr(62) + " "
+                    row = conn.execute("SELECT id FROM sniff_files WHERE filename = ? OR filename LIKE ?", (sib_rel, sib_rel + sep + "%")).fetchone()
+                    conn.close()
+                    return {"rel_path": sib_rel, "filename": fn, "size_mb": sz_mb, "indexed": bool(row)}
+    return None
+
 @telemetry_router.post("/api/diagnose-sniff")
 def diagnose_sniff_error(req: ForceTimeoutReq):
     import tempfile, shutil, subprocess
@@ -312,7 +345,7 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
                 all_inner.append((fn, fp, round(os.path.getsize(fp) / (1024 * 1024), 2)))
 
         if not all_inner:
-            return {"status": "empty", "disk_mb": disk_mb, "summary": "Archivo vacio o contenedor corrupto (0 archivos extraidos)."}
+            return {"status": "empty", "repair_state": "IRREPARABLE", "repair_hint": "IRREPARABLE (contenedor vacio)", "disk_mb": disk_mb, "summary": "Archivo vacio o contenedor corrupto (0 archivos extraidos)."}
 
         fn0, fp0, sz0 = all_inner[0]
         raw_head = open(fp0, "rb").read(120)
@@ -322,13 +355,24 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
         ext = extract_sniffs_from_archive(full_p, work)
         if not ext:
             files_desc = ", ".join(f"{n} ({s} MB)" for n, _, s in all_inner)
+            is_text = fn0.lower().endswith((".sql", ".txt", ".log", ".json", ".csv", ".xml", ".md", ".ini", ".cfg")) or raw_head.startswith((b"#", b"--", b"{", b"[", b"<"))
+            if is_text:
+                with open(fp0, "rb") as tf:
+                    sample_txt = tf.read(16384).decode("utf-8", errors="replace")
+                lines_txt = sample_txt.splitlines()[:120]
+                content_block = "\n".join(lines_txt)
+                if os.path.getsize(fp0) > 16384 or len(sample_txt.splitlines()) > 120:
+                    content_block += "\n\n... [Vista previa de las primeras 120 lineas / 16 KB] ..."
+            else:
+                content_block = "Archivo binario no parseable por WPP (posible video .mp4, imagen o binario desconocido)."
+
             return {
-                "status": "non_sniff",
+                "status": "non_sniff", "repair_state": "NO ES SNIFF", "repair_hint": "NO ES SNIFF (volcado .sql / texto / multimedia, no es captura de red)",
                 "disk_mb": disk_mb,
                 "inner_files": files_desc,
                 "header_hex": hdr_hex,
                 "ascii_preview": ascii_preview,
-                "wpp_output": "No es un archivo de red parseable por WPP (ej. volcado .sql, video .mp4, log o texto)."
+                "wpp_output": content_block
             }
 
         r = subprocess.run(
@@ -337,8 +381,37 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
         )
         lines = [l.strip() for l in ((r.stdout or "") + "\n" + (r.stderr or "")).splitlines() if l.strip() and not l.startswith("Loading module")]
         tail_msg = "\n".join(lines[:8]) if lines else "WPP termino sin salida."
+        # Evaluar si el fallo es reparable automaticamente
+        is_repairable = False
+        repair_hint = "No reparable automaticamente"
+        low_out = tail_msg.lower()
+        conn_chk = get_db()
+        ps_row = conn_chk.execute("SELECT error_msg FROM parse_stats WHERE filename = ?", (req.rel_path,)).fetchone()
+        conn_chk.close()
+        prev_err = (ps_row["error_msg"] or "").lower() if ps_row else ""
+
+        if sz0 == 0 or "irreparable" in prev_err:
+            is_repairable = False
+            repair_hint = "IRREPARABLE (cabecera PKT dañada o archivo vacio)"
+        elif "invalid locale" in low_out or "endofstream" in low_out or "corrupt" in low_out or "overflow" in low_out:
+            is_repairable = True
+            repair_hint = "REPARABLE (cabecera locale vacia o paquete final truncado)"
+        elif "typeinitializationexception" in low_out or "setbuild" in low_out:
+            is_repairable = False
+            repair_hint = "BUILD INCOMPATIBLE (necesita soporte en WowPacketParser.exe)"
+        elif sz0 == 0:
+            is_repairable = False
+            repair_hint = "IRREPARABLE (archivo vacio de 0 bytes)"
+
+        sib = _find_repaired_sibling(sdir, req.rel_path, fn0)
+        final_state = "YA REPARADO" if sib else ("BUILD INCOMPATIBLE" if "BUILD INCOMPATIBLE" in repair_hint else ("REPARABLE" if is_repairable else "IRREPARABLE"))
+        final_hint = f"YA REPARADO -> Existe {sib['filename']} ({sib['size_mb']} MB)" if sib else repair_hint
+
         return {
             "status": "ok",
+            "repair_state": final_state,
+            "repair_hint": final_hint,
+            "repaired_sibling": sib,
             "disk_mb": disk_mb,
             "inner_files": f"{fn0} ({sz0} MB)",
             "header_hex": hdr_hex,
@@ -519,3 +592,20 @@ def export_all_stats_html():
         content=doc,
         headers={"Content-Disposition": f'attachment; filename="{fname}"'}
     )
+
+
+@telemetry_router.post("/api/open-folder")
+def open_sniff_folder(req: ForceTimeoutReq):
+    import subprocess
+    from fastapi import HTTPException
+    cfg = load_config()
+    sdir = cfg.get("sniffs_dir", "")
+    full_p = os.path.normpath(os.path.join(sdir, req.rel_path))
+    if os.path.isfile(full_p):
+        subprocess.Popen(["explorer.exe", "/select,", full_p])
+        return {"status": "ok", "opened": full_p}
+    parent = os.path.dirname(full_p)
+    if os.path.isdir(parent):
+        subprocess.Popen(["explorer.exe", parent])
+        return {"status": "ok", "opened": parent}
+    raise HTTPException(status_code=404, detail="Ruta no encontrada en disco.")

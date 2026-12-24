@@ -299,12 +299,18 @@ def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir
             PARSE_PROGRESS["sub_pct"] = 0.50
             total += index_txt_to_db(txt, rel_path)
         if total == 0:
+            err_detail = "Sin paquetes validos (0 pkts / formato no soportado)."
             try:
                 from parsers.txt_pkt_handler import record_wpp_stat
-                record_wpp_stat(rel_path, "error", "Sin paquetes validos (0 pkts / formato no soportado).", "")
+                m_b = re.search(r"(?:^|[_\-\s\.\\\/])(\d{5,6})(?:[_\-\s\.\\\/]|$)", rel_path)
+                b_num = int(m_b.group(1)) if m_b else 0
+                low_rel = rel_path.lower().replace("\\", "/")
+                if (low_rel.startswith("v1/") and b_num > 69876) or (low_rel.startswith("v12/") and b_num > 65390):
+                    err_detail = f"Build no compatible ({b_num} - requiere actualizacion de WPP)."
+                record_wpp_stat(rel_path, "error", err_detail, "")
             except Exception:
                 pass
-            raise HTTPException(status_code=422, detail="Sin paquetes validos (0 pkts / formato no soportado).")
+            raise HTTPException(status_code=422, detail=err_detail)
         return total
     finally:
         if is_single_call:
