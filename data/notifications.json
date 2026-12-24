@@ -1,6 +1,8 @@
 {
   "events": {
     "on_upload": true,
+    "auto_parse_on_upload": true,
+    "on_parse_start": true,
     "on_parse_done": true,
     "on_parse_error": true,
     "on_cleanup": false

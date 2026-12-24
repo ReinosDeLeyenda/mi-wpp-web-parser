@@ -35,10 +35,7 @@
       { icon: '⚙️', label: 'Configuración', action: 'config', url: '/search?view=config' },
       { icon: '📥', label: 'Importación', action: 'import', url: '/search?view=import' },
       { divider: true },
-      { icon: '📊', label: 'Estadísticas', action: 'stats', url: '/search?view=stats' },
-      { icon: '🔍', label: 'Buscar Duplicados', action: 'dups', url: '/search?view=duplicates' },
-      { icon: '🧹', label: 'Limpiar Archivos Basura', action: 'junk', url: '/search?view=junk' },
-      { icon: '🔬', label: 'Analizar Sniffs', action: 'analyze', url: '/search?view=analyze' },
+      { icon: '🛠️', label: 'Herramientas', action: 'stats', url: '/search?view=stats' },
       { divider: true },
       { icon: '💻', label: 'Programas', action: 'programs', url: '/search?view=programs' }
     ];

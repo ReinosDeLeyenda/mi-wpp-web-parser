@@ -1,3 +1,7 @@
+import threading
+from fastapi import Request
+from routers import auth_routes
+from routers.notifications_routes import load_notif_config, notify_event, record_sniff_uploader
 import os
 import re
 import shutil
@@ -143,7 +147,7 @@ def _compress_to_7z(src_file: str, dest_dir: str) -> str:
         raise RuntimeError(f"Error comprimiendo con 7-Zip: {r.stderr or r.stdout}")
     return out_7z
 @upload_router.post("/api/upload-sniffs")
-async def upload_sniffs(files: List[UploadFile] = File(...), target_subdir: str = Form("")):
+async def upload_sniffs(request: Request, files: List[UploadFile] = File(...), target_subdir: str = Form("")):
     cfg = load_config()
     sdir = cfg.get("sniffs_dir", "")
     if not sdir or not os.path.isdir(sdir):
@@ -226,6 +230,49 @@ async def upload_sniffs(files: List[UploadFile] = File(...), target_subdir: str 
             results.append({"file": orig_name, "status": "rejected", "reason": f"Error procesando subida: {ex}"})
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
+
+    uploader_name = "Anónimo"
+    try:
+        u = auth_routes.get_current_user(request) if request else None
+        if u and u.get("username"):
+            uploader_name = u["username"]
+    except Exception:
+        pass
+
+    accepted_rel_paths = []
+    for r_item in results:
+        if r_item.get("status") == "accepted":
+            for rel_p in (r_item.get("saved_as") or []):
+                accepted_rel_paths.append((rel_p, r_item.get("packets", 0)))
+                record_sniff_uploader(rel_p, uploader_name)
+
+    if accepted_rel_paths:
+        ncfg = load_notif_config()
+        ev = ncfg.get("events", {})
+        if ev.get("on_upload", False):
+            lines = []
+            fields = [{"name": "👤 Uploader", "value": uploader_name, "inline": True}]
+            for rel_p, pkts in accepted_rel_paths:
+                full_p = os.path.join(sdir, rel_p)
+                sz_mb = round(os.path.getsize(full_p) / (1024 * 1024), 2) if os.path.isfile(full_p) else 0
+                lines.append(f"• `{rel_p}` ({pkts:,} paq. | {sz_mb} MB)")
+            msg_txt = f"Subido por: **{uploader_name}**\n" + "\n".join(lines)
+            notify_event("on_upload", "⬆️ Nuevo Sniff Subido", msg_txt, fields=fields, color=3066993)
+
+        if ev.get("auto_parse_on_upload", False):
+            def _bg_auto_parse(paths_list, cfg_snapshot):
+                try:
+                    from parser_engine import process_single_entry
+                    wpp_exe = cfg_snapshot.get("wpp_path", "")
+                    t_dir = cfg_snapshot.get("temp_dir", "")
+                    for rp, _ in paths_list:
+                        try:
+                            process_single_entry(rp, wpp_exe, sdir, t_dir)
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+            threading.Thread(target=_bg_auto_parse, args=(list(accepted_rel_paths), dict(cfg)), daemon=True).start()
 
     return {"status": "ok", "results": results}
 

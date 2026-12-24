@@ -22,10 +22,11 @@
       <div style="background:#12151c;border:1px solid #30363d;border-radius:8px;padding:12px 14px;margin-bottom:14px;">
         <strong style="color:#f8b700;font-size:13px;display:block;margin-bottom:8px;">Eventos activos</strong>
         <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:13px;">
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="notif-ev-upload"> Subida de sniffs</label>
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="notif-ev-parsed"> Parseo completado</label>
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="notif-ev-error"> Errores de parseo</label>
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="notif-ev-cleanup"> Limpieza de basura / duplicados</label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="notif-ev-upload"> Notificar al subir un sniff</label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:#3fb950;"><input type="checkbox" id="notif-ev-autoparse"> Parsear automáticamente al subir un sniff</label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="notif-ev-start"> Notificar al iniciar el parseo</label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="notif-ev-parsed"> Notificar al acabar el parseo (texto rico)</label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="notif-ev-error"> Notificar si el parseo falla (con razón)</label>
         </div>
       </div>
 
@@ -91,9 +92,10 @@
       }
       const d = await res.json();
       document.getElementById('notif-ev-upload').checked = !!d.events?.on_upload;
+      document.getElementById('notif-ev-autoparse').checked = !!d.events?.auto_parse_on_upload;
+      document.getElementById('notif-ev-start').checked = !!d.events?.on_parse_start;
       document.getElementById('notif-ev-parsed').checked = !!d.events?.on_parse_done;
       document.getElementById('notif-ev-error').checked = !!d.events?.on_parse_error;
-      document.getElementById('notif-ev-cleanup').checked = !!d.events?.on_cleanup;
 
       document.getElementById('notif-tg-enabled').checked = !!d.telegram?.enabled;
       document.getElementById('notif-tg-token').value = d.telegram?.bot_token || '';
@@ -116,9 +118,10 @@
     const payload = {
       events: {
         on_upload: document.getElementById('notif-ev-upload').checked,
+        auto_parse_on_upload: document.getElementById('notif-ev-autoparse').checked,
+        on_parse_start: document.getElementById('notif-ev-start').checked,
         on_parse_done: document.getElementById('notif-ev-parsed').checked,
-        on_parse_error: document.getElementById('notif-ev-error').checked,
-        on_cleanup: document.getElementById('notif-ev-cleanup').checked
+        on_parse_error: document.getElementById('notif-ev-error').checked
       },
       telegram: {
         enabled: document.getElementById('notif-tg-enabled').checked,

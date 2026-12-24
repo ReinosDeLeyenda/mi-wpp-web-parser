@@ -557,3 +557,19 @@ window.WPP_I18N && window.WPP_I18N.registerLanguage("en", { label: "EN", name: "
 window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "Français" }, {
   "Rutas y Rendimiento": "Chemins et Performances"
 });
+
+
+window.WPP_I18N && window.WPP_I18N.registerLanguage("en", { label: "EN", name: "English" }, {
+  "Notificar al subir un sniff": "Notify when a sniff is uploaded",
+  "Parsear automáticamente al subir un sniff": "Automatically parse sniff on upload",
+  "Notificar al iniciar el parseo": "Notify when sniff parsing starts",
+  "Notificar al acabar el parseo (texto rico)": "Notify when sniff parsing finishes (rich text)",
+  "Notificar si el parseo falla (con razón)": "Notify if parsing fails (with reason)"
+});
+window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "Français" }, {
+  "Notificar al subir un sniff": "Notifier lors de l'envoi d'un sniff",
+  "Parsear automáticamente al subir un sniff": "Analyser automatiquement à l'envoi d'un sniff",
+  "Notificar al iniciar el parseo": "Notifier au début de l'analyse",
+  "Notificar al acabar el parseo (texto rico)": "Notifier à la fin de l'analyse (texte riche)",
+  "Notificar si el parseo falla (con razón)": "Notifier en cas d'échec de l'analyse (avec raison)"
+});

@@ -1,4 +1,4 @@
-import os, json, time, urllib.request, urllib.error
+import os, json, urllib.request
 from datetime import datetime
 from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel
@@ -6,14 +6,16 @@ from routers import auth_routes
 
 notifications_router = APIRouter()
 CFG_FILE = os.path.join("data", "notifications.json")
+UPLOADERS_FILE = os.path.join("data", "sniff_uploaders.json")
 os.makedirs("data", exist_ok=True)
 
 DEFAULT_CFG = {
     "events": {
-        "on_upload": True,
-        "on_parse_done": True,
-        "on_parse_error": True,
-        "on_cleanup": False
+        "on_upload": False,
+        "auto_parse_on_upload": False,
+        "on_parse_start": False,
+        "on_parse_done": False,
+        "on_parse_error": False
     },
     "telegram": {
         "enabled": False,
@@ -33,6 +35,37 @@ DEFAULT_CFG = {
         "payload_template": "{\"event\": \"{event}\", \"title\": \"{title}\", \"message\": \"{message}\", \"timestamp\": \"{timestamp}\"}"
     }
 }
+
+def record_sniff_uploader(rel_path: str, uploader: str):
+    if not rel_path:
+        return
+    try:
+        data = {}
+        if os.path.isfile(UPLOADERS_FILE):
+            with open(UPLOADERS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        data[rel_path.replace("\\", "/")] = uploader or "Anónimo"
+        with open(UPLOADERS_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+def get_sniff_uploader(rel_path: str) -> str:
+    if not rel_path:
+        return "Local / Servidor"
+    try:
+        if os.path.isfile(UPLOADERS_FILE):
+            with open(UPLOADERS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            norm = rel_path.replace("\\", "/")
+            if norm in data:
+                return data[norm]
+            base = norm.split(" -> ", 1)[0]
+            if base in data:
+                return data[base]
+    except Exception:
+        pass
+    return "Local / Servidor"
 
 def load_notif_config() -> dict:
     if not os.path.isfile(CFG_FILE):
@@ -65,24 +98,27 @@ def _send_telegram(tg: dict, title: str, message: str):
     if not token or not chat_id:
         raise ValueError("Falta Bot Token o Chat ID de Telegram.")
     url = f"https://telegram.org{token}/sendMessage"
-    text = f"*{title}*\n{message}"
+    text = f"*{title}*\n\n{message}"
     body = json.dumps({"chat_id": chat_id, "text": text, "parse_mode": "Markdown"}).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
     with urllib.request.urlopen(req, timeout=10) as r:
         return r.status
 
-def _send_discord(dc: dict, title: str, message: str):
+def _send_discord(dc: dict, title: str, message: str, fields: list | None = None, color: int = 5814783):
     url = (dc.get("webhook_url") or "").strip()
     if not url:
         raise ValueError("Falta Webhook URL de Discord.")
+    embed = {
+        "title": title,
+        "description": message,
+        "color": color,
+        "timestamp": datetime.utcnow().isoformat() + "Z"
+    }
+    if fields:
+        embed["fields"] = fields
     payload = {
         "username": (dc.get("username") or "WPP Web Parser").strip(),
-        "embeds": [{
-            "title": title,
-            "description": message,
-            "color": 5814783,
-            "timestamp": datetime.utcnow().isoformat() + "Z"
-        }]
+        "embeds": [embed]
     }
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json", "User-Agent": "WPP-Parser/1.0"}, method="POST")
@@ -115,7 +151,7 @@ def _send_custom(cu: dict, event_key: str, title: str, message: str):
     with urllib.request.urlopen(req, timeout=10) as r:
         return r.status
 
-def notify_event(event_key: str, title: str, message: str):
+def notify_event(event_key: str, title: str, message: str, fields: list | None = None, color: int = 5814783):
     cfg = load_notif_config()
     if event_key != "test" and not cfg.get("events", {}).get(event_key, False):
         return
@@ -123,7 +159,7 @@ def notify_event(event_key: str, title: str, message: str):
         try: _send_telegram(cfg["telegram"], title, message)
         except Exception: pass
     if cfg.get("discord", {}).get("enabled"):
-        try: _send_discord(cfg["discord"], title, message)
+        try: _send_discord(cfg["discord"], title, message, fields=fields, color=color)
         except Exception: pass
     if cfg.get("custom", {}).get("enabled"):
         try: _send_custom(cfg["custom"], event_key, title, message)

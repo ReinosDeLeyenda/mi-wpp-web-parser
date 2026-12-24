@@ -246,7 +246,7 @@ def extract_sniffs_from_archive(archive_path: str, work_dir: str) -> list:
             res.append(fp)
     return res
 
-def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir: str, force_no_timeout: bool = False) -> int:
+def _raw_process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir: str, force_no_timeout: bool = False) -> int:
     src_file = os.path.join(sniffs_dir, rel_path)
     if not os.path.isfile(src_file):
         raise HTTPException(status_code=404, detail=f"Archivo {rel_path} no encontrado.")
@@ -389,3 +389,114 @@ def mp_worker_process_entry(args):
         return rp, int(pkts or 0), f"OK:{round(time.time() - t0, 1)}:{fmt_tag}"
     except Exception as ex:
         return rp, 0, f"ERR:{getattr(ex, 'detail', str(ex))}"
+
+
+def _calc_sniff_game_duration(rel_path: str) -> str:
+    try:
+        conn = get_db()
+        row = conn.execute("SELECT id FROM sniff_files WHERE filename = ? OR filename LIKE ?", (rel_path, rel_path + " -> %")).fetchone()
+        conn.close()
+        if not row:
+            return "N/D"
+        pkts = load_packets_list_on_demand(row[0])
+        if not pkts or len(pkts) < 2:
+            return "00:00:00"
+        t_first = str(pkts[0].get("time") or pkts[0].get("timestamp") or "")
+        t_last = str(pkts[-1].get("time") or pkts[-1].get("timestamp") or "")
+        import datetime as _dt
+        fmt_list = ["%m/%d/%Y %H:%M:%S.%f", "%m/%d/%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%H:%M:%S.%f", "%H:%M:%S"]
+        d1 = d2 = None
+        for fmt in fmt_list:
+            try:
+                d1 = _dt.datetime.strptime(t_first.strip(), fmt)
+                d2 = _dt.datetime.strptime(t_last.strip(), fmt)
+                break
+            except Exception:
+                continue
+        if d1 and d2:
+            secs = max(0, int((d2 - d1).total_seconds()))
+            h, rem = divmod(secs, 3600)
+            m, s = divmod(rem, 60)
+            return f"{h:02d}:{m:02d}:{s:02d}"
+    except Exception:
+        pass
+    return "N/D"
+
+def _run_process_with_notifications(orig_fn, rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir: str, force_no_timeout: bool = False) -> int:
+    from routers.notifications_routes import notify_event, get_sniff_uploader
+    nl = chr(10)
+    uploader = get_sniff_uploader(rel_path)
+    src_check = os.path.join(sniffs_dir, rel_path)
+    size_mb = round(os.path.getsize(src_check) / (1024 * 1024), 2) if os.path.isfile(src_check) else 0.0
+    try:
+        start_msg = nl.join([
+            f"• **Archivo:** `{rel_path}`",
+            f"• **Tamaño:** {size_mb} MB",
+            f"• **Uploader:** {uploader}"
+        ])
+        notify_event(
+            "on_parse_start",
+            "⚙️ Parseo de Sniff Iniciado",
+            start_msg,
+            fields=[
+                {"name": "📄 Archivo", "value": f"`{rel_path}`", "inline": False},
+                {"name": "💾 Tamaño", "value": f"{size_mb} MB", "inline": True},
+                {"name": "👤 Uploader", "value": uploader, "inline": True}
+            ],
+            color=3447003
+        )
+    except Exception:
+        pass
+
+    try:
+        res_pkts = orig_fn(rel_path, wpp_path, sniffs_dir, temp_dir, force_no_timeout=force_no_timeout)
+        dur_game = _calc_sniff_game_duration(rel_path)
+        pkts_fmt = f"{int(res_pkts or 0):,}"
+        rich_msg = nl.join([
+            f"• **Archivo:** `{rel_path}`",
+            f"• **Paquetes:** {pkts_fmt}",
+            f"• **Duración (tiempo de juego):** {dur_game}",
+            f"• **Tamaño del sniff:** {size_mb} MB",
+            f"• **Uploader:** {uploader}"
+        ])
+        notify_event(
+            "on_parse_done",
+            "✅ Parseo de Sniff Completado",
+            rich_msg,
+            fields=[
+                {"name": "📄 Archivo", "value": f"`{rel_path}`", "inline": False},
+                {"name": "📦 Paquetes", "value": pkts_fmt, "inline": True},
+                {"name": "⏱️ Duración (Juego)", "value": dur_game, "inline": True},
+                {"name": "💾 Tamaño", "value": f"{size_mb} MB", "inline": True},
+                {"name": "👤 Uploader", "value": uploader, "inline": True}
+            ],
+            color=3066993
+        )
+        return res_pkts
+    except Exception as pex:
+        reason = str(getattr(pex, "detail", str(pex)))
+        err_msg = nl.join([
+            f"• **Archivo:** `{rel_path}`",
+            f"• **Razón del fallo:** {reason}",
+            f"• **Tamaño:** {size_mb} MB",
+            f"• **Uploader:** {uploader}"
+        ])
+        try:
+            notify_event(
+                "on_parse_error",
+                "❌ Error al Parsear Sniff",
+                err_msg,
+                fields=[
+                    {"name": "📄 Archivo", "value": f"`{rel_path}`", "inline": False},
+                    {"name": "⚠️ Razón", "value": reason[:1000], "inline": False},
+                    {"name": "💾 Tamaño", "value": f"{size_mb} MB", "inline": True},
+                    {"name": "👤 Uploader", "value": uploader, "inline": True}
+                ],
+                color=15158332
+            )
+        except Exception:
+            pass
+        raise
+
+def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir: str, force_no_timeout: bool = False) -> int:
+    return _run_process_with_notifications(_raw_process_single_entry, rel_path, wpp_path, sniffs_dir, temp_dir, force_no_timeout=force_no_timeout)
