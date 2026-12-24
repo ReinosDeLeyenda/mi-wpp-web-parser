@@ -354,9 +354,28 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
 
         ext = extract_sniffs_from_archive(full_p, work)
         if not ext:
+            from urllib.parse import quote
             files_desc = ", ".join(f"{n} ({s} MB)" for n, _, s in all_inner)
-            is_text = fn0.lower().endswith((".sql", ".txt", ".log", ".json", ".csv", ".xml", ".md", ".ini", ".cfg")) or raw_head.startswith((b"#", b"--", b"{", b"[", b"<"))
-            if is_text:
+            low_fn0 = fn0.lower()
+            is_img = low_fn0.endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")) or raw_head.startswith((b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"RIFF"))
+            is_vid = low_fn0.endswith((".mp4", ".webm", ".mkv", ".avi", ".mov")) or (len(raw_head) >= 8 and raw_head[4:8] == b"ftyp")
+            is_text = (not is_img and not is_vid) and (low_fn0.endswith((".sql", ".txt", ".log", ".json", ".csv", ".xml", ".md", ".ini", ".cfg")) or raw_head.startswith((b"#", b"--", b"{", b"[", b"<")))
+
+            media_type = ""
+            media_url = ""
+            if is_img:
+                import base64, mimetypes
+                media_type = "image"
+                mime_img = mimetypes.guess_type(fn0)[0] or "image/png"
+                with open(fp0, "rb") as img_f:
+                    b64_img = base64.b64encode(img_f.read(5 * 1024 * 1024)).decode("ascii")
+                media_url = f"data:{mime_img};base64,{b64_img}"
+                content_block = f"Imagen detectada dentro del archivo: {fn0} ({sz0} MB)"
+            elif is_vid:
+                media_type = "video"
+                media_url = f"/api/preview-inner-media?rel_path={quote(req.rel_path)}"
+                content_block = f"Video detectado dentro del archivo: {fn0} ({sz0} MB)"
+            elif is_text:
                 with open(fp0, "rb") as tf:
                     sample_txt = tf.read(16384).decode("utf-8", errors="replace")
                 lines_txt = sample_txt.splitlines()[:120]
@@ -364,14 +383,23 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
                 if os.path.getsize(fp0) > 16384 or len(sample_txt.splitlines()) > 120:
                     content_block += "\n\n... [Vista previa de las primeras 120 lineas / 16 KB] ..."
             else:
-                content_block = "Archivo binario no parseable por WPP (posible video .mp4, imagen o binario desconocido)."
+                content_block = "Archivo binario no parseable por WPP (sin vista previa multimedia disponible)."
 
+            try:
+                _c_upd = get_db()
+                _c_upd.execute("UPDATE parse_stats SET error_msg = ? WHERE filename = ?", (f"No es Sniff ({fn0}).", req.rel_path))
+                _c_upd.commit()
+                _c_upd.close()
+            except Exception:
+                pass
             return {
                 "status": "non_sniff", "repair_state": "NO ES SNIFF", "repair_hint": "NO ES SNIFF (volcado .sql / texto / multimedia, no es captura de red)",
                 "disk_mb": disk_mb,
                 "inner_files": files_desc,
                 "header_hex": hdr_hex,
                 "ascii_preview": ascii_preview,
+                "media_type": media_type,
+                "media_url": media_url,
                 "wpp_output": content_block
             }
 
@@ -390,9 +418,16 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
         conn_chk.close()
         prev_err = (ps_row["error_msg"] or "").lower() if ps_row else ""
 
-        if sz0 == 0 or "irreparable" in prev_err:
+        if sz0 == 0 or "irreparable" in prev_err or "roto" in prev_err:
             is_repairable = False
-            repair_hint = "IRREPARABLE (cabecera PKT dañada o archivo vacio)"
+            repair_hint = "ROTO / CORRUPTO (cabecera PKT dañada o archivo vacio)"
+            try:
+                _c_upd = get_db()
+                _c_upd.execute("UPDATE parse_stats SET error_msg = ? WHERE filename = ?", ("Roto / Corrupto (cabecera PKT dañada o archivo vacio).", req.rel_path))
+                _c_upd.commit()
+                _c_upd.close()
+            except Exception:
+                pass
         elif "invalid locale" in low_out or "endofstream" in low_out or "corrupt" in low_out or "overflow" in low_out:
             is_repairable = True
             repair_hint = "REPARABLE (cabecera locale vacia o paquete final truncado)"
@@ -609,3 +644,39 @@ def open_sniff_folder(req: ForceTimeoutReq):
         subprocess.Popen(["explorer.exe", parent])
         return {"status": "ok", "opened": parent}
     raise HTTPException(status_code=404, detail="Ruta no encontrada en disco.")
+
+
+@telemetry_router.get("/api/error-breakdown")
+def get_error_breakdown():
+    conn = get_db()
+    rows = conn.execute("SELECT filename, error_msg FROM parse_stats WHERE status = 'error'").fetchall()
+    conn.close()
+
+    counts = {
+        "Build incompatible": 0,
+        "Roto / Corrupto": 0,
+        "No es Sniff (.sql / media / vacio)": 0,
+        "Timeout WPP": 0,
+        "Otros errores": 0,
+    }
+    for r in rows:
+        fn = (r["filename"] or "").lower()
+        msg = (r["error_msg"] or "").lower()
+        if "build no compatible" in msg or "build incompatible" in msg:
+            counts["Build incompatible"] += 1
+        elif "timeout" in msg:
+            counts["Timeout WPP"] += 1
+        elif "no es sniff" in msg or any(k in fn for k in ("_sql", ".sql", "_world.7z", "_wpp.7z", "_hotfixes.7z", "summary.7z", "_info.7z", "_todo.7z", "transcript.7z")):
+            counts["No es Sniff (.sql / media / vacio)"] += 1
+        elif "roto" in msg or "irreparable" in msg or "corrupt" in msg or "locale" in msg or "sin paquetes validos" in msg:
+            counts["Roto / Corrupto"] += 1
+        else:
+            counts["Otros errores"] += 1
+
+    total = len(rows)
+    items = [
+        {"category": k, "count": v, "pct": round((v / total) * 100, 1) if total > 0 else 0.0}
+        for k, v in counts.items() if v > 0
+    ]
+    items.sort(key=lambda x: x["count"], reverse=True)
+    return {"total": total, "items": items}

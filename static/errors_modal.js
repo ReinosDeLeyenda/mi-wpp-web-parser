@@ -45,20 +45,33 @@ function openPartialErrorsHtmlModal() {
   modal.style.display = 'flex';
 }
 
+function isEntryIncompatibleBuild(entry) {
+  const txt = (entry.errText || '').toLowerCase();
+  if (txt.includes('build no compatible') || txt.includes('build incompatible')) return true;
+  const norm = (entry.relPath || '').replace(/\\/g, '/').toLowerCase();
+  const m = norm.match(/(?:^|[_\-\s\.\/])(\d{5,6})(?:[_\-\s\.\/]|$)/);
+  const b = m ? parseInt(m[1], 10) : 0;
+  if (norm.startsWith('v1/') && b > 69876) return true;
+  if (norm.startsWith('v12/') && b > 65390) return true;
+  return false;
+}
+
 function getAllVisibleErrorEntries() {
   const statsItems = Array.from(document.querySelectorAll('#stats-content .sniff-item')).filter(el => el.querySelector('button[data-enc]'));
   if (statsItems.length > 0) {
     return statsItems.map(el => {
       const btn = el.querySelector('button[data-enc]');
-      return { relPath: decodeURIComponent(btn.dataset.enc), rowEl: el };
+      const errSpan = el.querySelector('span');
+      return { relPath: decodeURIComponent(btn.dataset.enc), rowEl: el, errText: errSpan ? errSpan.textContent : '' };
     });
   }
   const list = window._latestPartialErrorsList || [];
   return list.map(rawItem => {
     const m = rawItem.match(/^(.*?)(?:\s+\[([^\]]+)\])?\s*\(([^()]+)\)\s*$/);
-    return { relPath: m ? m[1].trim() : rawItem.trim(), rowEl: null };
+    return { relPath: m ? m[1].trim() : rawItem.trim(), rowEl: null, errText: (m && m[3]) ? m[3].trim() : '' };
   });
 }
+
 async function openInspectSniffModal(relPath, sourceRowEl) {
   let modal = document.getElementById('inspect-sniff-detail-modal');
   if (!modal) {
@@ -90,6 +103,7 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
         '<div style="display:flex;gap:8px;">' +
           '<button id="btn-sniff-prev" class="secondary" style="padding:6px 12px;"' + (hasPrev ? '' : ' disabled') + '>◀ Anterior</button>' +
           '<button id="btn-sniff-next" class="secondary" style="padding:6px 12px;"' + (hasNext ? '' : ' disabled') + '>Siguiente ▶</button>' +
+          '<button id="btn-sniff-skip-incompat" class="secondary" style="padding:6px 12px;border-color:#d29922;color:#d29922;"' + (hasNext ? '' : ' disabled') + '>Saltar Build Incompatible ⏭</button>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
           '<button id="btn-sniff-open-dir" class="secondary" style="border-color:#58a6ff;color:#58a6ff;padding:6px 14px;">Abrir Carpeta</button>' +
@@ -113,6 +127,21 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
 
   const goPrev = () => { if (hasPrev) openInspectSniffModal(entries[curIdx - 1].relPath, entries[curIdx - 1].rowEl); };
   const goNext = () => { if (hasNext) openInspectSniffModal(entries[curIdx + 1].relPath, entries[curIdx + 1].rowEl); };
+  const skipIncompatBtn = document.getElementById('btn-sniff-skip-incompat');
+  if (skipIncompatBtn) {
+    skipIncompatBtn.onclick = () => {
+      for (let i = curIdx + 1; i < entries.length; i++) {
+        if (!isEntryIncompatibleBuild(entries[i])) {
+          openInspectSniffModal(entries[i].relPath, entries[i].rowEl);
+          return;
+        }
+      }
+      statusEl.style.display = 'block';
+      statusEl.style.background = '#2b2111';
+      statusEl.style.color = '#d29922';
+      statusEl.textContent = 'No quedan más archivos dañados o no-sniff después de este (el resto son builds incompatibles).';
+    };
+  }
 
   prevBtn.onclick = goPrev;
   nextBtn.onclick = goNext;
@@ -178,7 +207,7 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
         repairBtn.textContent = 'Irreparable';
         const badge = document.getElementById('inspect-sniff-badge');
         if (badge) {
-          badge.textContent = 'IRREPARABLE';
+          badge.textContent = 'ROTO / CORRUPTO';
           badge.style.background = '#2d1215';
           badge.style.color = '#f85149';
           badge.style.border = '1px solid #f85149';
@@ -236,7 +265,8 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
     } else {
       const badge = document.getElementById('inspect-sniff-badge');
       if (badge) {
-        const st = d.repair_state || 'IRREPARABLE';
+        const st = d.repair_state || 'ROTO / CORRUPTO';
+        if (sourceRowEl && d.repair_hint) { const sp = sourceRowEl.querySelector('span'); if (sp) sp.textContent = d.repair_hint; }
         badge.textContent = st;
         if (st === 'YA REPARADO') {
           badge.style.background = '#0c2d6b';
@@ -290,6 +320,19 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
         'Vista previa:      ' + d.ascii_preview + '\n' +
         '--------------------------------------------------\n' +
         d.wpp_output;
+      if (d.media_type === 'image' && d.media_url) {
+        const img = document.createElement('img');
+        img.src = d.media_url;
+        img.style.cssText = 'display:block;max-width:100%;max-height:300px;border-radius:6px;margin-top:10px;border:1px solid #30363d;';
+        bodyEl.appendChild(img);
+      } else if (d.media_type === 'video' && d.media_url) {
+        const vid = document.createElement('video');
+        vid.src = d.media_url + '&t=' + Date.now();
+        vid.controls = true;
+        vid.muted = true;
+        vid.style.cssText = 'display:block;max-width:100%;max-height:300px;border-radius:6px;margin-top:10px;border:1px solid #30363d;';
+        bodyEl.appendChild(vid);
+      }
     }
   } catch (e) {
     bodyEl.textContent = 'Error de red al inspeccionar el sniff: ' + e;
@@ -298,3 +341,73 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
 
 window.openInspectSniffModal = openInspectSniffModal;
 window.openPartialErrorsHtmlModal = openPartialErrorsHtmlModal;
+
+async function applyErrorTwoColumnLayout() {
+  const statsBox = document.getElementById('stats-content');
+  if (!statsBox || document.getElementById('err-two-col-wrapper')) return;
+
+  const h4s = Array.from(statsBox.querySelectorAll('h4'));
+  const errH4 = h4s.find(h => h.textContent.toLowerCase().includes('archivos con error'));
+  if (!errH4 || !errH4.nextElementSibling) return;
+
+  const listContainer = errH4.nextElementSibling;
+  const grid = document.createElement('div');
+  grid.id = 'err-two-col-wrapper';
+  grid.style.cssText = 'display:grid;grid-template-columns:1.45fr 1fr;gap:14px;align-items:start;';
+
+  const leftCol = document.createElement('div');
+  leftCol.id = 'err-left-col';
+
+  const rightCol = document.createElement('div');
+  rightCol.id = 'err-right-col';
+  rightCol.style.cssText = 'background:#12151c;border:1px solid #2c303a;border-radius:8px;padding:12px;';
+  rightCol.innerHTML = '<div style="color:#8b949e;font-size:12px;">Calculando tipos de fallo más comunes...</div>';
+
+  errH4.parentNode.insertBefore(grid, listContainer);
+  leftCol.appendChild(listContainer);
+  grid.appendChild(leftCol);
+  grid.appendChild(rightCol);
+
+  try {
+    const res = await fetch('/api/error-breakdown');
+    if (!res.ok) return;
+    const d = await res.json();
+    const colorMap = {
+      'Build incompatible': '#d29922',
+      'Roto / Corrupto': '#f85149',
+      'No es Sniff (.sql / media / vacio)': '#a371f7',
+      'Timeout WPP': '#58a6ff',
+      'Otros errores': '#8b949e'
+    };
+
+    const rowsHtml = (d.items || []).map(it => {
+      const col = colorMap[it.category] || '#e6edf3';
+      return (
+        '<div style="margin-bottom:10px;padding:8px 10px;background:#0d1117;border:1px solid #21262d;border-radius:6px;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;margin-bottom:5px;">' +
+            '<strong style="color:' + col + ';">' + it.category + '</strong>' +
+            '<span style="font-family:monospace;color:#e6edf3;">' + it.count + ' <span style="color:#8b949e;">(' + it.pct + '%)</span></span>' +
+          '</div>' +
+          '<div style="height:6px;background:#161b22;border-radius:4px;overflow:hidden;">' +
+            '<div style="height:100%;width:' + it.pct + '%;background:' + col + ';"></div>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    rightCol.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
+        '<strong style="color:#e6edf3;font-size:13.5px;">Tipos de Fallo Más Comunes</strong>' +
+        '<span style="font-family:monospace;font-size:11.5px;color:#8b949e;">Total: ' + (d.total || 0) + '</span>' +
+      '</div>' +
+      (rowsHtml || '<div style="color:#8b949e;font-size:12px;">Sin errores registrados.</div>');
+  } catch (e) {}
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  const statsBox = document.getElementById('stats-content');
+  if (statsBox) {
+    const obs = new MutationObserver(() => applyErrorTwoColumnLayout());
+    obs.observe(statsBox, { childList: true, subtree: true });
+  }
+});
