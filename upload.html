@@ -60,6 +60,32 @@
   background: #21262d !important;
 }
 </style>
+
+<style>
+  .nav-hamb-wrap { position: relative; display: inline-flex; align-items: center; }
+  .nav-hamb-btn { background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 6px 11px; font-size: 16px; cursor: pointer; line-height: 1; }
+  .nav-hamb-btn:hover { border-color: #58a6ff; }
+  .nav-hamb-menu { display: none; position: absolute; top: calc(100% + 6px); left: 0; min-width: 220px; background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,0.7); z-index: 99999; flex-direction: column; gap: 2px; }
+  .nav-hamb-menu.open { display: flex; }
+  .hamb-item { background: transparent; border: none; color: #e6edf3; text-align: left; padding: 8px 12px; border-radius: 6px; font-size: 13px; cursor: pointer; width: 100%; display: flex; align-items: center; gap: 8px; }
+  .hamb-item:hover { background: #21262d; }
+</style>
+<script>
+  function toggleNavHamburger(e) {
+    if (e) e.stopPropagation();
+    const m = document.getElementById('nav-hamb-menu');
+    if (m) m.classList.toggle('open');
+  }
+  function closeNavHamburger() {
+    const m = document.getElementById('nav-hamb-menu');
+    if (m) m.classList.remove('open');
+  }
+  document.addEventListener('click', (e) => {
+    const w = document.getElementById('nav-hamb-wrap');
+    if (w && !w.contains(e.target)) closeNavHamburger();
+  });
+</script>
+
 </head>
 <body>
 
@@ -83,7 +109,13 @@
     </div>
     <button type="button" onclick="closeNavHamburger(); openUploadProfileModal();" class="hamb-item" style="color:#58a6ff;">👤 Mi Cuenta</button>
   </div>
-</div><h2 style="margin:0; cursor:pointer;" onclick="window.location.href='/'">WoW Packet Parser — Subir Sniffs</h2>
+</div><div id="nav-hamb-wrap" class="nav-hamb-wrap" style="margin-right:10px;">
+  <button type="button" class="nav-hamb-btn" onclick="toggleNavHamburger(event)" title="Menú">☰</button>
+  <div id="nav-hamb-menu" class="nav-hamb-menu">
+    <button type="button" class="hamb-item" onclick="window.location.href='/'">🏠 Portada</button>
+  </div>
+</div>
+<h2 style="margin:0; cursor:pointer;" onclick="window.location.href='/'">WoW Packet Parser — Subir Sniffs</h2>
   </div>
   <div class="actions-group">
     <button class="secondary" onclick="window.location.href='/'">Portada</button>
@@ -212,5 +244,6 @@ fetch("/api/auth/status").then(r => r.json()).then(d => {
 </script>  <script src="/static/i18n_dict.js"></script>
   <script src="/static/i18n.js"></script>
   <script src="/static/nav_menu.js"></script>
+  <script src="/static/guest_guard.js"></script>
 </body>
 </html>

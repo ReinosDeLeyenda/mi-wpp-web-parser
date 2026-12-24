@@ -64,7 +64,7 @@
         const replaced = trimmed
           .replace("Ubicacion: Raiz (carpeta principal)", "Location: Root (main folder)")
           .replace(/^Ubicacion:\s*Raiz\s*\\/i, "Location: Root \\")
-          .replace(/\(\+(\d+)\s+en comprimidos\)/gi, "(+$1 in archives)").replace(/Desglose de Paquetes Procesados por WPP\s*\(Total:\s*([^)]+)\)/gi, "Breakdown of Packets Processed by WPP (Total: $1)").replace(/Sniffs con paquetes erroneos o sin estructura\s*\(Top\s*(\d+)\)/gi, "Sniffs with erroneous or unstructured packets (Top $1)").replace(/\((\d[\d.,]*)\s+muestras\)/gi, "($1 samples)").replace(/Estadísticas de Paquetes por Sniff\s*\(([^)]+)\s+archivos con paquetes\)/gi, "Packet Statistics per Sniff ($1 files with packets)").replace(/Se encontraron\s+(\d+)\s+sniffs dañados o con error\. Pulsa cualquiera para diagnosticar o reparar\./gi, "Found $1 damaged or failed sniffs. Click any to diagnose or repair.").replace(/Corrupto\s*\/\s*Truncado\s*\(([^)]+)\)/gi, "Corrupt / Truncated ($1)")
+          .replace(/\(\+(\d+)\s+en comprimidos\)/gi, "(+$1 in archives)").replace(/Build no compatible\s*\((\d+)\s*-\s*requiere actualizaci[oó]n de WPP\)\.?/gi, "Incompatible build ($1 - requires WPP update).").replace(/Desglose de Paquetes Procesados por WPP\s*\(Total:\s*([^)]+)\)/gi, "Breakdown of Packets Processed by WPP (Total: $1)").replace(/Sniffs con paquetes erroneos o sin estructura\s*\(Top\s*(\d+)\)/gi, "Sniffs with erroneous or unstructured packets (Top $1)").replace(/\((\d[\d.,]*)\s+muestras\)/gi, "($1 samples)").replace(/Estadísticas de Paquetes por Sniff\s*\(([^)]+)\s+archivos con paquetes\)/gi, "Packet Statistics per Sniff ($1 files with packets)").replace(/Se encontraron\s+(\d+)\s+sniffs dañados o con error\. Pulsa cualquiera para diagnosticar o reparar\./gi, "Found $1 damaged or failed sniffs. Click any to diagnose or repair.").replace(/Corrupto\s*\/\s*Truncado\s*\(([^)]+)\)/gi, "Corrupt / Truncated ($1)")
           .replace(/Subdirectorios\s*\((\d+)\)/gi, "Subdirectories ($1)")
           .replace(/Sniffs y Comprimidos\s*\((\d+)\)/gi, "Sniffs & Archives ($1)");
         if (replaced !== trimmed) translated = replaced;
@@ -72,7 +72,7 @@
         const replaced = trimmed
           .replace("Ubicacion: Raiz (carpeta principal)", "Emplacement : Racine (dossier principal)")
           .replace(/^Ubicacion:\s*Raiz\s*\\/i, "Emplacement : Racine \\")
-          .replace(/\(\+(\d+)\s+en comprimidos\)/gi, "(+$1 dans les archives)").replace(/Desglose de Paquetes Procesados por WPP\s*\(Total:\s*([^)]+)\)/gi, "Détail des Paquets Traités par WPP (Total : $1)").replace(/Sniffs con paquetes erroneos o sin estructura\s*\(Top\s*(\d+)\)/gi, "Sniffs avec paquets erronés ou sans structure (Top $1)").replace(/\((\d[\d.,]*)\s+muestras\)/gi, "($1 échantillons)").replace(/Estadísticas de Paquetes por Sniff\s*\(([^)]+)\s+archivos con paquetes\)/gi, "Statistiques de Paquets par Sniff ($1 fichiers avec paquets)").replace(/Se encontraron\s+(\d+)\s+sniffs dañados o con error\. Pulsa cualquiera para diagnosticar o reparar\./gi, "$1 sniffs endommagés ou en erreur trouvés. Cliquez sur l'un d'eux pour diagnostiquer ou réparer.").replace(/Corrupto\s*\/\s*Truncado\s*\(([^)]+)\)/gi, "Corrompu / Tronqué ($1)")
+          .replace(/\(\+(\d+)\s+en comprimidos\)/gi, "(+$1 dans les archives)").replace(/Build no compatible\s*\((\d+)\s*-\s*requiere actualizaci[oó]n de WPP\)\.?/gi, "Build non compatible ($1 - nécessite une mise à jour de WPP).").replace(/Desglose de Paquetes Procesados por WPP\s*\(Total:\s*([^)]+)\)/gi, "Détail des Paquets Traités par WPP (Total : $1)").replace(/Sniffs con paquetes erroneos o sin estructura\s*\(Top\s*(\d+)\)/gi, "Sniffs avec paquets erronés ou sans structure (Top $1)").replace(/\((\d[\d.,]*)\s+muestras\)/gi, "($1 échantillons)").replace(/Estadísticas de Paquetes por Sniff\s*\(([^)]+)\s+archivos con paquetes\)/gi, "Statistiques de Paquets par Sniff ($1 fichiers avec paquets)").replace(/Se encontraron\s+(\d+)\s+sniffs dañados o con error\. Pulsa cualquiera para diagnosticar o reparar\./gi, "$1 sniffs endommagés ou en erreur trouvés. Cliquez sur l'un d'eux pour diagnostiquer ou réparer.").replace(/Corrupto\s*\/\s*Truncado\s*\(([^)]+)\)/gi, "Corrompu / Tronqué ($1)")
           .replace(/Subdirectorios\s*\((\d+)\)/gi, "Sous-répertoires ($1)")
           .replace(/Sniffs y Comprimidos\s*\((\d+)\)/gi, "Sniffs et Archives ($1)");
         if (replaced !== trimmed) translated = replaced;
@@ -450,4 +450,56 @@ window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "
   "Clic en columna para ordenar": "Cliquez sur une colonne pour trier",
   "Errores": "Erreurs",
   "Errores:": "Erreurs :"
+});
+
+
+window.WPP_I18N && window.WPP_I18N.registerLanguage("en", { label: "EN", name: "English" }, {
+  "+ Añadir Programa": "+ Add Program",
+  "Editar": "Edit",
+  "Borrar": "Delete",
+  "Editar Programa": "Edit Program",
+  "Añadir Nuevo Programa": "Add New Program",
+  "Nombre del programa *": "Program Name *",
+  "Categoría / Etiqueta": "Category / Tag",
+  "Visibilidad": "Visibility",
+  "Usuario (Todos)": "User (Everyone)",
+  "Administrador": "Administrator",
+  "Propietario": "Owner",
+  "Admin": "Admin",
+  "Usuario": "User",
+  "Descripción": "Description",
+  "Subir archivo del programa (opcional si pones enlace)": "Upload program file (optional if URL is provided)",
+  "O enlace externo / URL de descarga": "Or external download link / URL",
+  "Subido por:": "Uploaded by:"
+});
+window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "Français" }, {
+  "+ Añadir Programa": "+ Ajouter un Programme",
+  "Editar": "Modifier",
+  "Borrar": "Supprimer",
+  "Editar Programa": "Modifier le Programme",
+  "Añadir Nuevo Programa": "Ajouter un Nouveau Programme",
+  "Nombre del programa *": "Nom du programme *",
+  "Categoría / Etiqueta": "Catégorie / Étiquette",
+  "Visibilidad": "Visibilité",
+  "Usuario (Todos)": "Utilisateur (Tous)",
+  "Administrador": "Administrateur",
+  "Propietario": "Propriétaire",
+  "Admin": "Admin",
+  "Usuario": "Utilisateur",
+  "Descripción": "Description",
+  "Subir archivo del programa (opcional si pones enlace)": "Téléverser le fichier du programme (facultatif si lien fourni)",
+  "O enlace externo / URL de descarga": "Ou lien externe / URL de téléchargement",
+  "Subido por:": "Ajouté par :"
+});
+
+
+window.WPP_I18N && window.WPP_I18N.registerLanguage("en", { label: "EN", name: "English" }, {
+  "Breve descripción de la herramienta...": "Brief description of the tool...",
+  "Seleccionar archivo": "Choose file",
+  "Ningún archivo seleccionado": "No file chosen"
+});
+window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "Français" }, {
+  "Breve descripción de la herramienta...": "Brève description de l'outil...",
+  "Seleccionar archivo": "Choisir un fichier",
+  "Ningún archivo seleccionado": "Aucun fichier sélectionné"
 });

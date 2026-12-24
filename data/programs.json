@@ -1,0 +1,12 @@
+[
+  {
+    "id": "ymir-default",
+    "name": "Ymir",
+    "tag": "Sniffer",
+    "description": "Herramienta de captura de paquetes de red (sniffer) para World of Warcraft compatible con múltiples versiones y expansiones.",
+    "url": "https://github.com/TrinityCore/ymir",
+    "file_path": "",
+    "visibility": "admin",
+    "uploaded_by": "system"
+  }
+]
