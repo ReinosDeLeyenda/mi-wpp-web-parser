@@ -66,6 +66,12 @@ def is_valid_wpp_txt(txt_path: str) -> bool:
         pass
     return False
 
+def _run_wpp_safe(cmd, force_no_timeout: bool = False):
+    pkt_f = cmd[-1]
+    sz_mb = (os.path.getsize(pkt_f) / (1024 * 1024)) if os.path.isfile(pkt_f) else 0.0
+    dyn_to = None if force_no_timeout else (420 if sz_mb > 300 else (300 if sz_mb > 50 else 180))
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=dyn_to)
+
 def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str, force_no_timeout: bool = False) -> str:
     if not wpp_path or not os.path.isfile(wpp_path):
         raise HTTPException(status_code=400, detail=f"WowPacketParser.exe no encontrado en: {wpp_path}")
@@ -81,7 +87,7 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str, force_no_
         pkt_path = safe_pkt
 
     expected_txt = f"{os.path.splitext(pkt_path)[0]}_parsed.txt"
-    res = subprocess.run([wpp_path, "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", os.path.abspath(pkt_path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+    res = _run_wpp_safe([wpp_path, "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", os.path.abspath(pkt_path)], force_no_timeout=force_no_timeout)
     out_log = (res.stdout or "") + "\n" + (res.stderr or "")
 
     if "No packets parsed" in out_log:

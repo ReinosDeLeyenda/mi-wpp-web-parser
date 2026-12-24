@@ -12,7 +12,7 @@ import os
 
 from database import load_config, save_config
 from parsers.versions import load_wow_versions
-from routers import parse_routes, search_routes
+from routers import parse_routes, search_routes, upload_routes
 
 _orig_print = builtins.print
 def ts_print(*args, **kwargs):
@@ -129,6 +129,7 @@ async def _configure_win_loop():
         loop.set_exception_handler(_silence_win_sock_err)
 app.include_router(parse_routes.router)
 app.include_router(search_routes.router)
+app.include_router(upload_routes.upload_router)
 
 @app.get("/", response_class=HTMLResponse)
 def index():
