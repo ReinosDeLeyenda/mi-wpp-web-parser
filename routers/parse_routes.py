@@ -229,7 +229,7 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                 est_temp = max(120 * 1024 * 1024, int(c_bytes * 48))
                 raw_items.append((rp, c_bytes, est_temp))
 
-        sorted_desc = sorted(raw_items, key=lambda x: x[1], reverse=True)
+        sorted_desc = sorted(raw_items, key=lambda x: x[1], reverse=False)
         mid_idx = max(1, len(sorted_desc) // 3)
         big_q = deque(sorted_desc[:mid_idx])
         small_q = deque(sorted_desc[mid_idx:])

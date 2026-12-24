@@ -104,4 +104,136 @@ async function handleErrModalForce(relPath, btn, idx) {
   } catch (e) {
     if (btn) { btn.disabled = false; btn.textContent = 'Error red'; }
   }
+}\nfunction injectViewSniffButtonsInStats() {
+  const statsBox = document.getElementById('stats-content');
+  if (!statsBox) return;
+
+  // 1) Inyectar boton 'Ver Sniff' en cada fila de 'Ultimos archivos con error'
+  const candidates = Array.from(statsBox.querySelectorAll('.sniff-item'));
+  for (const el of candidates) {
+    if (el.dataset.hasViewSniffBtn) continue;
+    const txt = (el.textContent || '');
+    if (txt.includes('Sin paquetes validos') || txt.includes('corrupto') || txt.includes('Timeout') || txt.includes('Error')) {
+      const firstLine = txt.split('\n').map(s => s.trim()).filter(Boolean)[0] || '';
+      const relPath = (el.querySelector('strong, div')?.textContent || firstLine).trim();
+      if (!relPath || (!relPath.includes('\\') && !relPath.includes('/'))) continue;
+      el.dataset.hasViewSniffBtn = '1';
+      el.style.display = 'flex';
+      el.style.justifyContent = 'space-between';
+      el.style.alignItems = 'center';
+      el.style.gap = '10px';
+
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'flex:1;min-width:0;';
+      while (el.firstChild) wrap.appendChild(el.firstChild);
+      el.appendChild(wrap);
+
+      const btn = document.createElement('button');
+      btn.className = 'secondary';
+      btn.style.cssText = 'font-size:11px;padding:4px 10px;border-color:#58a6ff;color:#58a6ff;flex-shrink:0;cursor:pointer;';
+      btn.textContent = 'Ver Sniff';
+      btn.onclick = () => openInspectSniffModal(relPath, el);
+      el.appendChild(btn);
+    }
+  }
+
+  // 2) Asegurar que el layout de 2 columnas inferior + tabla de Builds siga visible tras recargar Estadisticas
+  const h4s = Array.from(statsBox.querySelectorAll('h4'));
+  const targetH4 = h4s.find(h => h.textContent.toLowerCase().includes('paquetes erroneos') || h.textContent.toLowerCase().includes('sin estructura'));
+  if (targetH4 && !document.getElementById('stats-bottom-two-col')) {
+    if (typeof applyEnhancedStatsLayout === 'function') {
+      applyEnhancedStatsLayout();
+    }
+  }
 }
+
+async function openInspectSniffModal(relPath, sourceRowEl) {
+  let modal = document.getElementById('inspect-sniff-detail-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'inspect-sniff-detail-modal';
+    modal.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(1,4,9,0.86);z-index:100002;align-items:center;justify-content:center;padding:20px;';
+    document.body.appendChild(modal);
+  }
+
+  modal.innerHTML =
+    '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:720px;width:100%;padding:22px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.8);">' +
+      '<h3 style="margin:0 0 8px 0;font-size:16px;color:#58a6ff;word-break:break-all;">' + relPath + '</h3>' +
+      '<div id="inspect-sniff-body" style="background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:14px;font-family:monospace;font-size:12px;color:#c9d1d9;min-height:110px;white-space:pre-wrap;word-break:break-all;">Analizando contenido real del archivo y ejecutando WowPacketParser...</div>' +
+      '<div id="inspect-sniff-status" style="display:none;margin-top:10px;padding:8px 10px;border-radius:6px;font-size:12.5px;"></div>' +
+      '<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;flex-wrap:wrap;">' +
+        '<button id="btn-sniff-del-db" class="secondary" style="border-color:#d29922;color:#d29922;padding:6px 14px;">Borrar (solo BD)</button>' +
+        '<button id="btn-sniff-del-total" class="danger" style="padding:6px 14px;">Borrar Total (BD + Disco)</button>' +
+        '<button id="btn-sniff-close" class="secondary" style="padding:6px 14px;">Cerrar</button>' +
+      '</div>' +
+    '</div>';
+
+  modal.style.display = 'flex';
+  const bodyEl = document.getElementById('inspect-sniff-body');
+  const statusEl = document.getElementById('inspect-sniff-status');
+  const delDbBtn = document.getElementById('btn-sniff-del-db');
+  const delTotalBtn = document.getElementById('btn-sniff-del-total');
+  const closeBtn = document.getElementById('btn-sniff-close');
+
+  closeBtn.onclick = () => { modal.style.display = 'none'; };
+
+  const execDelete = async (deleteDisk) => {
+    if (deleteDisk && !confirm('¿Eliminar DEFINITIVAMENTE este archivo de la base de datos Y del disco duro (L:\\sniffs)?')) return;
+    delDbBtn.disabled = true;
+    delTotalBtn.disabled = true;
+    try {
+      const res = await fetch('/api/delete-error-sniff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rel_path: relPath, delete_disk: deleteDisk })
+      });
+      if (res.ok) {
+        const d = await res.json();
+        statusEl.style.display = 'block';
+        statusEl.style.background = '#0f291e';
+        statusEl.style.color = '#3fb950';
+        statusEl.textContent = d.disk_removed ? 'Eliminado de la base de datos y del disco duro.' : 'Registro eliminado de la base de datos.';
+        if (sourceRowEl) sourceRowEl.style.opacity = '0.3';
+        if (typeof refreshTelemetryGauges === 'function') refreshTelemetryGauges();
+      }
+    } catch (e) {
+      delDbBtn.disabled = false;
+      delTotalBtn.disabled = false;
+    }
+  };
+
+  delDbBtn.onclick = () => execDelete(false);
+  delTotalBtn.onclick = () => execDelete(true);
+
+  try {
+    const res = await fetch('/api/diagnose-sniff', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rel_path: relPath })
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      bodyEl.textContent = 'Error: ' + (d.detail || 'No se pudo leer el archivo');
+    } else if (d.summary) {
+      bodyEl.textContent = 'Tamaño en disco: ' + (d.disk_mb || 0) + ' MB\n' + d.summary;
+    } else {
+      bodyEl.textContent =
+        'Tamaño comprimido: ' + d.disk_mb + ' MB\n' +
+        'Contenido interno: ' + d.inner_files + '\n' +
+        'Cabecera (Hex):    ' + d.header_hex + '\n' +
+        'Vista previa:      ' + d.ascii_preview + '\n' +
+        '--------------------------------------------------\n' +
+        d.wpp_output;
+    }
+  } catch (e) {
+    bodyEl.textContent = 'Error de red al inspeccionar el sniff: ' + e;
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  const statsBox = document.getElementById('stats-content');
+  if (statsBox) {
+    const obs = new MutationObserver(() => injectViewSniffButtonsInStats());
+    obs.observe(statsBox, { childList: true, subtree: true });
+  }
+});

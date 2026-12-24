@@ -141,7 +141,7 @@ def index_txt_to_db(txt_path: str, db_filename: str) -> int:
                     raw_op_counts[k_op] = raw_op_counts.get(k_op, 0) + 1
                     active = True
                     total += 1
-            elif active and any(kw in bline for kw in _FAST_KEYWORDS):
+            elif active and file_size < 262144000 and any(kw in bline for kw in _FAST_KEYWORDS):
                 for k, v in ENTITY_REGEX.findall(bline.decode("utf-8", errors="replace")):
                     entities_set.add(f"{k}:{v}")
 

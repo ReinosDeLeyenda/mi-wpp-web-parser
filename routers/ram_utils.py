@@ -69,3 +69,22 @@ def cleanup_orphan_temps(temp_dir: str, max_age_sec: int = 900) -> None:
                     pass
     except Exception:
         pass
+
+import json
+RAM_HISTORY_FILE = "ram_stats_history.json"
+
+def save_ram_samples() -> None:
+    try:
+        with open(RAM_HISTORY_FILE, "w", encoding="utf-8") as f:
+            json.dump(RAM_SAMPLES[-10000:], f)
+    except Exception:
+        pass
+
+if os.path.isfile(RAM_HISTORY_FILE):
+    try:
+        with open(RAM_HISTORY_FILE, "r", encoding="utf-8") as f:
+            _prev = json.load(f)
+            if isinstance(_prev, list):
+                RAM_SAMPLES.extend([float(x) for x in _prev if isinstance(x, (int, float))][-10000:])
+    except Exception:
+        pass

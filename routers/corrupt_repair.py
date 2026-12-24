@@ -25,15 +25,25 @@ def register_corrupt_sniff(rel_path: str, reason: str = "PKT truncado / corrupto
         items.append({"rel_path": rel_path, "reason": reason})
         save_corrupt_list(items)
 
-def truncate_pkt_to_last_valid_packet(src_pkt: str, dst_pkt: str) -> int:
-    """Lee un PKT 3.1 paquete a paquete y corta justo antes del paquete truncado/corrupto."""
+def truncate_pkt_to_last_valid_packet(src_pkt: str, dst_pkt: str, override_build: int = 0) -> int:
+    """Repara cabecera PKT 3.1 (locale vacio, build no soportada) y corta justo antes de cualquier paquete truncado."""
     file_size = os.path.getsize(src_pkt)
     if file_size < 66:
         return 0
     with open(src_pkt, "rb") as f:
-        header = f.read(66)
+        header = bytearray(f.read(66))
         if not header.startswith(b"PKT"):
             return 0
+
+        # 1) Reparar locale vacio o corrupto en offset 10..14 (ej: \x00\x00\x00\x00 -> enUS)
+        loc_bytes = bytes(header[10:14])
+        if loc_bytes not in (b"enUS", b"esES", b"esMX", b"deDE", b"frFR", b"ruRU", b"zhCN", b"zhTW", b"koKR", b"ptBR", b"itIT"):
+            header[10:14] = b"enUS"
+
+        # 2) Aplicar build de respaldo si se solicita (para builds nuevas sin modulo propio en WPP)
+        if override_build > 0:
+            header[6:10] = struct.pack("<I", override_build)
+
         opt_len = struct.unpack("<I", header[62:66])[0]
         pos = 66 + opt_len
         if pos > file_size:
@@ -63,7 +73,9 @@ def truncate_pkt_to_last_valid_packet(src_pkt: str, dst_pkt: str) -> int:
         return 0
 
     with open(src_pkt, "rb") as fin, open(dst_pkt, "wb") as fout:
-        remaining = last_good_offset
+        fin.seek(66)
+        fout.write(bytes(header))
+        remaining = last_good_offset - 66
         while remaining > 0:
             chunk = fin.read(min(8 * 1024 * 1024, remaining))
             if not chunk:
@@ -122,7 +134,14 @@ def repair_corrupt_sniff(req: RepairRequest):
             raise HTTPException(status_code=422, detail="La cabecera PKT esta dañada desde el inicio y no es reparable.")
 
         fixed_rel = os.path.relpath(fixed_pkt_full, sdir)
-        indexed_pkts = process_single_entry(fixed_rel, cfg["wpp_path"], sdir, cfg["temp_dir"])
+        try:
+            indexed_pkts = process_single_entry(fixed_rel, cfg["wpp_path"], sdir, cfg["temp_dir"])
+        except Exception:
+            fb_build = 58912 if ("V1\\" in req.rel_path or "V1/" in req.rel_path or "1.60." in req.rel_path) else (66500 if ("V12\\" in req.rel_path or "V12/" in req.rel_path) else 0)
+            if fb_build > 0 and truncate_pkt_to_last_valid_packet(pkt_in, fixed_pkt_full, override_build=fb_build) > 0:
+                indexed_pkts = process_single_entry(fixed_rel, cfg["wpp_path"], sdir, cfg["temp_dir"])
+            else:
+                raise
 
         if req.delete_original and os.path.abspath(src_full) != os.path.abspath(fixed_pkt_full):
             os.remove(src_full)
