@@ -63,7 +63,7 @@
 <button class="secondary" onclick="checkDuplicates()">Buscar Duplicados</button>
 <button class="secondary" onclick="toggleConfig()">Configuracion e Importacion</button>
 <button class="secondary" style="border-color:#f85149;color:#f85149;" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>window.location.href='/')">Cerrar Sesión</button>
-<button class="danger" onclick="triggerSafeShutdown()">Apagar</button>
+<button id="btn-owner-shutdown" class="danger" onclick="triggerSafeShutdown()" style="display:none;">Apagar</button>
 </div>
 </div>
 <div id="stats-panel" class="panel hidden" style="border-color: #4fc3f7; overflow:hidden;">
@@ -189,5 +189,10 @@
 <script src="/static/app.js?v=54"></script>
   <script src="/static/duplicates_ui.js?v=1"></script>
   <script src="/static/errors_modal.js?v=34"></script>
-</body>
+<script id="owner-role-check">
+fetch("/api/auth/status").then(r=>r.json()).then(d=>{
+  const btn = document.getElementById("btn-owner-shutdown");
+  const _role = (d && d.user && d.user.role) ? d.user.role : (d && d.role); if (btn) btn.style.display = (_role === "owner") ? "inline-block" : "none";
+});
+</script></body>
 </html>
