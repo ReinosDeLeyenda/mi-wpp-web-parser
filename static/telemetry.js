@@ -159,7 +159,7 @@ async function openJunkCleaner() {
 
 window.addEventListener('DOMContentLoaded', () => {
   const cfgHeader = document.querySelector('#config-panel h3');
-  if (cfgHeader && !document.getElementById('btn-clean-junk')) {
+  if (false && cfgHeader) {
     const btn = document.createElement('button');
     btn.id = 'btn-clean-junk';
     btn.className = 'secondary';

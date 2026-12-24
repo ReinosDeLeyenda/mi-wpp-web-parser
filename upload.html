@@ -76,6 +76,8 @@
       <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=config';" class="hamb-item">⚙️ Configuración e Importación</button>
       <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=stats';" class="hamb-item">📊 Estadísticas</button>
       <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=duplicates';" class="hamb-item">🔍 Buscar Duplicados</button>
+        <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=junk';" class="hamb-item">🧹 Limpiar Archivos Basura</button>
+        <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=analyze';" class="hamb-item">🔬 Analizar Sniffs</button>
         <button type="button" onclick="closeNavHamburger(); window.location.href=\'/search?view=programs\';" class="hamb-item">💻 Programas</button>
       <div style="height:1px;background:#30363d;margin:3px 0;"></div>
     </div>
@@ -207,5 +209,8 @@ fetch("/api/auth/status").then(r => r.json()).then(d => {
     });
   }
 });
-</script></body>
+</script>  <script src="/static/i18n_dict.js"></script>
+  <script src="/static/i18n.js"></script>
+  <script src="/static/nav_menu.js"></script>
+</body>
 </html>

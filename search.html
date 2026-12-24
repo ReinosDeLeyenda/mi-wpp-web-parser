@@ -38,6 +38,8 @@
       <button type="button" onclick="closeNavHamburger(); openHambSection('stats');" class="hamb-item">📊 Estadísticas</button>
       <button type="button" onclick="closeNavHamburger(); openHambSection('dups');" class="hamb-item">🔍 Buscar Duplicados</button>
         <button type="button" onclick="closeNavHamburger(); openHambSection('programs');" class="hamb-item">💻 Programas</button>
+        <button type="button" onclick="closeNavHamburger(); openHambSection('junk');" class="hamb-item">🧹 Limpiar Archivos Basura</button>
+        <button type="button" onclick="closeNavHamburger(); openHambSection('analyze');" class="hamb-item">🔬 Analizar Sniffs</button>
       <div style="height:1px;background:#30363d;margin:3px 0;"></div>
     </div>
     <button type="button" onclick="closeNavHamburger(); openSearchProfileModal();" class="hamb-item" style="color:#58a6ff;">👤 Mi Cuenta</button>
@@ -151,6 +153,42 @@
 </div>
 
 
+<div id="analyze-panel" class="panel hidden">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
+    <div>
+      <h3 style="margin:0; color:#f85149;">🔬 Analizar Sniffs Dañados y con Errores</h3>
+      <div id="analyze-summary-sub" style="font-size:12px; color:#8b949e; margin-top:3px;">Haz clic en cualquier sniff para abrir el diagnóstico detallado, intentar repararlo o eliminarlo.</div>
+    </div>
+    <div class="actions-group">
+      <button type="button" class="secondary" onclick="loadAnalyzeSniffsPanel()">Refrescar</button>
+      <button type="button" class="secondary" onclick="document.getElementById('analyze-panel').classList.add('hidden');">Cerrar</button>
+    </div>
+  </div>
+  <div id="analyze-sniffs-list" class="sniff-list" style="max-height:560px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Cargando sniffs dañados...</div>
+</div>
+<div id="junk-panel" class="panel hidden">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
+    <div>
+      <h3 style="margin:0; color:#d29922;">🧹 Limpiador de Archivos Basura (No-Sniff)</h3>
+      <div id="junk-summary-sub" style="font-size:12px; color:#8b949e; margin-top:3px;">Analizando archivos no-sniff en la carpeta de destino...</div>
+    </div>
+    <div class="actions-group">
+      <button type="button" class="secondary" onclick="loadJunkManager()">Refrescar</button>
+      <button type="button" id="btn-delete-all-junk" class="danger" disabled onclick="deleteAllJunkFromPanel(this)">Eliminar Todos</button>
+      <button type="button" class="secondary" onclick="document.getElementById('junk-panel').classList.add('hidden');">Cerrar</button>
+    </div>
+  </div>
+  <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:14px; align-items:start;">
+    <div id="junk-files-list" style="max-height:520px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Cargando archivos...</div>
+    <div style="background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong style="color:#58a6ff; font-size:13px;">Vista Previa del Contenido</strong>
+        <span id="junk-preview-meta" style="font-family:monospace; font-size:11px; color:#8b949e;"></span>
+      </div>
+      <div id="junk-preview-box" style="background:#0d1117; border:1px solid #21262d; border-radius:6px; padding:12px; min-height:220px; max-height:470px; overflow:auto; font-family:monospace; font-size:12px; color:#c9d1d9; white-space:pre-wrap; word-break:break-all;">Haz clic en cualquier archivo de la izquierda para inspeccionar su contenido antes de borrarlo.</div>
+    </div>
+  </div>
+</div>
 <div id="config-panel" class="panel hidden">
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
 <h3 style="margin:0;">Rutas del Sistema</h3>
@@ -372,7 +410,7 @@ window.addEventListener("load", () => {
   function syncPanelsVisibility() {
     const stats = document.getElementById("stats-panel");
     const config = document.getElementById("config-panel");
-    const dups = document.getElementById("duplicates-panel"); const prog = document.getElementById("programs-panel"); const anyPanelOpen = isVisible(stats) || isVisible(config) || isVisible(dups) || isVisible(prog);
+    const dups = document.getElementById("duplicates-panel"); const prog = document.getElementById("programs-panel"); const jnk = document.getElementById("junk-panel"); const anyPanelOpen = isVisible(stats) || isVisible(config) || isVisible(dups) || isVisible(prog) || isVisible(jnk) || isVisible(document.getElementById("analyze-panel"));
 
     const home = document.getElementById("home-view");
     const explorer = document.getElementById("explorer-view");
@@ -404,7 +442,7 @@ window.addEventListener("load", () => {
   }
 
   window.addEventListener("DOMContentLoaded", () => {
-    ["stats-panel", "config-panel", "duplicates-panel", "programs-panel"].forEach(id => {
+    ["stats-panel", "config-panel", "duplicates-panel", "programs-panel", "junk-panel", "analyze-panel"].forEach(id => {
       const el = document.getElementById(id);
       if (el) {
         new MutationObserver(syncPanelsVisibility).observe(el, { attributes: true, attributeFilter: ["style", "class"] });
@@ -501,5 +539,10 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 
+  <script src="/static/i18n_dict.js"></script>
+  <script src="/static/i18n.js"></script>
+  <script src="/static/junk_tool.js"></script>
+  <script src="/static/analyze_tool.js"></script>
+  <script src="/static/nav_menu.js"></script>
 </body>
 </html>
