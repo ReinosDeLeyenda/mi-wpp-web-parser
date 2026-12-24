@@ -1,3 +1,4 @@
+import re
 from routers.ram_utils import save_ram_samples
 import statistics
 import os, shutil, asyncio, threading
@@ -680,3 +681,295 @@ def get_error_breakdown():
     ]
     items.sort(key=lambda x: x["count"], reverse=True)
     return {"total": total, "items": items}
+
+
+BUILD_OP_PROGRESS = {}
+
+def _count_pkt_raw_opcodes(pkt_path: str) -> dict[int, int]:
+    import struct
+    counts = {}
+    try:
+        sz = os.path.getsize(pkt_path)
+        if sz < 66:
+            return counts
+        with open(pkt_path, "rb") as f:
+            hdr = f.read(66)
+            if not hdr.startswith(b"PKT"):
+                return counts
+            opt_len = struct.unpack("<I", hdr[62:66])[0]
+            pos = 66 + opt_len
+            f.seek(pos)
+            while pos + 20 <= sz:
+                rh = f.read(20)
+                if len(rh) < 20:
+                    break
+                direction, _c, _t, ropt, dlen = struct.unpack("<4sIIII", rh)
+                if direction not in (b"SMSG", b"CMSG", b"BN  ") or dlen < 4 or pos + 20 + ropt + dlen > sz:
+                    break
+                if ropt > 0:
+                    f.seek(pos + 20 + ropt)
+                op_bytes = f.read(4)
+                if len(op_bytes) == 4:
+                    op_num = struct.unpack("<I", op_bytes)[0]
+                    counts[op_num] = counts.get(op_num, 0) + 1
+                pos += 20 + ropt + dlen
+                f.seek(pos)
+    except Exception:
+        pass
+    return counts
+
+def _analyze_build_opcodes_and_examples(build_str: str, target_opcode: str = "", target_kind: str = "", force_refresh: bool = False):
+    import tempfile, shutil, subprocess, json
+    from database import load_config
+    from parser_engine import extract_sniffs_from_archive
+    from parsers.txt_pkt_handler import HEADER_REGEX, IGNORED_OPCODES
+
+    # Comprobar cache en SQLite si no pedimos un ejemplo concreto ni force_refresh
+    if not target_opcode and not force_refresh:
+        try:
+            c_cache = get_db()
+            c_cache.execute("CREATE TABLE IF NOT EXISTS build_opcode_cache (build TEXT PRIMARY KEY, payload_json TEXT)")
+            row_c = c_cache.execute("SELECT payload_json FROM build_opcode_cache WHERE build = ?", (build_str,)).fetchone()
+            c_cache.close()
+            if row_c and row_c["payload_json"]:
+                BUILD_OP_PROGRESS[build_str] = {"done": 1, "total": 1, "current": "Cargado desde caché", "pct": 100}
+                return json.loads(row_c["payload_json"])
+        except Exception:
+            pass
+
+    cfg = load_config()
+    sdir = cfg.get("sniffs_dir", "")
+    sep = " -" + chr(62) + " "
+
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT filename, parsed_err, skipped, no_struct
+        FROM parse_stats
+        WHERE status != 'error' AND (parsed_err > 0 OR skipped > 0 OR no_struct > 0)
+        ORDER BY (parsed_err + skipped + no_struct) DESC
+    """).fetchall()
+    conn.close()
+
+    candidates = []
+    seen_paths = set()
+    for r in rows:
+        fn = str(r["filename"] or "")
+        m = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", fn)
+        b = m.group(1) if m else "Desconocida"
+        if b == build_str:
+            base_rel = fn.split(sep, 1)[0]
+            full_p = os.path.join(sdir, base_rel)
+            if full_p not in seen_paths and os.path.isfile(full_p):
+                seen_paths.add(full_p)
+                sz = os.path.getsize(full_p)
+                score = int(r["parsed_err"] or 0) + int(r["skipped"] or 0) + int(r["no_struct"] or 0)
+                if sz <= 25 * 1024 * 1024 and score > 0:
+                    candidates.append((score, sz, full_p))
+
+    candidates.sort(key=lambda x: (-x[0], x[1]))
+    matching_files = [p for _, _, p in candidates[:3]]
+    tot_f = max(1, len(matching_files))
+    BUILD_OP_PROGRESS[build_str] = {"done": 0, "total": len(matching_files), "current": "Preparando...", "pct": 5}
+
+    op_map = {}
+    examples_map = {}
+    example_found = None
+    scanned_ok = 0
+
+    for idx_f, full_p in enumerate(matching_files):
+        bname = os.path.basename(full_p)
+        BUILD_OP_PROGRESS[build_str] = {
+            "done": idx_f,
+            "total": len(matching_files),
+            "current": bname,
+            "pct": int(((idx_f + 0.2) / tot_f) * 100)
+        }
+        work = tempfile.mkdtemp(dir=cfg.get("temp_dir") or None)
+        try:
+            ext = extract_sniffs_from_archive(full_p, work)
+            if not ext:
+                continue
+            p0 = ext[0]
+            wpp_cfg_path = os.path.splitext(cfg["wpp_path"])[0] + ".dll.config"
+            orig_wpp_cfg = None
+            if os.path.isfile(wpp_cfg_path):
+                with open(wpp_cfg_path, "r", encoding="utf-8") as cf:
+                    orig_wpp_cfg = cf.read()
+                if '<add key="OutputFlag" value="15"/>' in orig_wpp_cfg:
+                    with open(wpp_cfg_path, "w", encoding="utf-8") as cf:
+                        cf.write(orig_wpp_cfg.replace('<add key="OutputFlag" value="15"/>', '<add key="OutputFlag" value="14"/>'))
+            try:
+                r1 = subprocess.run(
+                    [cfg["wpp_path"], "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", p0],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60
+                )
+            finally:
+                if orig_wpp_cfg is not None:
+                    with open(wpp_cfg_path, "w", encoding="utf-8") as cf:
+                        cf.write(orig_wpp_cfg)
+
+            txt_p = f"{os.path.splitext(p0)[0]}_parsed.txt"
+            if os.path.isfile(txt_p):
+                scanned_ok += 1
+                cur_op = None
+                cur_hex = ""
+                cur_lines = []
+                cur_has_err = False
+                cur_has_fields = False
+                cur_has_hex = False
+                cur_no_struct_hdr = False
+                cur_skipped_hdr = False
+
+                def _flush_pkt():
+                    nonlocal example_found
+                    if not cur_op:
+                        return
+                    if cur_has_err:
+                        kind = "errors"
+                    elif cur_no_struct_hdr or (cur_has_hex and not cur_has_fields):
+                        kind = "no_struct"
+                    else:
+                        # Con OutputFlag=14, todo paquete restante en _parsed.txt es Skipped/NotParsed
+                        kind = "skipped"
+
+                    if cur_op not in op_map:
+                        op_map[cur_op] = {"opcode": cur_op, "hex": cur_hex, "skipped": 0, "errors": 0, "no_struct": 0}
+                    op_map[cur_op][kind] += 1
+
+                    ex_k = f"{cur_op}:{kind}"
+                    if ex_k not in examples_map:
+                        examples_map[ex_k] = {
+                            "opcode": cur_op, "hex": cur_hex, "kind": kind,
+                            "source_file": os.path.relpath(full_p, sdir),
+                            "packet_text": "\n".join(cur_lines[:85])
+                        }
+                    if target_opcode and cur_op == target_opcode and (not target_kind or kind == target_kind) and example_found is None:
+                        example_found = examples_map[ex_k]
+
+                with open(txt_p, "r", encoding="utf-8", errors="replace") as tf:
+                    for line in tf:
+                        hm = HEADER_REGEX.match(line)
+                        if hm:
+                            _flush_pkt()
+                            if target_opcode and example_found is not None:
+                                break
+                            cur_op = hm.group(2)
+                            cur_hex = hm.group(3)
+                            cur_lines = [line.rstrip()]
+                            low_h = line.lower()
+                            cur_has_err = ("error" in low_h or "exception" in low_h)
+                            cur_no_struct_hdr = ("without structure" in low_h)
+                            cur_skipped_hdr = ("skipped" in low_h or "not parsed" in low_h)
+                            cur_has_fields = False
+                            cur_has_hex = False
+                        elif cur_op:
+                            sline = line.strip()
+                            if len(cur_lines) < 90:
+                                cur_lines.append(line.rstrip())
+                            if not sline:
+                                continue
+                            low = sline.lower()
+                            if "exception" in low or "error" in low or "endofstream" in low or "indexoutofrange" in low or "overflow" in low:
+                                cur_has_err = True
+                            elif sline.startswith("| "):
+                                cur_has_hex = True
+                            elif ":" in sline and not sline.startswith("#"):
+                                cur_has_fields = True
+                    if not (target_opcode and example_found is not None):
+                        _flush_pkt()
+        except Exception:
+            pass
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+        if target_opcode and example_found is not None:
+            break
+
+    BUILD_OP_PROGRESS[build_str] = {"done": len(matching_files), "total": len(matching_files), "current": "Completado", "pct": 100}
+    items = sorted(op_map.values(), key=lambda x: (x["errors"] + x["no_struct"] + x["skipped"]), reverse=True)
+    result = {"build": build_str, "scanned_files": scanned_ok, "opcodes": items[:250], "examples": examples_map, "example": example_found}
+
+    if not target_opcode and scanned_ok > 0:
+        try:
+            c_cache = get_db()
+            c_cache.execute("CREATE TABLE IF NOT EXISTS build_opcode_cache (build TEXT PRIMARY KEY, payload_json TEXT)")
+            c_cache.execute("INSERT OR REPLACE INTO build_opcode_cache (build, payload_json) VALUES (?, ?)", (build_str, json.dumps(result)))
+            c_cache.commit()
+            c_cache.close()
+        except Exception:
+            pass
+
+    return result
+
+@telemetry_router.get("/api/build-opcodes-progress/{build}")
+def get_build_opcodes_progress(build: str):
+    return BUILD_OP_PROGRESS.get(build, {"done": 0, "total": 0, "current": "Iniciando...", "pct": 5})
+
+@telemetry_router.get("/api/build-opcodes/{build}")
+def get_build_opcodes(build: str, refresh: bool = False):
+    return _analyze_build_opcodes_and_examples(build, force_refresh=refresh)
+
+@telemetry_router.get("/api/build-opcode-example")
+def get_build_opcode_example(build: str, opcode: str, kind: str = ""):
+    import json
+    try:
+        c_cache = get_db()
+        row_c = c_cache.execute("SELECT payload_json FROM build_opcode_cache WHERE build = ?", (build,)).fetchone()
+        c_cache.close()
+        if row_c and row_c["payload_json"]:
+            cached = json.loads(row_c["payload_json"])
+            exs = cached.get("examples") or {}
+            if kind and f"{opcode}:{kind}" in exs:
+                return {"example": exs[f"{opcode}:{kind}"]}
+            for k_ex, val_ex in exs.items():
+                if k_ex.startswith(opcode + ":"):
+                    return {"example": val_ex}
+    except Exception:
+        pass
+    return _analyze_build_opcodes_and_examples(build, target_opcode=opcode, target_kind=kind)
+
+
+@telemetry_router.get("/api/export-build-examples/{build}")
+def export_build_category_examples(build: str):
+    import json
+    from fastapi.responses import PlainTextResponse
+
+    data = _analyze_build_opcodes_and_examples(build)
+    cat_ex = data.get("category_examples")
+    if cat_ex is None:
+        data = _analyze_build_opcodes_and_examples(build, force_refresh=True)
+        cat_ex = data.get("category_examples") or {}
+
+    lines = [
+        f"====================================================================",
+        f" INFORME DE PAQUETES CON INCIDENCIAS - BUILD {build}",
+        f" Sniffs muestreados: {data.get('scanned_files', 0)}",
+        f"====================================================================",
+        ""
+    ]
+
+    labels = [
+        ("errors", "1. ERRORES DE PARSEO (Max. 5 ejemplos)"),
+        ("skipped", "2. PAQUETES IGNORADOS / SKIPPED (Max. 5 ejemplos)"),
+        ("no_struct", "3. SIN ESTRUCTURA / WITHOUT STRUCTURE (Max. 5 ejemplos)"),
+    ]
+
+    for key, title in labels:
+        ex_list = (cat_ex or {}).get(key) or []
+        lines.append("--------------------------------------------------------------------")
+        lines.append(f"{title} — Encontrados: {len(ex_list)}")
+        lines.append("--------------------------------------------------------------------")
+        if not ex_list:
+            lines.append("  (Sin ejemplos capturados en los sniffs muestreados)")
+            lines.append("")
+            continue
+        for idx, item in enumerate(ex_list[:5], 1):
+            lines.append(f"--- Ejemplo #{idx} | Opcode: {item.get('opcode')} ({item.get('hex')}) | Archivo: {item.get('source_file')} ---")
+            lines.append(item.get("packet_text", ""))
+            lines.append("")
+
+    content = "\n".join(lines)
+    return PlainTextResponse(
+        content=content,
+        headers={"Content-Disposition": f'attachment; filename="build_{build}_ejemplos_incidencias.txt"'}
+    )

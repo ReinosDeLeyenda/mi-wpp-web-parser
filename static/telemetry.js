@@ -479,7 +479,7 @@ function renderBuildStatsTable() {
 
   const arrow = (colKey) => window._buildSortKey === colKey ? (window._buildSortAsc ? ' ▲' : ' ▼') : '';
   const rowsHtml = list.slice(0, 80).map(b => `
-    <tr style="border-bottom:1px solid #21262d;">
+    <tr style="border-bottom:1px solid #21262d;cursor:pointer;" onmouseover="this.style.background='#161b22'" onmouseout="this.style.background='transparent'" onclick="if(typeof openBuildOpcodesModal==='function') openBuildOpcodesModal('${b.build}')">
       <td style="padding:6px 8px;font-family:monospace;color:#58a6ff;font-weight:bold;">${b.build}</td>
       <td style="padding:6px 8px;text-align:right;color:#e6edf3;">${(b.sniffs || 0).toLocaleString()}</td>
       <td style="padding:6px 8px;text-align:right;color:#d29922;">${(b.skipped || 0).toLocaleString()}</td>
