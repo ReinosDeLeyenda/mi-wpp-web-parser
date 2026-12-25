@@ -518,7 +518,7 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
         '<h3 style="margin:0;font-size:17px;color:#58a6ff;">Opcodes con Skipped, Errores y Sin Estructura — Build ' + buildStr + '</h3>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
           '<select id="sel-export-build-examples" style="padding:4px 8px;font-size:12px;background:#161b22;border:1px solid #3fb950;color:#3fb950;font-weight:bold;border-radius:6px;cursor:pointer;outline:none;">' +
-              '<option value="">📥 Exportar Build (por Opcode) ▾</option>' +
+              '<option value="">📥 Exportar ▾</option>' +
               '<option value="5">5 ejemplos por opcode (.txt)</option>' +
               '<option value="10">10 ejemplos por opcode (.txt)</option>' +
               '<option value="25">25 ejemplos por opcode (.txt)</option>' +
@@ -719,27 +719,25 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
 (function () {
   async function triggerBuildMassExport(buildStr, perOp, selEl) {
     if (!buildStr || !perOp) return;
+    const checkedBoxes = Array.from(document.querySelectorAll('#build-op-list-col input.bop-row-chk:checked'));
+    if (checkedBoxes.length === 0) {
+      alert('Marca al menos un opcode de la lista de la izquierda para exportar.');
+      selEl.selectedIndex = 0;
+      return;
+    }
+    const selectedOps = checkedBoxes.map(cb => cb.value).join(',');
     const origText = selEl.options[0].textContent;
     selEl.disabled = true;
-    selEl.options[0].textContent = `⏳ Generando (${perOp}/op)...`;
+    selEl.options[0].textContent = `⏳ Exportando (${checkedBoxes.length} ops)...`;
     selEl.selectedIndex = 0;
     try {
-      let exclParam = '';
-      if (window._hideAiGuessedOpcodes && window.WPP_AI_GUESS && typeof window.WPP_AI_GUESS.getGuessedInfo === 'function') {
-        const guessedOps = (window._currentBuildOpsList || [])
-          .map(o => o.opcode)
-          .filter(op => window.WPP_AI_GUESS.getGuessedInfo(buildStr, op)?.isGuessed);
-        if (guessedOps.length) {
-          exclParam = `&exclude_opcodes=${encodeURIComponent(guessedOps.join(','))}`;
-        }
-      }
-      const excl = window._getExcludedGuessedOpcodesParam ? window._getExcludedGuessedOpcodesParam() : '';
-      const r = await fetch(`/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}${excl}`);
+      const urlApi = `/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}&opcodes=${encodeURIComponent(selectedOps)}`;
+      const r = await fetch(urlApi);
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `ejemplos_build_${buildStr}_${perOp}_por_opcode.txt`;
+      a.download = `ejemplos_build_${buildStr}_${checkedBoxes.length}ops_${perOp}ej.txt`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -752,85 +750,56 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
     }
   }
 
-  setInterval(() => {
-    // 1. Conectar desplegable masivo de la cabecera
-    const topSel = document.getElementById('sel-export-build-examples');
-    if (topSel && !topSel.dataset.bound) {
-      topSel.dataset.bound = '1';
-      topSel.onchange = () => {
-        const val = topSel.value;
-        if (val) triggerBuildMassExport(window._currentBuildOpStr || '', val, topSel);
-      };
-    }
+  function enhanceBuildOpcodeTableCheckboxes() {
+    const listCol = document.getElementById('build-op-list-col');
+    if (!listCol) return;
+    const table = listCol.querySelector('table');
+    if (!table) return;
 
-    // 2. Reemplazar el boton individual por un desplegable (5 / 10 / 25) junto a Copiar Ejemplo
-    const copyBtn = document.getElementById('btn-copy-bop-example');
-    if (copyBtn && copyBtn.parentElement) {
-      const oldSingleBtn = document.getElementById('btn-export-single-bop-examples');
-      if (oldSingleBtn) oldSingleBtn.remove();
-
-      if (!document.getElementById('sel-export-single-bop-examples')) {
-        const sel = document.createElement('select');
-        sel.id = 'sel-export-single-bop-examples';
-        sel.style.cssText = 'padding:2px 6px;font-size:11px;background:#161b22;border:1px solid #a371f7;color:#d2a8ff;font-weight:bold;border-radius:6px;cursor:pointer;outline:none;margin-right:6px;';
-        [
-          ['', '📥 Exportar Opcode ▾'],
-          ['5', '5 ejemplos (.txt)'],
-          ['10', '10 ejemplos (.txt)'],
-          ['25', '25 ejemplos (.txt)']
-        ].forEach(([v, label]) => {
-          const opt = document.createElement('option');
-          opt.value = v;
-          opt.textContent = label;
-          sel.appendChild(opt);
+    // 1. Añadir checkbox "Seleccionar todo" a la izquierda del titulo "Opcode"
+    const firstTh = table.querySelector('thead th');
+    if (firstTh && !firstTh.querySelector('#bop-select-all-chk')) {
+      const allChk = document.createElement('input');
+      allChk.type = 'checkbox';
+      allChk.id = 'bop-select-all-chk';
+      allChk.title = 'Seleccionar / Deseleccionar todos';
+      allChk.style.cssText = 'margin-right:8px;vertical-align:middle;cursor:pointer;accent-color:#3fb950;';
+      allChk.onclick = (ev) => {
+        ev.stopPropagation();
+        table.querySelectorAll('tbody input.bop-row-chk').forEach(cb => {
+          cb.checked = allChk.checked;
         });
-        sel.onchange = () => {
-          const lim = sel.value;
-          sel.selectedIndex = 0;
-          if (!lim) return;
-          const bStr = window._currentBuildOpStr || '';
-          const opStr = window._currentSelectedBopOpcode || '';
-          if (!bStr || !opStr) {
-            alert('Selecciona primero un opcode de la lista de la izquierda.');
-            return;
-          }
-          window.location.href = `/api/build-opcode-examples?build=${encodeURIComponent(bStr)}&opcode=${encodeURIComponent(opStr)}&limit=${encodeURIComponent(lim)}`;
-        };
-        copyBtn.parentElement.insertBefore(sel, copyBtn);
-      }
+      };
+      firstTh.insertBefore(allChk, firstTh.firstChild);
     }
-  }, 250);
-})();
 
-(function () {
-  async function triggerBuildMassExport(buildStr, perOp, selEl) {
-    if (!buildStr || !perOp) return;
-    const origText = selEl.options[0].textContent;
-    selEl.disabled = true;
-    selEl.options[0].textContent = `⏳ Generando (${perOp}/op)...`;
-    selEl.selectedIndex = 0;
-    try {
-      const excl = window._getExcludedGuessedOpcodesParam ? window._getExcludedGuessedOpcodesParam() : '';
-      const r = await fetch(`/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}${excl}`);
-      const blob = await r.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `ejemplos_build_${buildStr}_${perOp}_por_opcode.txt`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } catch (e) {
-      alert('Error exportando ejemplos: ' + e);
-    } finally {
-      selEl.disabled = false;
-      selEl.options[0].textContent = origText;
-    }
+    // 2. Añadir checkbox a la izquierda de cada fila de opcode
+    table.querySelectorAll('tbody tr').forEach(tr => {
+      const firstTd = tr.querySelector('td');
+      if (!firstTd || firstTd.querySelector('input.bop-row-chk')) return;
+      const rawText = (firstTd.textContent || '').trim();
+      const opName = rawText.split(/\s+/)[0] || '';
+      if (!opName) return;
+
+      const rowChk = document.createElement('input');
+      rowChk.type = 'checkbox';
+      rowChk.className = 'bop-row-chk';
+      rowChk.value = opName;
+      rowChk.style.cssText = 'margin-right:8px;vertical-align:middle;cursor:pointer;accent-color:#3fb950;';
+      rowChk.onclick = (ev) => {
+        ev.stopPropagation();
+        const allChk = document.getElementById('bop-select-all-chk');
+        if (allChk) {
+          const allBoxes = Array.from(table.querySelectorAll('tbody input.bop-row-chk'));
+          allChk.checked = allBoxes.length > 0 && allBoxes.every(b => b.checked);
+        }
+      };
+      firstTd.insertBefore(rowChk, firstTd.firstChild);
+    });
   }
 
   setInterval(() => {
-    // 1. Conectar desplegable masivo de la cabecera
+    // Conectar desplegable "📥 Exportar ▾"
     const topSel = document.getElementById('sel-export-build-examples');
     if (topSel && !topSel.dataset.bound) {
       topSel.dataset.bound = '1';
@@ -840,145 +809,13 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
       };
     }
 
-    // 2. Reemplazar el boton individual por un desplegable (5 / 10 / 25) junto a Copiar Ejemplo
-    const copyBtn = document.getElementById('btn-copy-bop-example');
-    if (copyBtn && copyBtn.parentElement) {
-      const oldSingleBtn = document.getElementById('btn-export-single-bop-examples');
-      if (oldSingleBtn) oldSingleBtn.remove();
+    // Eliminar boton morado "Exportar Opcode" si existe
+    const singleSel = document.getElementById('sel-export-single-bop-examples');
+    if (singleSel) singleSel.remove();
+    const singleBtn = document.getElementById('btn-export-single-bop-examples');
+    if (singleBtn) singleBtn.remove();
 
-      if (!document.getElementById('sel-export-single-bop-examples')) {
-        const sel = document.createElement('select');
-        sel.id = 'sel-export-single-bop-examples';
-        sel.style.cssText = 'padding:2px 6px;font-size:11px;background:#161b22;border:1px solid #a371f7;color:#d2a8ff;font-weight:bold;border-radius:6px;cursor:pointer;outline:none;margin-right:6px;';
-        [
-          ['', '📥 Exportar Opcode ▾'],
-          ['5', '5 ejemplos (.txt)'],
-          ['10', '10 ejemplos (.txt)'],
-          ['25', '25 ejemplos (.txt)']
-        ].forEach(([v, label]) => {
-          const opt = document.createElement('option');
-          opt.value = v;
-          opt.textContent = label;
-          sel.appendChild(opt);
-        });
-        sel.onchange = () => {
-          const lim = sel.value;
-          sel.selectedIndex = 0;
-          if (!lim) return;
-          const bStr = window._currentBuildOpStr || '';
-          const opStr = window._currentSelectedBopOpcode || '';
-          if (!bStr || !opStr) {
-            alert('Selecciona primero un opcode de la lista de la izquierda.');
-            return;
-          }
-          window.location.href = `/api/build-opcode-examples?build=${encodeURIComponent(bStr)}&opcode=${encodeURIComponent(opStr)}&limit=${encodeURIComponent(lim)}`;
-        };
-        copyBtn.parentElement.insertBefore(sel, copyBtn);
-      }
-    }
+    // Inyectar checkboxes en la tabla
+    enhanceBuildOpcodeTableCheckboxes();
   }, 250);
 })();
-(function () {
-    if (window._hideAiGuessedOpcodes === undefined) {
-      window._hideAiGuessedOpcodes = true;
-    }
-
-    function extractOpFromRow(tr) {
-      if (tr.dataset.op) return tr.dataset.op.trim();
-      const td = tr.querySelector('td');
-      if (!td) return '';
-      const m = (td.textContent || '').trim().match(/^([A-Z0-9_]+)/i);
-      return m ? m[1] : '';
-    }
-
-    function applyGuessedBadgesAndFilter() {
-      const modal = document.getElementById('build-opcodes-modal');
-      if (!modal || modal.style.display === 'none') return;
-
-      const refBtn = document.getElementById('btn-refresh-build-op-modal');
-      if (refBtn && refBtn.parentElement && !document.getElementById('btn-toggle-hide-guessed')) {
-        const toggleBtn = document.createElement('button');
-        toggleBtn.id = 'btn-toggle-hide-guessed';
-        toggleBtn.type = 'button';
-        toggleBtn.className = 'secondary';
-        toggleBtn.style.cssText = 'padding:4px 10px;font-size:12px;border-color:#a371f7;color:#d2a8ff;font-weight:bold;';
-        const syncBtnVisual = () => {
-          toggleBtn.textContent = window._hideAiGuessedOpcodes
-            ? '\u{1F441}\u{FE0F} Mostrar Adivinados'
-            : '\u{1F441}\u{FE0F} Esconder Adivinados';
-          toggleBtn.style.background = window._hideAiGuessedOpcodes ? 'rgba(163,113,247,0.22)' : 'transparent';
-        };
-        syncBtnVisual();
-        toggleBtn.onclick = () => {
-          window._hideAiGuessedOpcodes = !window._hideAiGuessedOpcodes;
-          syncBtnVisual();
-          applyGuessedBadgesAndFilter();
-          const modal = document.getElementById('build-opcodes-modal');
-          const rows = modal ? Array.from(modal.querySelectorAll('tr.build-op-row')) : [];
-          const sample = rows.slice(0, 5).map(tr => ({
-            build: tr.dataset.build,
-            op: tr.dataset.op,
-            info: window.WPP_AI_GUESS?.getGuessedInfo(tr.dataset.build, tr.dataset.op)
-          }));
-          console.log('[AI-DEBUG] hide=', window._hideAiGuessedOpcodes, 'totalRows=', rows.length, 'sample=', sample);
-        };
-        refBtn.parentElement.insertBefore(toggleBtn, refBtn);
-      }
-
-      const fallbackBuild = window._currentBuildOpStr || (modal.querySelector('h3')?.textContent || '');
-      const hasApi = window.WPP_AI_GUESS && typeof window.WPP_AI_GUESS.getGuessedInfo === 'function';
-      if (!hasApi) return;
-
-      modal.querySelectorAll('tr.build-op-row').forEach(tr => {
-        const bStr = tr.dataset.build || fallbackBuild;
-        const opCode = extractOpFromRow(tr);
-        const info = window.WPP_AI_GUESS.getGuessedInfo(bStr, opCode);
-        const isGuessed = !!(info && info.isGuessed);
-
-        if (isGuessed && !tr.dataset.aiDecorated) {
-          tr.dataset.aiDecorated = '1';
-          const firstTd = tr.querySelector('td');
-          if (firstTd) {
-            const isNumeric = /^\d+$/.test(opCode);
-            const nameTag = (isNumeric && info.guessedName)
-              ? ` <span style="color:#d2a8ff;font-weight:normal;">(${info.guessedName})</span>`
-              : '';
-            const badge = ` <span style="display:inline-block;margin-left:5px;padding:1px 5px;font-size:10px;background:rgba(163,113,247,0.2);border:1px solid rgba(163,113,247,0.55);color:#d2a8ff;border-radius:4px;vertical-align:middle;">\u{1F916} AI</span>`;
-            if (/<span[^>]*>\(0x[0-9A-Fa-f]+\)<\/span>/.test(firstTd.innerHTML)) {
-              firstTd.innerHTML = firstTd.innerHTML.replace(
-                /(<span[^>]*>\(0x[0-9A-Fa-f]+\)<\/span>)/,
-                `${nameTag} $1${badge}`
-              );
-            } else {
-              firstTd.insertAdjacentHTML('beforeend', `${nameTag}${badge}`);
-            }
-          }
-        }
-
-        if (window._hideAiGuessedOpcodes && isGuessed) {
-          tr.style.setProperty('display', 'none', 'important');
-        } else {
-          tr.style.removeProperty('display');
-        }
-      });
-    }
-
-    window._getExcludedGuessedOpcodesParam = function () {
-      if (!window._hideAiGuessedOpcodes) return '';
-      const modal = document.getElementById('build-opcodes-modal');
-      const fallbackBuild = window._currentBuildOpStr || (modal?.querySelector('h3')?.textContent || '');
-      const hasApi = window.WPP_AI_GUESS && typeof window.WPP_AI_GUESS.getGuessedInfo === 'function';
-      if (!hasApi || !modal) return '';
-      const guessed = [];
-      modal.querySelectorAll('tr.build-op-row').forEach(tr => {
-        const bStr = tr.dataset.build || fallbackBuild;
-        const opCode = extractOpFromRow(tr);
-        if (window.WPP_AI_GUESS.getGuessedInfo(bStr, opCode)?.isGuessed) {
-          guessed.push(opCode);
-        }
-      });
-      return guessed.length ? `&exclude_opcodes=${encodeURIComponent(guessed.join(','))}` : '';
-    };
-
-    setInterval(applyGuessedBadgesAndFilter, 200);
-  })();
