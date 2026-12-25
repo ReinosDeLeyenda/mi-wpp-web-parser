@@ -930,7 +930,7 @@ def get_build_opcode_example(build: str, opcode: str, kind: str = ""):
 
 
 @telemetry_router.get("/api/export-build-examples/{build}")
-def export_build_category_examples(build: str, per_opcode: int = 5):
+def export_build_category_examples(build: str, per_opcode: int = 5, exclude_opcodes: str = ""):
     import sqlite3, re, json
     from fastapi.responses import PlainTextResponse
     from parser_engine import load_packets_list_on_demand
@@ -947,9 +947,12 @@ def export_build_category_examples(build: str, per_opcode: int = 5):
     op_items = cached_data.get("opcodes") or []
     cached_examples = cached_data.get("examples") or {}
 
+    excluded_set = {x.strip() for x in (exclude_opcodes or "").split(",") if x.strip()}
     target_ops = [
         item["opcode"] for item in op_items
-        if item.get("opcode") and (item.get("errors", 0) + item.get("no_struct", 0) + item.get("skipped", 0)) > 0
+        if item.get("opcode")
+        and item["opcode"] not in excluded_set
+        and (item.get("errors", 0) + item.get("no_struct", 0) + item.get("skipped", 0)) > 0
     ][:35]
     target_set = set(target_ops)
 

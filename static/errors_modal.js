@@ -724,7 +724,16 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
     selEl.options[0].textContent = `⏳ Generando (${perOp}/op)...`;
     selEl.selectedIndex = 0;
     try {
-      const r = await fetch(`/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}`);
+      let exclParam = '';
+      if (window._hideAiGuessedOpcodes && window.WPP_AI_GUESS && typeof window.WPP_AI_GUESS.getGuessedInfo === 'function') {
+        const guessedOps = (window._currentBuildOpsList || [])
+          .map(o => o.opcode)
+          .filter(op => window.WPP_AI_GUESS.getGuessedInfo(buildStr, op)?.isGuessed);
+        if (guessedOps.length) {
+          exclParam = `&exclude_opcodes=${encodeURIComponent(guessedOps.join(','))}`;
+        }
+      }
+      const r = await fetch(`/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}${exclParam}`);
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -869,7 +878,7 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
 })();
 
 (function () {
-  window._hideAiGuessedOpcodes = false;
+  window._hideAiGuessedOpcodes = true;
 
   function applyGuessedBadgesAndFilter() {
     const modal = document.getElementById('build-opcodes-modal');
@@ -883,7 +892,8 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
       toggleBtn.type = 'button';
       toggleBtn.className = 'secondary';
       toggleBtn.style.cssText = 'padding:4px 10px;font-size:12px;border-color:#a371f7;color:#d2a8ff;font-weight:bold;';
-      toggleBtn.textContent = '\u{1F441}\u{FE0F} Esconder Adivinados';
+      toggleBtn.textContent = '\u{1F441}\u{FE0F} Mostrar Adivinados';
+      toggleBtn.style.background = 'rgba(163,113,247,0.22)';
       toggleBtn.onclick = () => {
         window._hideAiGuessedOpcodes = !window._hideAiGuessedOpcodes;
         toggleBtn.textContent = window._hideAiGuessedOpcodes
