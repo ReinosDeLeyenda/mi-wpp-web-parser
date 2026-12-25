@@ -98,6 +98,57 @@
     return { bytes: g, formatted: formatWowGuid(g), offset: offset + 8 };
   }
 
+
+  function readPackedGuid128(bytes, offset) {
+    if (offset + 2 > bytes.length) return null;
+    const lowMask = bytes[offset++];
+    const highMask = bytes[offset++];
+    const lowBytes = new Uint8Array(8);
+    const highBytes = new Uint8Array(8);
+    for (let i = 0; i < 8; i++) {
+      if (lowMask & (1 << i)) {
+        if (offset >= bytes.length) return null;
+        lowBytes[i] = bytes[offset++];
+      }
+    }
+    for (let i = 0; i < 8; i++) {
+      if (highMask & (1 << i)) {
+        if (offset >= bytes.length) return null;
+        highBytes[i] = bytes[offset++];
+      }
+    }
+    const low64 = bytesToBigInt64(lowBytes);
+    const high64 = bytesToBigInt64(highBytes);
+    if (low64 === 0n && high64 === 0n) {
+      return { formatted: "Empty (0x0)", offset };
+    }
+    const highHex = high64.toString(16).toUpperCase().padStart(16, "0");
+    const lowHex = low64.toString(16).toUpperCase().padStart(16, "0");
+    const guidType = Number((high64 >> 58n) & 0x3Fn);
+    const typeNames = {
+      0: "Null", 1: "Uniq", 2: "Player", 3: "Item", 4: "WorldTransaction",
+      5: "StaticDoor", 6: "Transport", 7: "Conversation", 8: "Creature",
+      9: "Vehicle", 10: "Pet", 11: "GameObject", 12: "DynamicObject",
+      13: "AreaTrigger", 14: "Corpse", 15: "LootObject", 16: "SceneObject",
+      17: "Scenario", 18: "AIGroup", 19: "DynamicDoor", 20: "ClientActor",
+      21: "Vignette", 22: "CallForHelp", 23: "AIResource", 24: "AILock",
+      25: "AILockTicket", 26: "ChatChannel", 27: "Party", 28: "Guild",
+      29: "WowAccount", 30: "BNetAccount", 31: "GMTask", 32: "MobileSession",
+      33: "RaidGroup", 34: "Spell", 35: "Mail", 36: "WebObj", 37: "LFGObject",
+      38: "LFGTicket", 39: "ChatChannel", 40: "Character", 41: "GlobalAccount",
+      42: "CommerceAccount", 43: "Auction", 44: "Artisan", 45: "Follower",
+      46: "ChallengeMode", 47: "FollowerAbility", 48: "WorldState", 49: "Warband"
+    };
+    const tName = typeNames[guidType] || `Type_${guidType}`;
+    const realmId = Number((high64 >> 42n) & 0x1FFFn);
+    const entry = Number((high64 >> 6n) & 0x7FFFFFn);
+    const extra = entry > 0 ? `, Entry: ${entry}` : "";
+    return {
+      formatted: `${tName}-${realmId}-${lowHex} (High: 0x${highHex}${extra})`,
+      offset
+    };
+  }
+
   function extractHex(text) {
     if (!text) return null;
     const pipeRows = text.match(/^\s*\|\s*([0-9A-Fa-f]{2}(?:\s+[0-9A-Fa-f]{2})+)\s*\|[^|\r\n]*\|/gm);
