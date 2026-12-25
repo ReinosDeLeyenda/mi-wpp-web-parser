@@ -267,4 +267,45 @@
     const mOp = txt.match(/0x[0-9A-Fa-f]{2,4}/);
     resolveAiGuessForContainer(pktEl, pageCtx, fileId, "", pktNum, mOp ? mOp[0] : "");
   });
+
+  // Catalogo de opcodes resueltos por AI Guess y nombres reales de opcodes numericos por build
+  const GUESSED_CATALOG = {
+    "16057": {
+      "SMSG_SPELL_GO": "SMSG_SPELL_GO",
+      "SMSG_SPELL_START": "SMSG_SPELL_START",
+      "SMSG_UPDATE_OBJECT": "SMSG_UPDATE_OBJECT",
+      "SMSG_CHAT": "SMSG_CHAT",
+      "2370": "SMSG_ON_MONSTER_MOVE",
+      "2548": "SMSG_SPELL_NON_MELEE_DAMAGE_LOG",
+      "2134": "SMSG_SPELL_HEAL_LOG",
+      "3279": "SMSG_SPELL_ENERGIZE_LOG",
+      "3134": "SMSG_POWER_UPDATE",
+      "2317": "SMSG_ATTACKER_STATE_UPDATE",
+      "2120": "SMSG_HIGHEST_THREAT_UPDATE",
+      "304": "CMSG_MOVE_HEARTBEAT",
+      "1008": "CMSG_MOVE_START_FORWARD",
+      "1016": "CMSG_MOVE_STOP",
+      "1060": "CMSG_MOVE_START_STRAFE_LEFT",
+      "1109": "CMSG_MOVE_SET_FACING",
+      "1245": "CMSG_MOVE_JUMP",
+      "1273": "CMSG_MOVE_FALL_LAND",
+      "1461": "CMSG_MOVE_START_TURN_LEFT",
+      "1622": "CMSG_MOVE_STOP_TURN"
+    },
+    "16357": {
+      "SMSG_PLAY_SPELL_VISUAL_KIT": "SMSG_PLAY_SPELL_VISUAL_KIT"
+    }
+  };
+
+  window.WPP_AI_GUESS.getGuessedInfo = function (buildStr, opcodeStr) {
+    const b = String(buildStr || "").trim();
+    const op = String(opcodeStr || "").trim();
+    const map = GUESSED_CATALOG[b];
+    if (!map) return null;
+    if (map[op]) return { isGuessed: true, guessedName: map[op] };
+    const cleanNum = op.replace(/^OP_/i, "");
+    if (map[cleanNum]) return { isGuessed: true, guessedName: map[cleanNum] };
+    return null;
+  };
+
 })();

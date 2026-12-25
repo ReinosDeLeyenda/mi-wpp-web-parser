@@ -867,3 +867,68 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
     }
   }, 250);
 })();
+
+(function () {
+  window._hideAiGuessedOpcodes = false;
+
+  function applyGuessedBadgesAndFilter() {
+    const modal = document.getElementById('build-opcodes-modal');
+    if (!modal || modal.style.display === 'none') return;
+
+    // 1. Insertar boton "Esconder Adivinados" junto a Reanalizar si no existe
+    const refBtn = document.getElementById('btn-refresh-build-op-modal');
+    if (refBtn && refBtn.parentElement && !document.getElementById('btn-toggle-hide-guessed')) {
+      const toggleBtn = document.createElement('button');
+      toggleBtn.id = 'btn-toggle-hide-guessed';
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'secondary';
+      toggleBtn.style.cssText = 'padding:4px 10px;font-size:12px;border-color:#a371f7;color:#d2a8ff;font-weight:bold;';
+      toggleBtn.textContent = '\u{1F441}\u{FE0F} Esconder Adivinados';
+      toggleBtn.onclick = () => {
+        window._hideAiGuessedOpcodes = !window._hideAiGuessedOpcodes;
+        toggleBtn.textContent = window._hideAiGuessedOpcodes
+          ? '\u{1F441}\u{FE0F} Mostrar Adivinados'
+          : '\u{1F441}\u{FE0F} Esconder Adivinados';
+        toggleBtn.style.background = window._hideAiGuessedOpcodes ? 'rgba(163,113,247,0.22)' : 'transparent';
+        applyGuessedBadgesAndFilter();
+      };
+      refBtn.parentElement.insertBefore(toggleBtn, refBtn);
+    }
+
+    // 2. Decorar filas de la tabla y filtrar si esta activo "Esconder Adivinados"
+    const buildStr = window._currentBuildOpStr || '';
+    const rows = modal.querySelectorAll('tr.build-op-row');
+    rows.forEach(tr => {
+      const opCode = tr.dataset.op || '';
+      const info = (window.WPP_AI_GUESS && typeof window.WPP_AI_GUESS.getGuessedInfo === 'function')
+        ? window.WPP_AI_GUESS.getGuessedInfo(buildStr, opCode)
+        : null;
+
+      const isGuessed = !!(info && info.isGuessed);
+      if (isGuessed && !tr.dataset.aiDecorated) {
+        tr.dataset.aiDecorated = '1';
+        const firstTd = tr.querySelector('td');
+        if (firstTd) {
+          const isNumeric = /^\d+$/.test(opCode);
+          const nameTag = (isNumeric && info.guessedName)
+            ? ` <span style="color:#d2a8ff;font-weight:normal;">(${info.guessedName})</span>`
+            : '';
+          const badge = ` <span style="display:inline-block;margin-left:5px;padding:1px 5px;font-size:10px;background:rgba(163,113,247,0.2);border:1px solid rgba(163,113,247,0.55);color:#d2a8ff;border-radius:4px;vertical-align:middle;">\u{1F916} AI</span>`;
+          // Insertar justo antes del span del hex "(0x....)"
+          firstTd.innerHTML = firstTd.innerHTML.replace(
+            /(<span[^>]*>\(0x[0-9A-Fa-f]+\)<\/span>)/,
+            `${nameTag} $1${badge}`
+          );
+        }
+      }
+
+      if (window._hideAiGuessedOpcodes && isGuessed) {
+        tr.style.display = 'none';
+      } else {
+        tr.style.display = '';
+      }
+    });
+  }
+
+  setInterval(applyGuessedBadgesAndFilter, 250);
+})();
