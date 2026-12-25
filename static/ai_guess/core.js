@@ -64,6 +64,34 @@
     return { bytes: g, formatted: formatWowGuid(g), offset };
   }
 
+
+  function readGuid128(bytes, offset) {
+    if (offset + 2 > bytes.length) return null;
+    const loMask = bytes[offset++];
+    const hiMask = bytes[offset++];
+    let lo = 0n, hi = 0n;
+    for (let i = 0; i < 8; i++) {
+      if (loMask & (1 << i)) {
+        if (offset >= bytes.length) return null;
+        lo |= BigInt(bytes[offset++]) << BigInt(i * 8);
+      }
+    }
+    for (let i = 0; i < 8; i++) {
+      if (hiMask & (1 << i)) {
+        if (offset >= bytes.length) return null;
+        hi |= BigInt(bytes[offset++]) << BigInt(i * 8);
+      }
+    }
+    const typeId = Number((hi >> 58n) & 0x3Fn);
+    const entry = Number((lo >> 32n) & 0xFFFFFFn);
+    const low = Number(lo & 0xFFFFFFFFn);
+    const hex128 = "0x" + hi.toString(16).toUpperCase().padStart(16, "0") + lo.toString(16).toUpperCase().padStart(16, "0");
+    const typeNames = { 2: "Player", 4: "Item", 8: "Creature", 9: "Pet", 10: "GameObject", 11: "DynamicObject", 12: "Corpse", 16: "Spell" };
+    const tName = typeNames[typeId] || `Type_${typeId}`;
+    const info = entry > 0 ? `${tName}, Entry: ${entry}, Low: ${low}` : `${tName}, Low: ${low}`;
+    return { hex: hex128, formatted: `${hex128} (${info})`, offset };
+  }
+
   function readFullGuid(bytes, offset) {
     if (offset + 8 > bytes.length) return null;
     const g = bytes.slice(offset, offset + 8);
@@ -128,7 +156,7 @@
       }
     }
 
-    const mBuild = text.match(/\b(16057|16357|\d{5})\b/);
+    const mBuild = text.match(/(?:_|\b)(16057|16357|49345|\d{5})(?:_|\b)/);
     const build = mBuild ? mBuild[1] : "";
     let version = "";
     if (build) {
@@ -182,7 +210,7 @@
   refreshGuessedCatalog();
 
   window.WPP_AI_GUESS = {
-    helpers: { readU32, readU16, readI32, readF32, bytesToBigInt64, formatWowGuid, readPackedGuid, readFullGuid },
+    helpers: { readU32, readU16, readI32, readF32, bytesToBigInt64, formatWowGuid, readPackedGuid, readFullGuid, readGuid128 },
     refreshCatalog: refreshGuessedCatalog,
     register(version, build, dir, opcode, parserObj) {
       PARSERS[`${version}/${build}/${dir}/${opcode}`] = parserObj;
