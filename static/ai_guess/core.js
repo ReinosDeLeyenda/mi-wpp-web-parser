@@ -10,6 +10,15 @@
     return ((bytes[off]) | (bytes[off + 1] << 8)) >>> 0;
   }
 
+  function readI32(bytes, off) {
+    return ((bytes[off]) | (bytes[off + 1] << 8) | (bytes[off + 2] << 16) | (bytes[off + 3] << 24)) | 0;
+  }
+
+  function readF32(bytes, off) {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset + off, 4);
+    return dv.getFloat32(0, true);
+  }
+
   function bytesToBigInt64(bytes) {
     let val = 0n;
     for (let i = 7; i >= 0; i--) {
@@ -35,7 +44,7 @@
     } else if (highType === 0xF11 || highType === 0xF51) {
       return `${hexStr} (Type: GameObject, Entry: ${Number((guid >> 24n) & 0xFFFFFFn)}, Low: ${Number(guid & 0xFFFFFFn)})`;
     } else if (topByte <= 0x0F) {
-      return `${hexStr} (Type: Player, Low: ${(guid & 0x00FFFFFFFFFFFFFFn).toString()})`;
+      return `${hexStr} (Type: Player, Low: ${Number(guid & 0xFFFFFFFFn)})`;
     } else if (topByte >= 0x40 && topByte <= 0x4F) {
       return `${hexStr} (Type: Item, Low: ${(guid & 0x00FFFFFFFFFFFFFFn).toString()})`;
     }
@@ -107,9 +116,18 @@
   }
 
   function detectMeta(text) {
-    const mOp = text.match(/\b((?:SMSG|CMSG)_[A-Z0-9_]+)\b/);
-    const opcode = mOp ? mOp[1] : "";
-    const dir = opcode.startsWith("CMSG_") ? "CMSG" : "SMSG";
+    const mNamed = text.match(/\b((?:SMSG|CMSG)_[A-Z0-9_]+)\b/);
+    let opcode = mNamed ? mNamed[1] : "";
+    let dir = opcode.startsWith("CMSG_") ? "CMSG" : "SMSG";
+
+    if (!opcode) {
+      const mNumOp = text.match(/(?:ServerToClient|ClientToServer|Opcode)\s*:\s*(\d{2,5})\b/i);
+      if (mNumOp) {
+        opcode = "OP_" + mNumOp[1];
+        dir = /ClientToServer/i.test(text) ? "CMSG" : "SMSG";
+      }
+    }
+
     const mBuild = text.match(/\b(16057|16357|\d{5})\b/);
     const build = mBuild ? mBuild[1] : "";
     let version = "";
@@ -140,7 +158,7 @@
 
     return new Promise((resolve) => {
       const s = document.createElement("script");
-      s.src = `/static/ai_guess/${key}.js?v=2`;
+      s.src = `/static/ai_guess/${key}.js?v=7`;
       s.onload = () => resolve(!!PARSERS[key]);
       s.onerror = () => resolve(false);
       document.head.appendChild(s);
@@ -148,7 +166,7 @@
   }
 
   window.WPP_AI_GUESS = {
-    helpers: { readU32, readU16, bytesToBigInt64, formatWowGuid, readPackedGuid, readFullGuid },
+    helpers: { readU32, readU16, readI32, readF32, bytesToBigInt64, formatWowGuid, readPackedGuid, readFullGuid },
     register(version, build, dir, opcode, parserObj) {
       PARSERS[`${version}/${build}/${dir}/${opcode}`] = parserObj;
     }
@@ -187,6 +205,12 @@
     if (!meta.opcode) return;
 
     containerEl.dataset.aiChecking = "1";
+    const loaderEl = document.createElement("div");
+    loaderEl.className = "wpp-ai-guess-loading";
+    loaderEl.style.cssText = "margin:6px 10px 10px 10px;background:rgba(163,113,247,0.08);border:1px dashed rgba(163,113,247,0.45);border-left:4px solid #a371f7;border-radius:8px;padding:8px 14px;font-family:monospace;font-size:12px;color:#d2a8ff;white-space:normal;";
+    loaderEl.textContent = `\u{23F3} AI Guess: Analizando paquete (${meta.opcode})...`;
+    containerEl.appendChild(loaderEl);
+
     try {
       const loaded = await ensureModuleLoaded(meta.version, meta.build, meta.dir, meta.opcode);
       const hasAnyParser = loaded || Object.values(PARSERS).some(p => p.opcode === meta.opcode);
@@ -194,6 +218,7 @@
 
       let bytes = extractHex(rawText);
       if (!bytes && (fileId || filename) && pktNum !== "") {
+        loaderEl.textContent = `\u{23F3} AI Guess: Extrayendo bytes crudos del sniff para ${meta.opcode}...`;
         const q = fileId ? `file_id=${encodeURIComponent(fileId)}` : `filename=${encodeURIComponent(filename)}`;
         const r = await fetch(`/api/packet-raw-hex?${q}&packet_number=${encodeURIComponent(pktNum)}&opcode_hex=${encodeURIComponent(opcodeHex || "")}`);
         if (r.ok) {
@@ -212,6 +237,7 @@
         }
       }
     } finally {
+      loaderEl.remove();
       delete containerEl.dataset.aiChecking;
     }
   }

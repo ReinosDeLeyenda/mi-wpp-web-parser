@@ -517,7 +517,12 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
         '<h3 style="margin:0;font-size:17px;color:#58a6ff;">Opcodes con Skipped, Errores y Sin Estructura — Build ' + buildStr + '</h3>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-          '<button id="btn-export-build-examples" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#3fb950;color:#3fb950;font-weight:bold;">Exportar Ejemplos (.txt)</button>' +
+          '<select id="sel-export-build-examples" style="padding:4px 8px;font-size:12px;background:#161b22;border:1px solid #3fb950;color:#3fb950;font-weight:bold;border-radius:6px;cursor:pointer;outline:none;">' +
+              '<option value="">📥 Exportar Build (por Opcode) ▾</option>' +
+              '<option value="5">5 ejemplos por opcode (.txt)</option>' +
+              '<option value="10">10 ejemplos por opcode (.txt)</option>' +
+              '<option value="25">25 ejemplos por opcode (.txt)</option>' +
+            '</select>' +
           '<button id="btn-refresh-build-op-modal" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#d29922;color:#d29922;">Reanalizar</button>' +
           '<button id="btn-close-build-op-modal" class="secondary" style="padding:4px 12px;">Cerrar</button>' +
         '</div>' +
@@ -711,27 +716,154 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
   };
 })();
 
+(function () {
+  async function triggerBuildMassExport(buildStr, perOp, selEl) {
+    if (!buildStr || !perOp) return;
+    const origText = selEl.options[0].textContent;
+    selEl.disabled = true;
+    selEl.options[0].textContent = `⏳ Generando (${perOp}/op)...`;
+    selEl.selectedIndex = 0;
+    try {
+      const r = await fetch(`/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}`);
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ejemplos_build_${buildStr}_${perOp}_por_opcode.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      alert('Error exportando ejemplos: ' + e);
+    } finally {
+      selEl.disabled = false;
+      selEl.options[0].textContent = origText;
+    }
+  }
+
+  setInterval(() => {
+    // 1. Conectar desplegable masivo de la cabecera
+    const topSel = document.getElementById('sel-export-build-examples');
+    if (topSel && !topSel.dataset.bound) {
+      topSel.dataset.bound = '1';
+      topSel.onchange = () => {
+        const val = topSel.value;
+        if (val) triggerBuildMassExport(window._currentBuildOpStr || '', val, topSel);
+      };
+    }
+
+    // 2. Reemplazar el boton individual por un desplegable (5 / 10 / 25) junto a Copiar Ejemplo
+    const copyBtn = document.getElementById('btn-copy-bop-example');
+    if (copyBtn && copyBtn.parentElement) {
+      const oldSingleBtn = document.getElementById('btn-export-single-bop-examples');
+      if (oldSingleBtn) oldSingleBtn.remove();
+
+      if (!document.getElementById('sel-export-single-bop-examples')) {
+        const sel = document.createElement('select');
+        sel.id = 'sel-export-single-bop-examples';
+        sel.style.cssText = 'padding:2px 6px;font-size:11px;background:#161b22;border:1px solid #a371f7;color:#d2a8ff;font-weight:bold;border-radius:6px;cursor:pointer;outline:none;margin-right:6px;';
+        [
+          ['', '📥 Exportar Opcode ▾'],
+          ['5', '5 ejemplos (.txt)'],
+          ['10', '10 ejemplos (.txt)'],
+          ['25', '25 ejemplos (.txt)']
+        ].forEach(([v, label]) => {
+          const opt = document.createElement('option');
+          opt.value = v;
+          opt.textContent = label;
+          sel.appendChild(opt);
+        });
+        sel.onchange = () => {
+          const lim = sel.value;
+          sel.selectedIndex = 0;
+          if (!lim) return;
+          const bStr = window._currentBuildOpStr || '';
+          const opStr = window._currentSelectedBopOpcode || '';
+          if (!bStr || !opStr) {
+            alert('Selecciona primero un opcode de la lista de la izquierda.');
+            return;
+          }
+          window.location.href = `/api/build-opcode-examples?build=${encodeURIComponent(bStr)}&opcode=${encodeURIComponent(opStr)}&limit=${encodeURIComponent(lim)}`;
+        };
+        copyBtn.parentElement.insertBefore(sel, copyBtn);
+      }
+    }
+  }, 250);
+})();
 
 (function () {
-  setInterval(() => {
-    const copyBtn = document.getElementById('btn-copy-bop-example');
-    if (!copyBtn || !copyBtn.parentElement || document.getElementById('btn-export-single-bop-examples')) return;
+  async function triggerBuildMassExport(buildStr, perOp, selEl) {
+    if (!buildStr || !perOp) return;
+    const origText = selEl.options[0].textContent;
+    selEl.disabled = true;
+    selEl.options[0].textContent = `⏳ Generando (${perOp}/op)...`;
+    selEl.selectedIndex = 0;
+    try {
+      const r = await fetch(`/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}`);
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ejemplos_build_${buildStr}_${perOp}_por_opcode.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      alert('Error exportando ejemplos: ' + e);
+    } finally {
+      selEl.disabled = false;
+      selEl.options[0].textContent = origText;
+    }
+  }
 
-    const btn = document.createElement('button');
-    btn.id = 'btn-export-single-bop-examples';
-    btn.type = 'button';
-    btn.className = 'secondary';
-    btn.style.cssText = 'padding:2px 8px;font-size:11px;border-color:#a371f7;color:#d2a8ff;font-weight:bold;margin-right:6px;';
-    btn.textContent = '\u{1F4E5} Exportar 5 Ejemplos';
-    btn.onclick = () => {
-      const bStr = window._currentBuildOpStr || '';
-      const opStr = window._currentSelectedBopOpcode || '';
-      if (!bStr || !opStr) {
-        alert('Selecciona primero un opcode de la lista de la izquierda.');
-        return;
+  setInterval(() => {
+    // 1. Conectar desplegable masivo de la cabecera
+    const topSel = document.getElementById('sel-export-build-examples');
+    if (topSel && !topSel.dataset.bound) {
+      topSel.dataset.bound = '1';
+      topSel.onchange = () => {
+        const val = topSel.value;
+        if (val) triggerBuildMassExport(window._currentBuildOpStr || '', val, topSel);
+      };
+    }
+
+    // 2. Reemplazar el boton individual por un desplegable (5 / 10 / 25) junto a Copiar Ejemplo
+    const copyBtn = document.getElementById('btn-copy-bop-example');
+    if (copyBtn && copyBtn.parentElement) {
+      const oldSingleBtn = document.getElementById('btn-export-single-bop-examples');
+      if (oldSingleBtn) oldSingleBtn.remove();
+
+      if (!document.getElementById('sel-export-single-bop-examples')) {
+        const sel = document.createElement('select');
+        sel.id = 'sel-export-single-bop-examples';
+        sel.style.cssText = 'padding:2px 6px;font-size:11px;background:#161b22;border:1px solid #a371f7;color:#d2a8ff;font-weight:bold;border-radius:6px;cursor:pointer;outline:none;margin-right:6px;';
+        [
+          ['', '📥 Exportar Opcode ▾'],
+          ['5', '5 ejemplos (.txt)'],
+          ['10', '10 ejemplos (.txt)'],
+          ['25', '25 ejemplos (.txt)']
+        ].forEach(([v, label]) => {
+          const opt = document.createElement('option');
+          opt.value = v;
+          opt.textContent = label;
+          sel.appendChild(opt);
+        });
+        sel.onchange = () => {
+          const lim = sel.value;
+          sel.selectedIndex = 0;
+          if (!lim) return;
+          const bStr = window._currentBuildOpStr || '';
+          const opStr = window._currentSelectedBopOpcode || '';
+          if (!bStr || !opStr) {
+            alert('Selecciona primero un opcode de la lista de la izquierda.');
+            return;
+          }
+          window.location.href = `/api/build-opcode-examples?build=${encodeURIComponent(bStr)}&opcode=${encodeURIComponent(opStr)}&limit=${encodeURIComponent(lim)}`;
+        };
+        copyBtn.parentElement.insertBefore(sel, copyBtn);
       }
-      window.location.href = `/api/build-opcode-examples?build=${encodeURIComponent(bStr)}&opcode=${encodeURIComponent(opStr)}&limit=5`;
-    };
-    copyBtn.parentElement.insertBefore(btn, copyBtn);
+    }
   }, 250);
 })();

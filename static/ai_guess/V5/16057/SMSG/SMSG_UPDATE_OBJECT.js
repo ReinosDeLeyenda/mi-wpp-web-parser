@@ -38,7 +38,7 @@ window.WPP_AI_GUESS.register("V5", "16057", "SMSG", "SMSG_UPDATE_OBJECT", {
       }
     }
 
-    fields.push(["Trailing Footer Uint32 (Bytes remaining: 4)", `${footerU32} (0x${footerU32.toString(16).toUpperCase().padStart(8, "0")} | ${tailHex})`]);
+    fields.push(["Packet Footer / Server Ack (Uint32)", `${footerU32} (0x${footerU32.toString(16).toUpperCase().padStart(8, "0")} | ${tailHex})`]);
 
     return {
       title: "SMSG_UPDATE_OBJECT (V5 / Build 16057)",
