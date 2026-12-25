@@ -1,73 +1,89 @@
 (function () {
-  async function applyGuestView() {
-    // 1. Si hay boton de Cerrar Sesion / Log Out / Mi Cuenta / Apagar, el usuario SI esta logueado
-    const hasLoggedUi = Array.from(document.querySelectorAll('button')).some(b =>
-      /Cerrar Sesión|Log Out|Déconnexion|Mi Cuenta|My Account|Mon Compte|Apagar|Shutdown|Éteindre/i.test(b.textContent || '')
-    );
-    if (hasLoggedUi) return;
+  let isAuth = undefined;
 
-    let loggedIn = false;
-    try {
-      const res = await fetch('/api/auth/me?t=' + Date.now(), { cache: 'no-store' });
-      if (res.ok) {
-        const d = await res.json();
-        if (d && (d.username || d.user || d.role || d.authenticated)) {
-          loggedIn = true;
-        }
+  function ensureLangDropdown() {
+    const actionsEl = document.getElementById('portal-top-actions');
+    if (!actionsEl || document.getElementById('portal-lang-dropdown')) return;
+
+    const cur = localStorage.getItem('wpp_lang') || 'es';
+    const sel = document.createElement('select');
+    sel.id = 'portal-lang-dropdown';
+    sel.style.cssText = 'background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:13px;cursor:pointer;outline:none;margin-right:8px;';
+    [
+      ['es', '🇪🇸 Español'],
+      ['en', '🇬🇧 English'],
+      ['fr', '🇫🇷 Français']
+    ].forEach(([code, label]) => {
+      const opt = document.createElement('option');
+      opt.value = code;
+      opt.textContent = label;
+      if (cur === code) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    sel.onchange = () => {
+      localStorage.setItem('wpp_lang', sel.value);
+      if (window.WPP_I18N && typeof window.WPP_I18N.setLanguage === 'function') {
+        window.WPP_I18N.setLanguage(sel.value);
       }
-    } catch (e) {}
+      window.location.reload();
+    };
+    actionsEl.insertBefore(sel, actionsEl.firstChild);
+  }
 
-    if (loggedIn) return;
+  function syncDomWithAuth() {
+    const isLanding = window.location.pathname === '/' || window.location.pathname === '/index.html';
+    if (!isLanding) return;
 
-    // Solo ocultar si realmente hay boton de Iniciar Sesion (usuario invitado)
-    const loginBtn = Array.from(document.querySelectorAll('button')).find(b =>
-      /Iniciar Sesión|Log In|Connexion/i.test(b.textContent || '')
-    );
-    if (!loginBtn) return;
+    ensureLangDropdown();
+    if (isAuth === undefined) return;
 
-    document.querySelectorAll('.hamb-item').forEach(el => {
-      const menu = el.parentElement;
-      if (menu) menu.style.display = 'none';
-    });
-    document.querySelectorAll('button').forEach(btn => {
-      const txt = (btn.textContent || '').trim();
-      if (txt === '☰' || txt === 'Apagar' || txt === 'Shutdown' || txt === 'Éteindre') {
-        btn.style.display = 'none';
-      }
-    });
+    const hamb = document.getElementById('nav-hamburger-wrap');
+    const grid = document.getElementById('portal-cards-grid');
 
-    const cards = Array.from(document.querySelectorAll('a[href], div[onclick]')).filter(el => {
-      const h2 = el.querySelector('h2');
-      return h2 && /Subir Sniffs|Upload Sniffs|Envoyer des Sniffs|Herramientas|Tools|Outils|Programas|Programs|Programmes|Buscar Sniffs|Search Sniffs|Rechercher des Sniffs/i.test(h2.textContent);
-    });
-
-    if (cards.length) {
-      const grid = cards[0].parentElement;
-      cards.forEach(card => {
-        const title = (card.querySelector('h2')?.textContent || '').trim();
-        const isUpload = /Subir Sniffs|Upload Sniffs|Envoyer des Sniffs/i.test(title);
-        if (!isUpload) {
-          card.style.display = 'none';
-        } else {
-          card.style.maxWidth = '380px';
-          card.style.width = '100%';
-          card.style.margin = '0 auto';
-        }
-      });
+    if (isAuth) {
+      document.documentElement.classList.remove('wpp-guest-mode');
+      if (hamb) hamb.style.setProperty('display', 'inline-flex', 'important');
+    } else {
+      document.documentElement.classList.add('wpp-guest-mode');
+      if (hamb) hamb.style.setProperty('display', 'none', 'important');
       if (grid) {
-        grid.style.display = 'flex';
-        grid.style.justifyContent = 'center';
+        Array.from(grid.children).forEach(card => {
+          const href = card.getAttribute('href') || '';
+          if (href === '/upload' || href.endsWith('/upload')) {
+            card.style.setProperty('display', 'flex', 'important');
+            card.style.setProperty('width', '100%', 'important');
+            card.style.setProperty('max-width', '340px', 'important');
+            card.style.setProperty('margin', '0 auto', 'important');
+          } else {
+            card.style.setProperty('display', 'none', 'important');
+          }
+        });
+        grid.style.setProperty('display', 'flex', 'important');
+        grid.style.setProperty('justify-content', 'center', 'important');
+        grid.style.setProperty('align-items', 'center', 'important');
       }
-    }
-
-    const sel = document.getElementById('wpp-lang-switcher');
-    if (sel && loginBtn.parentElement && sel.parentElement !== loginBtn.parentElement) {
-      loginBtn.parentElement.insertBefore(sel, loginBtn);
     }
   }
 
-  window.addEventListener('DOMContentLoaded', () => {
-    applyGuestView();
-    setTimeout(applyGuestView, 300);
-  });
+  async function initGuestGuard() {
+    try {
+      const r = await fetch('/api/auth/status', { cache: 'no-store' });
+      const d = r.ok ? await r.json() : {};
+      isAuth = !!(d && d.authenticated);
+    } catch (e) {
+      isAuth = false;
+    }
+    syncDomWithAuth();
+  }
+
+  const obs = new MutationObserver(() => syncDomWithAuth());
+  if (document.body) {
+    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+  } else {
+    document.addEventListener('DOMContentLoaded', () => {
+      obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+    });
+  }
+
+  initGuestGuard();
 })();

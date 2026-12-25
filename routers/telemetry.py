@@ -930,53 +930,104 @@ def get_build_opcode_example(build: str, opcode: str, kind: str = ""):
 
 
 @telemetry_router.get("/api/export-build-examples/{build}")
-def export_build_category_examples(build: str):
+def export_build_category_examples(build: str, per_opcode: int = 5):
+    import sqlite3, re, json
     from fastapi.responses import PlainTextResponse
+    from parser_engine import load_packets_list_on_demand
 
-    data = _analyze_build_opcodes_and_examples(build)
-    cat_ex = data.get("category_examples") or {"errors": [], "skipped": [], "no_struct": []}
+    cached_data = {}
+    try:
+        c_cache = get_db()
+        row_c = c_cache.execute("SELECT payload_json FROM build_opcode_cache WHERE build = ?", (build,)).fetchone()
+        if row_c and row_c["payload_json"]:
+            cached_data = json.loads(row_c["payload_json"])
+    except Exception:
+        pass
 
-    # Si viene de una cache antigua sin category_examples, reconstruirlo al instante desde data["examples"]
-    if not any(cat_ex.values()) and data.get("examples"):
-        for ex_item in data["examples"].values():
-            k = ex_item.get("kind", "")
-            if k in cat_ex and len(cat_ex[k]) < 5:
-                cat_ex[k].append(ex_item)
+    op_items = cached_data.get("opcodes") or []
+    cached_examples = cached_data.get("examples") or {}
 
-    lines = [
-        "====================================================================",
-        f" INFORME DE PAQUETES CON INCIDENCIAS - BUILD {build}",
-        f" Sniffs muestreados: {data.get('scanned_files', 0)}",
-        "====================================================================",
+    target_ops = [
+        item["opcode"] for item in op_items
+        if item.get("opcode") and (item.get("errors", 0) + item.get("no_struct", 0) + item.get("skipped", 0)) > 0
+    ][:35]
+    target_set = set(target_ops)
+
+    by_opcode = {op: [] for op in target_ops}
+    seen_sigs = {op: set() for op in target_ops}
+
+    # 1. Precargar al instante los ejemplos que ya esten en cache
+    for k_ex, ex_obj in cached_examples.items():
+        op = ex_obj.get("opcode")
+        if op in by_opcode and len(by_opcode[op]) < per_opcode:
+            ptxt = ex_obj.get("packet_text") or ""
+            if ptxt:
+                idx = len(by_opcode[op]) + 1
+                hdr = f"--- Ejemplo #{idx} | Opcode: {op} ({ex_obj.get('hex', '')}) | Archivo: {ex_obj.get('source_file', '')} ---"
+                by_opcode[op].append(f"{hdr}\n{ptxt.strip()}")
+                seen_sigs[op].add((len(ptxt) // 30,))
+
+    # 2. Completar hasta 5 ejemplos por opcode desde los primeros 2 sniffs de esa build (maximo 15k paquetes)
+    if target_set:
+        conn = sqlite3.connect("sniffs.db")
+        rows = conn.execute(
+            "SELECT id, filename FROM sniff_files WHERE filename LIKE ? OR patch LIKE ? ORDER BY id ASC LIMIT 2",
+            (f"%{build}%", f"%{build}%")
+        ).fetchall()
+        conn.close()
+
+        for fid, fname in rows:
+            if all(len(by_opcode[op]) >= per_opcode for op in target_ops):
+                break
+            try:
+                pkts = load_packets_list_on_demand(fid)
+            except Exception:
+                continue
+            for p in pkts[:15000]:
+                op = p.get("opcode")
+                if op not in target_set or len(by_opcode[op]) >= per_opcode:
+                    continue
+                payload = p.get("payload") or ""
+                if not re.search(r"Packet not fully read|Errors|Raw Data|\|\s*[0-9A-Fa-f]{2}\s+[0-9A-Fa-f]{2}", payload, re.I):
+                    continue
+                m_len = re.search(r"Length:\s*(\d+)", payload)
+                sig = (m_len.group(1) if m_len else "", len(payload) // 30)
+                if sig in seen_sigs[op]:
+                    continue
+                seen_sigs[op].add(sig)
+                idx = len(by_opcode[op]) + 1
+                hdr = f"--- Ejemplo #{idx} | Opcode: {op} ({p.get('opcode_hex', '')}) | Archivo: {fname} ---"
+                by_opcode[op].append(f"{hdr}\n{payload.strip()}")
+
+    out_lines = [
+        "======================================================================",
+        f" EXPORTACION MASIVA POR OPCODE — BUILD {build} (hasta {per_opcode} ejemplos/opcode)",
+        "======================================================================",
         ""
     ]
 
-    labels = [
-        ("errors", "1. ERRORES DE PARSEO (Max. 5 ejemplos)"),
-        ("skipped", "2. PAQUETES IGNORADOS / SKIPPED (Max. 5 ejemplos)"),
-        ("no_struct", "3. SIN ESTRUCTURA / WITHOUT STRUCTURE (Max. 5 ejemplos)"),
-    ]
-
-    for key, title in labels:
-        ex_list = cat_ex.get(key) or []
-        lines.append("--------------------------------------------------------------------")
-        lines.append(f"{title} — Encontrados: {len(ex_list)}")
-        lines.append("--------------------------------------------------------------------")
-        if not ex_list:
-            lines.append("  (Sin ejemplos capturados en los sniffs muestreados)")
-            lines.append("")
+    exported_ops = 0
+    total_examples = 0
+    for op in target_ops:
+        exs = by_opcode.get(op) or []
+        if not exs:
             continue
-        for idx, item in enumerate(ex_list[:5], 1):
-            lines.append(f"--- Ejemplo #{idx} | Opcode: {item.get('opcode')} ({item.get('hex')}) | Archivo: {item.get('source_file')} ---")
-            lines.append(item.get("packet_text", ""))
-            lines.append("")
+        exported_ops += 1
+        total_examples += len(exs)
+        out_lines.append(f"==================== {op} ({len(exs)} ejemplos) ====================")
+        out_lines.extend(exs)
+        out_lines.append("")
 
-    content = "\n".join(lines)
+    if total_examples == 0:
+        out_lines.append("No se encontraron paquetes con volcado hexadecimal. Pulsa 'Reanalizar' primero en esta build.")
+    else:
+        out_lines.insert(3, f"Total Opcodes exportados: {exported_ops} | Total Ejemplos: {total_examples}")
+
+    safe_b = re.sub(r"[^A-Za-z0-9_]", "_", build)
     return PlainTextResponse(
-        content=content,
-        headers={"Content-Disposition": f'attachment; filename="build_{build}_ejemplos_incidencias.txt"'}
+        content="\n\n".join(out_lines),
+        headers={"Content-Disposition": f'attachment; filename="ejemplos_build_{safe_b}_por_opcode.txt"'}
     )
-
 
 @telemetry_router.get("/api/build-opcode-examples")
 def export_single_build_opcode_examples(build: str, opcode: str, limit: int = 5):

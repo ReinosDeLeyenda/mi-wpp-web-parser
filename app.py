@@ -117,16 +117,18 @@ async def open_sniffs_folder(request: Request):
 
 
 @app.get("/api/packet-raw-hex")
-def get_packet_raw_hex(file_id: int, packet_number: int, opcode_hex: str = ""):
+def get_packet_raw_hex(file_id: int = 0, packet_number: int = 0, opcode_hex: str = "", filename: str = ""):
     import sqlite3, tempfile, shutil, struct
     from parser_engine import ARCHIVE_EXTS, RAW_SNIFF_EXTS, extract_sniffs_from_archive
-    conn = sqlite3.connect("sniffs.db")
-    row = conn.execute("SELECT filename FROM sniff_files WHERE id = ?", (file_id,)).fetchone()
-    conn.close()
-    if not row:
+    db_filename = filename.strip()
+    if not db_filename and file_id:
+        conn = sqlite3.connect("sniffs.db")
+        row = conn.execute("SELECT filename FROM sniff_files WHERE id = ?", (file_id,)).fetchone()
+        conn.close()
+        if row:
+            db_filename = row[0]
+    if not db_filename:
         raise HTTPException(status_code=404, detail="Archivo no encontrado")
-
-    db_filename = row[0]
     cfg = load_config()
     sdir = os.path.abspath(cfg.get("sniffs_dir", ""))
     db_filename = db_filename.replace("\\", "/")
