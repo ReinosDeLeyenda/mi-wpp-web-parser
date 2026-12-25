@@ -469,45 +469,69 @@ function sortBuildStats(key) {
 function renderBuildStatsTable() {
   const cols = ensureTwoColumnStatsLayout();
   if (!cols || !cols.right) return;
-  const list = [...(window._buildStatsList || [])];
+  window._missingCache = window._missingCache || loadPersistentMissingCache();
+  const gCounts = window._aiGuessedCounts || {};
+  const list = [...(window._buildStatsList || [])].filter(b => ((b.skipped || 0) + (b.errors || 0) + (b.no_struct || 0)) > 0).map(b => {
+    const totalBad = (b.skipped || 0) + (b.errors || 0) + (b.no_struct || 0);
+    if (totalBad === 0) {
+      return { ...b, missing: 0 };
+    }
+    const gCnt = gCounts[String(b.build)];
+    if (b.missing !== null && b.missing !== undefined) {
+      if (gCnt !== undefined) savePersistentMissingEntry(b.build, b.missing, totalBad, gCnt);
+      return b;
+    }
+    if (gCnt !== undefined) {
+      const cached = getPersistentMissingEntry(b.build, totalBad, gCnt);
+      if (cached !== null) return { ...b, missing: cached };
+    }
+    return b;
+  });
   const k = window._buildSortKey;
   const asc = window._buildSortAsc;
 
   list.sort((a, b) => {
-    const va = k === 'build' ? (parseInt(a.build, 10) || 0) : (a[k] || 0);
-    const vb = k === 'build' ? (parseInt(b.build, 10) || 0) : (b[k] || 0);
+    const va = k === 'build' ? (parseInt(a.build, 10) || 0) : (a[k] == null ? -1 : a[k]);
+    const vb = k === 'build' ? (parseInt(b.build, 10) || 0) : (b[k] == null ? -1 : b[k]);
     return asc ? (va - vb) : (vb - va);
   });
 
   const arrow = (colKey) => window._buildSortKey === colKey ? (window._buildSortAsc ? ' ▲' : ' ▼') : '';
-  const rowsHtml = list.slice(0, 80).map(b => `
+  const rowsHtml = list.slice(0, 80).map(b => {
+    const hasMiss = b.missing !== null && b.missing !== undefined;
+    const missText = hasMiss ? Number(b.missing).toLocaleString() : (b._scanning ? '<span class="wpp-spin" title="Escaneando sniffs de esta build..."></span>' : '—');
+    const missColor = !hasMiss ? '#8b949e' : (Number(b.missing) === 0 ? '#3fb950' : '#ffa657');
+    return `
     <tr style="border-bottom:1px solid #21262d;cursor:pointer;" onmouseover="this.style.background='#161b22'" onmouseout="this.style.background='transparent'" onclick="if(typeof openBuildOpcodesModal==='function') openBuildOpcodesModal('${b.build}')">
-      <td style="padding:6px 8px;font-family:monospace;color:#58a6ff;font-weight:bold;">${b.build}</td>
-      <td style="padding:6px 8px;text-align:right;color:#e6edf3;">${(b.sniffs || 0).toLocaleString()}</td>
-      <td style="padding:6px 8px;text-align:right;color:#d29922;">${(b.skipped || 0).toLocaleString()}</td>
-      <td style="padding:6px 8px;text-align:right;color:#f85149;">${(b.errors || 0).toLocaleString()}</td>
-      <td style="padding:6px 8px;text-align:right;color:#a371f7;">${(b.no_struct || 0).toLocaleString()}</td>
+      <td style="padding:5px 5px;font-family:monospace;color:#58a6ff;font-weight:bold;white-space:nowrap;">${b.build}</td>
+      <td style="padding:5px 5px;text-align:right;color:#e6edf3;white-space:nowrap;">${(b.sniffs || 0).toLocaleString()}</td>
+      <td style="padding:5px 5px;text-align:right;color:#d29922;white-space:nowrap;">${(b.skipped || 0).toLocaleString()}</td>
+      <td style="padding:5px 5px;text-align:right;color:#f85149;white-space:nowrap;">${(b.errors || 0).toLocaleString()}</td>
+      <td style="padding:5px 5px;text-align:right;color:#a371f7;white-space:nowrap;">${(b.no_struct || 0).toLocaleString()}</td>
+      <td style="padding:5px 5px;text-align:right;color:${missColor};font-weight:600;white-space:nowrap;" title="Opcodes únicos con Skipped, Errores o Sin Estructura sin AI Guess">${missText}</td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 
   cols.right.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
       <strong style="color:#f8b700;font-size:13.5px;">Builds con más Skipped, Errores y Sin Estructura</strong>
-      <span style="font-size:11px;color:#8b949e;">Clic en columna para ordenar</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;"><span id="wpp-missing-status" style="font-size:11px;color:#8b949e;">${window._missingStatusHtml || 'Clic en columna para ordenar'}</span><button type="button" onclick="resetMissingCacheAndScan()" title="Recalcular columna Missing" style="background:#21262d;border:1px solid #30363d;color:#8b949e;border-radius:4px;padding:1px 6px;font-size:11px;cursor:pointer;">↻</button></span>
     </div>
     <div style="max-height:560px;overflow-y:auto;">
-      <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+      <table style="width:100%;border-collapse:collapse;font-size:12px;">
         <thead>
           <tr style="background:#0d1117;border-bottom:1px solid #30363d;color:#8b949e;user-select:none;">
-            <th style="padding:7px 8px;text-align:left;cursor:pointer;" onclick="sortBuildStats('build')">Build${arrow('build')}</th>
-            <th style="padding:7px 8px;text-align:right;cursor:pointer;" onclick="sortBuildStats('sniffs')">Sniffs${arrow('sniffs')}</th>
-            <th style="padding:7px 8px;text-align:right;cursor:pointer;" onclick="sortBuildStats('skipped')">Skipped${arrow('skipped')}</th>
-            <th style="padding:7px 8px;text-align:right;cursor:pointer;" onclick="sortBuildStats('errors')">Errores${arrow('errors')}</th>
-            <th style="padding:7px 8px;text-align:right;cursor:pointer;" onclick="sortBuildStats('no_struct')">Sin Estructura${arrow('no_struct')}</th>
+            <th style="padding:6px 5px;text-align:left;cursor:pointer;white-space:nowrap;" onclick="sortBuildStats('build')">Build${arrow('build')}</th>
+            <th style="padding:6px 5px;text-align:right;cursor:pointer;white-space:nowrap;" onclick="sortBuildStats('sniffs')">Sniffs${arrow('sniffs')}</th>
+            <th style="padding:6px 5px;text-align:right;cursor:pointer;white-space:nowrap;" onclick="sortBuildStats('skipped')">Skipped${arrow('skipped')}</th>
+            <th style="padding:6px 5px;text-align:right;cursor:pointer;white-space:nowrap;" onclick="sortBuildStats('errors')">Errores${arrow('errors')}</th>
+            <th style="padding:6px 5px;text-align:right;cursor:pointer;white-space:nowrap;" onclick="sortBuildStats('no_struct')">Sin Estructura${arrow('no_struct')}</th>
+            <th style="padding:6px 5px;text-align:right;cursor:pointer;white-space:nowrap;" onclick="sortBuildStats('missing')" title="Opcodes únicos con fallos sin AI Guess">Missing${arrow('missing')}</th>
           </tr>
         </thead>
         <tbody>
-          ${rowsHtml || '<tr><td colspan="5" style="padding:12px;text-align:center;color:#8b949e;">Sin datos de builds todavía.</td></tr>'}
+          ${rowsHtml || '<tr><td colspan="6" style="padding:12px;text-align:center;color:#8b949e;">Sin datos de builds todavía.</td></tr>'}
         </tbody>
       </table>
     </div>
@@ -519,7 +543,20 @@ async function fetchAndRenderBuildStats() {
     const res = await fetch('/api/build-stats');
     if (!res.ok) return;
     const d = await res.json();
-    if (d.builds && d.builds.length > 0) { window._buildStatsList = d.builds; renderBuildStatsTable(); }
+    if (d.builds && d.builds.length > 0) {
+      const prevMap = {};
+      (window._buildStatsList || []).forEach(p => {
+        if (p.missing !== null && p.missing !== undefined) prevMap[String(p.build)] = p.missing;
+      });
+      window._buildStatsList = d.builds.map(b => {
+        if ((b.missing === null || b.missing === undefined) && prevMap[String(b.build)] !== undefined) {
+          return { ...b, missing: prevMap[String(b.build)] };
+        }
+        return b;
+      });
+      renderBuildStatsTable();
+      populateMissingStatsInBackground();
+    }
   } catch (e) {}
 }
 
@@ -880,5 +917,164 @@ async function forceAnalyzeAllTimeouts(btn) {
     if (typeof refreshTelemetryGauges === 'function') refreshTelemetryGauges();
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Forzar Todos (sin límite de tiempo)'; }
+  }
+}
+
+if (!document.getElementById('wpp-missing-spin-style')) {
+  const st = document.createElement('style');
+  st.id = 'wpp-missing-spin-style';
+  st.textContent = `
+    @keyframes wppSpin { to { transform: rotate(360deg); } }
+    .wpp-spin {
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      border: 2px solid rgba(248, 183, 0, 0.25);
+      border-top-color: #f8b700;
+      border-radius: 50%;
+      animation: wppSpin 0.75s linear infinite;
+      vertical-align: -1px;
+    }
+  `;
+  document.head.appendChild(st);
+}
+
+const MISSING_STORAGE_KEY = 'wpp_missing_cache_v5';
+function loadPersistentMissingCache() {
+  try {
+    return JSON.parse(localStorage.getItem(MISSING_STORAGE_KEY) || '{}');
+  } catch (e) {
+    return {};
+  }
+}
+function getPersistentMissingEntry(build, totalBad, gCnt) {
+  window._missingCache = window._missingCache || loadPersistentMissingCache();
+  const ent = window._missingCache[String(build)];
+  if (!ent || typeof ent !== 'object') return null;
+  if (ent.totalBad !== totalBad || ent.gCnt !== gCnt) return null;
+  return ent.missing;
+}
+function savePersistentMissingEntry(build, missing, totalBad, gCnt) {
+  window._missingCache = window._missingCache || loadPersistentMissingCache();
+  window._missingCache[String(build)] = { missing: Number(missing), totalBad: Number(totalBad), gCnt: Number(gCnt), ts: Date.now() };
+  try {
+    localStorage.setItem(MISSING_STORAGE_KEY, JSON.stringify(window._missingCache));
+  } catch (e) {}
+}
+
+function resetMissingCacheAndScan() {
+  try { localStorage.removeItem(MISSING_STORAGE_KEY); } catch (e) {}
+  window._missingCache = {};
+  window._missingAttempted = {};
+  if (Array.isArray(window._buildStatsList)) {
+    window._buildStatsList.forEach(b => { b.missing = null; });
+    renderBuildStatsTable();
+    populateMissingStatsInBackground();
+  }
+}
+
+window._missingAttempted = window._missingAttempted || {};
+let _missingWorkerRunning = false;
+
+async function populateMissingStatsInBackground() {
+  if (_missingWorkerRunning || !Array.isArray(window._buildStatsList)) return;
+  _missingWorkerRunning = true;
+
+  const setStatus = (html) => {
+    window._missingStatusHtml = html;
+    const el = document.getElementById('wpp-missing-status');
+    if (el) el.innerHTML = html;
+  };
+
+  try {
+    let cat = {};
+    try {
+      const cr = await fetch('/api/ai-guessed-catalog');
+      if (cr.ok) cat = await cr.json();
+    } catch (e) {}
+
+    const gCounts = {};
+    for (const [bKey, bMap] of Object.entries(cat || {})) {
+      gCounts[String(bKey)] = bMap ? Object.keys(bMap).length : 0;
+    }
+    window._aiGuessedCounts = gCounts;
+
+    const pending = window._buildStatsList.filter(x => {
+      if (!x.build || x.build === 'Desconocida') return false;
+      const totalBad = (x.skipped || 0) + (x.errors || 0) + (x.no_struct || 0);
+      if (totalBad <= 0) {
+        x.missing = 0;
+        return false;
+      }
+      const gCnt = gCounts[String(x.build)] || 0;
+      if (x.missing !== null && x.missing !== undefined) {
+        savePersistentMissingEntry(x.build, x.missing, totalBad, gCnt);
+        return false;
+      }
+      const cached = getPersistentMissingEntry(x.build, totalBad, gCnt);
+      if (cached !== null) {
+        x.missing = cached;
+        return false;
+      }
+      return !window._missingAttempted[x.build];
+    });
+
+    renderBuildStatsTable();
+    if (pending.length === 0) return;
+
+    let done = 0;
+    const total = pending.length;
+    setStatus(`<span class="wpp-spin"></span> Calculando Missing (0/${total})...`);
+
+    for (const item of pending) {
+      window._missingAttempted[item.build] = true;
+      const totalBad = (item.skipped || 0) + (item.errors || 0) + (item.no_struct || 0);
+      const gCnt = gCounts[String(item.build)] || 0;
+
+      item._scanning = true;
+      setStatus(`<span class="wpp-spin"></span> Build ${item.build} (${done + 1}/${total})...`);
+      renderBuildStatsTable();
+
+      try {
+        const res = await fetch(`/api/build-opcodes/${encodeURIComponent(item.build)}`);
+        if (res.ok) {
+          const data = await res.json();
+          const ops = data.opcodes || [];
+          const bNum = (String(item.build).match(/\d{4,6}/) || [String(item.build)])[0];
+          const rawCat = cat[bNum] || cat[String(item.build)] || {};
+          const normSet = new Set();
+          for (const [k, v] of Object.entries(rawCat)) {
+            const ku = String(k).trim().toUpperCase();
+            normSet.add(ku);
+            if (ku.startsWith('OP_')) normSet.add(ku.slice(3));
+            else if (/^\d+$/.test(ku)) normSet.add('OP_' + ku);
+            if (v && typeof v === 'object') {
+              if (v.hex) normSet.add(String(v.hex).trim().toUpperCase());
+              if (v.opcode) normSet.add(String(v.opcode).trim().toUpperCase());
+            }
+          }
+          let miss = 0;
+          for (const opObj of ops) {
+            const bad = (opObj.skipped || 0) + (opObj.errors || 0) + (opObj.no_struct || 0);
+            if (bad <= 0) continue;
+            const raw = String(opObj.opcode || '').trim();
+            const up = raw.toUpperCase();
+            const hx = String(opObj.hex || '').trim().toUpperCase();
+            const noPref = up.startsWith('OP_') ? up.slice(3) : up;
+            if (!up) continue;
+            if (normSet.has(up) || normSet.has(noPref) || normSet.has('OP_' + noPref) || (hx && normSet.has(hx))) continue;
+            miss++;
+          }
+          item.missing = miss;
+          savePersistentMissingEntry(item.build, miss, totalBad, gCnt);
+        }
+      } catch (e) {}
+      item._scanning = false;
+      done++;
+      renderBuildStatsTable();
+    }
+  } finally {
+    _missingWorkerRunning = false;
+    setStatus('Clic en columna para ordenar');
   }
 }

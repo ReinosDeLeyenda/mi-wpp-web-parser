@@ -516,13 +516,14 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
     '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:960px;width:100%;padding:22px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.85);">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
         '<h3 style="margin:0;font-size:17px;color:#58a6ff;">Opcodes con Skipped, Errores y Sin Estructura — Build ' + buildStr + '</h3>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-          '<select id="sel-export-build-examples" style="padding:4px 8px;font-size:12px;background:#161b22;border:1px solid #3fb950;color:#3fb950;font-weight:bold;border-radius:6px;cursor:pointer;outline:none;">' +
-              '<option value="">📥 Exportar ▾</option>' +
-              '<option value="5">5 ejemplos por opcode (.txt)</option>' +
-              '<option value="10">10 ejemplos por opcode (.txt)</option>' +
-              '<option value="25">25 ejemplos por opcode (.txt)</option>' +
-            '</select>' +
+        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap;">' +
+            '<button id="btn-toggle-hide-aiguess" class="secondary" style="padding:4px 9px;font-size:12px;border-color:#8b949e;color:#c9d1d9;white-space:nowrap;" title="Ocultar opcodes que ya tienen archivo en AI Guess">👁️ Ocultar AI Guess</button>' +
+            '<select id="sel-export-build-examples" style="padding:4px 8px;font-size:12px;width:auto;max-width:128px;background:#161b22;border:1px solid #3fb950;color:#3fb950;font-weight:bold;border-radius:6px;cursor:pointer;outline:none;">' +
+                '<option value="">📥 Exportar ▾</option>' +
+                '<option value="5">5 ejemplos por opcode (.txt)</option>' +
+                '<option value="10">10 ejemplos por opcode (.txt)</option>' +
+                '<option value="25">25 ejemplos por opcode (.txt)</option>' +
+              '</select>' +
           '<button id="btn-refresh-build-op-modal" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#d29922;color:#d29922;">Reanalizar</button>' +
           '<button id="btn-close-build-op-modal" class="secondary" style="padding:4px 12px;">Cerrar</button>' +
         '</div>' +
@@ -819,3 +820,107 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
     enhanceBuildOpcodeTableCheckboxes();
   }, 250);
 })();
+
+
+  window._hideAiGuessInModal = false;
+  window._aiGuessModalSet = null;
+
+  async function ensureAiGuessSetForBuild(buildStr) {
+    if (window._aiGuessModalSet && window._aiGuessModalSet._build === buildStr && window._aiGuessModalSet.set.size > 0) {
+      return window._aiGuessModalSet.set;
+    }
+    const set = new Set();
+    const addEntry = (k, v) => {
+      const ku = String(k || '').trim().toUpperCase();
+      if (ku) {
+        set.add(ku);
+        if (ku.startsWith('OP_')) set.add(ku.slice(3));
+        else if (/^\d+$/.test(ku)) set.add('OP_' + ku);
+      }
+      if (typeof v === 'string') {
+        const vu = v.trim().toUpperCase();
+        set.add(vu);
+        if (vu.startsWith('OP_')) set.add(vu.slice(3));
+      } else if (v && typeof v === 'object') {
+        if (v.hex) set.add(String(v.hex).trim().toUpperCase());
+        if (v.opcode) {
+          const ou = String(v.opcode).trim().toUpperCase();
+          set.add(ou);
+          if (ou.startsWith('OP_')) set.add(ou.slice(3));
+        }
+        if (v.title) {
+          const hm = String(v.title).match(/0x[0-9A-Fa-f]{1,4}/i);
+          if (hm) set.add(hm[0].toUpperCase());
+        }
+      }
+    };
+    try {
+      const r = await fetch('/api/ai-guessed-catalog');
+      if (r.ok) {
+        const cat = await r.json();
+        const bNum = (String(buildStr).match(/\d{4,6}/) || [String(buildStr)])[0];
+        let target = cat[bNum] || cat[String(buildStr)];
+        if (!target && cat && typeof cat === 'object') {
+          for (const val of Object.values(cat)) {
+            if (val && typeof val === 'object' && (val[bNum] || val[String(buildStr)])) {
+              target = val[bNum] || val[String(buildStr)];
+              break;
+            }
+          }
+        }
+        if (Array.isArray(target)) {
+          target.forEach(item => addEntry(typeof item === 'string' ? item : (item.opcode || item.name), item));
+        } else if (target && typeof target === 'object') {
+          for (const [k, v] of Object.entries(target)) {
+            if ((k === 'SMSG' || k === 'CMSG') && v && typeof v === 'object') {
+              if (Array.isArray(v)) v.forEach(it => addEntry(it, it));
+              else Object.entries(v).forEach(([k2, v2]) => addEntry(k2, v2));
+            } else {
+              addEntry(k, v);
+            }
+          }
+        }
+      }
+    } catch (e) {}
+    window._aiGuessModalSet = { _build: buildStr, set };
+    return set;
+  }
+
+  async function applyHideAiGuessFilter() {
+    const listCol = document.getElementById('build-op-list-col');
+    const btn = document.getElementById('btn-toggle-hide-aiguess');
+    if (!listCol) return;
+    const hide = !!window._hideAiGuessInModal;
+    if (btn) {
+      btn.style.borderColor = hide ? '#3fb950' : '#8b949e';
+      btn.style.color = hide ? '#3fb950' : '#c9d1d9';
+      btn.textContent = hide ? '🙈 Mostrando solo Missing' : '👁️ Ocultar AI Guess';
+    }
+    const gSet = hide ? await ensureAiGuessSetForBuild(window._currentBuildOpStr || '') : new Set();
+    let hiddenCnt = 0;
+    listCol.querySelectorAll('tr.build-op-row').forEach(tr => {
+      const opRaw = String(tr.dataset.op || '').trim().toUpperCase();
+      const noPref = opRaw.startsWith('OP_') ? opRaw.slice(3) : opRaw;
+      const hexM = tr.textContent.match(/\((0x[0-9A-Fa-f]+)\)/);
+      const hx = hexM ? hexM[1].toUpperCase() : '';
+      const isGuessed = hide && (gSet.has(opRaw) || gSet.has(noPref) || gSet.has('OP_' + noPref) || (hx && gSet.has(hx)));
+      tr.style.display = isGuessed ? 'none' : '';
+      const chk = tr.querySelector('input.bop-row-chk');
+      if (chk && isGuessed) chk.checked = false;
+      if (isGuessed) hiddenCnt++;
+    });
+  }
+
+  setInterval(() => {
+    const hideBtn = document.getElementById('btn-toggle-hide-aiguess');
+    if (hideBtn && !hideBtn.dataset.bound) {
+      hideBtn.dataset.bound = '1';
+      hideBtn.onclick = async () => {
+        window._hideAiGuessInModal = !window._hideAiGuessInModal;
+        await applyHideAiGuessFilter();
+      };
+    }
+    if (window._hideAiGuessInModal) {
+      applyHideAiGuessFilter();
+    }
+  }, 350);

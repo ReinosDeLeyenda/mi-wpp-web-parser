@@ -234,6 +234,79 @@ def get_build_stats():
             e["no_struct"] += int(r["no_struct"] or 0)
     except Exception:
         pass
+    guessed_by_build = {}
+    ai_base = os.path.join("static", "ai_guess")
+    if os.path.isdir(ai_base):
+        for ver in os.listdir(ai_base):
+            vp = os.path.join(ai_base, ver)
+            if not os.path.isdir(vp):
+                continue
+            for bld in os.listdir(vp):
+                bp = os.path.join(vp, bld)
+                if not os.path.isdir(bp):
+                    continue
+                gset = guessed_by_build.setdefault(str(bld), set())
+                for d in ("SMSG", "CMSG"):
+                    dp = os.path.join(bp, d)
+                    if os.path.isdir(dp):
+                        for fn in os.listdir(dp):
+                            if fn.endswith(".js"):
+                                nm = fn[:-3].upper()
+                                gset.add(nm)
+                                if nm.startswith("OP_"):
+                                    gset.add(nm[3:])
+                                try:
+                                    with open(os.path.join(dp, fn), "r", encoding="utf-8", errors="ignore") as jf:
+                                        head = jf.read(600)
+                                    for hx in re.findall(r"0x([0-9A-Fa-f]{1,4})", head):
+                                        dec_v = int(hx, 16)
+                                        gset.add(f"0X{hx.upper().zfill(4)}")
+                                        gset.add(f"OP_{dec_v}")
+                                        gset.add(str(dec_v))
+                                    for opm in re.findall(r"\b([SC]MSG_[A-Z0-9_]+|OP_\d+)\b", head.upper()):
+                                        gset.add(opm)
+                                except Exception:
+                                    pass
+
+    cache_by_build = {}
+    try:
+        c2 = get_db()
+        c_rows = c2.execute("SELECT build, payload_json FROM build_opcode_cache").fetchall()
+        c2.close()
+        for cr in c_rows:
+            b_k = str(cr["build"])
+            m_num = re.search(r"(\d{4,6})", b_k)
+            short_k = m_num.group(1) if m_num else b_k
+            p_obj = json.loads(cr["payload_json"] or "{}")
+            ops_list = p_obj.get("opcodes") or []
+            gset = guessed_by_build.get(short_k) or guessed_by_build.get(b_k) or set()
+            if not gset:
+                miss = sum(1 for item in ops_list if (int(item.get("skipped", 0)) + int(item.get("errors", 0)) + int(item.get("no_struct", 0))) > 0)
+            else:
+                miss = 0
+                for item in ops_list:
+                    tot_bad = int(item.get("skipped", 0)) + int(item.get("errors", 0)) + int(item.get("no_struct", 0))
+                    if tot_bad <= 0:
+                        continue
+                    op_raw = str(item.get("opcode") or "").strip().upper()
+                    op_hex = str(item.get("hex") or "").strip().upper()
+                    op_no_prefix = op_raw[3:] if op_raw.startswith("OP_") else op_raw
+                    if not op_raw or op_raw in gset or op_no_prefix in gset or f"OP_{op_no_prefix}" in gset or (op_hex and op_hex in gset):
+                        continue
+                    miss += 1
+            cache_by_build[b_k] = miss
+            cache_by_build[short_k] = miss
+    except Exception:
+        pass
+
+    for b_k, entry in builds_map.items():
+        m_num = re.search(r"(\d{4,6})", b_k)
+        short_k = m_num.group(1) if m_num else b_k
+        val = cache_by_build.get(b_k)
+        if val is None:
+            val = cache_by_build.get(short_k)
+        entry["missing"] = val
+
     res = list(builds_map.values())
     res.sort(key=lambda x: (x["errors"] + x["skipped"] + x["no_struct"], x["sniffs"]), reverse=True)
     return {"builds": res}
@@ -888,7 +961,7 @@ def _analyze_build_opcodes_and_examples(build_str: str, target_opcode: str = "",
 
     BUILD_OP_PROGRESS[build_str] = {"done": len(matching_files), "total": len(matching_files), "current": "Completado", "pct": 100}
     items = sorted(op_map.values(), key=lambda x: (x["errors"] + x["no_struct"] + x["skipped"]), reverse=True)
-    result = {"build": build_str, "scanned_files": scanned_ok, "opcodes": items[:250], "examples": examples_map, "example": example_found}
+    result = {"build": build_str, "scanned_files": scanned_ok, "opcodes": items[:1000], "examples": examples_map, "example": example_found}
 
     if not target_opcode and scanned_ok > 0:
         try:
