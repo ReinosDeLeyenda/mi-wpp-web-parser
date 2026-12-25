@@ -209,8 +209,9 @@
 
     const mBuild = text.match(/(?:_|\b)(16057|16357|49345|\d{5})(?:_|\b)/);
     const build = mBuild ? mBuild[1] : "";
-    let version = "";
-    if (build) {
+    const mFolderVer = text.match(/\b(V\d{1,2})[\\/_]/i);
+    let version = mFolderVer ? mFolderVer[1].toUpperCase() : "";
+    if (!version && build) {
       const bNum = parseInt(build, 10);
       if (bNum <= 6141) version = "V1";
       else if (bNum <= 8606) version = "V2";
