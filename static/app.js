@@ -3,7 +3,7 @@ function showToast(msg, type = 'info', duration = 6000) {
     if (!container) { console.warn(msg); return; }
     const div = document.createElement('div');
     div.className = `toast-msg ${type}`;
-    div.innerHTML = `<div style="white-space:pre-line; line-height:1.4;">${esc(msg)}</div><button class="toast-close" onclick="this.parentElement.remove()">✕</button>`;
+    div.innerHTML = `<div style="white-space:pre-line; line-height:1.4;">${esc(msg)}</div><button type="button" data-i18n="Exportar Opcodes Adivinados (.html)" onclick="window.WPP_AI_GUESS && window.WPP_AI_GUESS.exportGuessedHtml()" style="background:rgba(163,113,247,0.18);border:1px solid rgba(163,113,247,0.6);color:#d2a8ff;padding:6px 12px;border-radius:6px;font-weight:600;cursor:pointer;margin-right:8px;">Export Guessed Opcodes (.html)</button><button class="toast-close" onclick="this.parentElement.remove()">✕</button>`;
     container.appendChild(div);
     if (duration > 0) {
         setTimeout(() => { if (div.parentElement) div.remove(); }, duration);

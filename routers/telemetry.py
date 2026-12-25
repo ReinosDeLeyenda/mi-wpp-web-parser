@@ -1,3 +1,4 @@
+from fastapi import Request
 import re
 from routers.ram_utils import save_ram_samples
 import statistics
@@ -927,6 +928,99 @@ def get_build_opcode_example(build: str, opcode: str, kind: str = ""):
     except Exception:
         pass
     return _analyze_build_opcodes_and_examples(build, target_opcode=opcode, target_kind=kind)
+
+
+
+@telemetry_router.post("/api/export-guessed-examples")
+async def export_guessed_examples(request: Request):
+    import json, re, sqlite3
+    from parser_engine import load_packets_list_on_demand
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    catalog = body.get("catalog") or {}
+    c_cache = get_db()
+    cache_rows = c_cache.execute("SELECT build, payload_json FROM build_opcode_cache").fetchall()
+
+    results = []
+    for short_b, target_map in catalog.items():
+        if not target_map:
+            continue
+
+        found_ops = {}
+        full_build_label = f"Build {short_b}"
+
+        # 1. Buscar primero en build_opcode_cache
+        for row in cache_rows:
+            b_str = row["build"] or ""
+            if short_b not in b_str:
+                continue
+            full_build_label = b_str
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+            except Exception:
+                continue
+            cached_examples = payload.get("examples") or {}
+            for _, ex_obj in cached_examples.items():
+                op = str(ex_obj.get("opcode") or "").strip()
+                clean_op = re.sub(r"^OP_", "", op)
+                if clean_op in target_map and clean_op not in found_ops:
+                    ptxt = (ex_obj.get("packet_text") or "").strip()
+                    if ptxt:
+                        found_ops[clean_op] = {
+                            "build": full_build_label,
+                            "short_build": short_b,
+                            "opcode": clean_op,
+                            "guessed_name": target_map[clean_op].get("guessedName", clean_op),
+                            "file": ex_obj.get("source_file", ""),
+                            "packet_text": ptxt
+                        }
+
+        # 2. Buscar los que falten directamente en sniffs.db
+        missing_ops = {op for op in target_map.keys() if op not in found_ops}
+        if missing_ops:
+            try:
+                conn = sqlite3.connect("sniffs.db")
+                srows = conn.execute(
+                    "SELECT id, filename FROM sniff_files WHERE filename LIKE ? OR patch LIKE ? ORDER BY id ASC LIMIT 3",
+                    (f"%{short_b}%", f"%{short_b}%")
+                ).fetchall()
+                conn.close()
+
+                for fid, fname in srows:
+                    if not missing_ops:
+                        break
+                    try:
+                        pkts = load_packets_list_on_demand(fid)
+                    except Exception:
+                        continue
+                    for p in pkts[:20000]:
+                        op = str(p.get("opcode") or "").strip()
+                        clean_op = re.sub(r"^OP_", "", op)
+                        if clean_op in missing_ops:
+                            ptxt = (p.get("payload") or "").strip()
+                            if ptxt:
+                                found_ops[clean_op] = {
+                                    "build": full_build_label,
+                                    "short_build": short_b,
+                                    "opcode": clean_op,
+                                    "guessed_name": target_map[clean_op].get("guessedName", clean_op),
+                                    "file": fname,
+                                    "packet_text": ptxt
+                                }
+                                missing_ops.remove(clean_op)
+                                if not missing_ops:
+                                    break
+            except Exception:
+                pass
+
+        for op_key, meta in target_map.items():
+            if op_key in found_ops:
+                results.append(found_ops[op_key])
+
+    return {"items": results}
 
 
 @telemetry_router.get("/api/export-build-examples/{build}")

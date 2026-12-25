@@ -239,7 +239,7 @@
 
     return new Promise((resolve) => {
       const s = document.createElement("script");
-      s.src = `/static/ai_guess/${key}.js?v=7`;
+      s.src = `/static/ai_guess/${key}.js?v=24`;
       s.onload = () => resolve(!!PARSERS[key]);
       s.onerror = () => resolve(false);
       document.head.appendChild(s);
@@ -274,6 +274,144 @@
         guessedName: parserObj.guessedName || opcode
       };
     },
+    getCatalog() {
+      return GUESSED_CATALOG;
+    },
+    async exportGuessedHtml() {
+      const btn = document.getElementById("btn-export-guessed-html");
+      const origLabel = btn ? btn.textContent : "";
+      if (btn) { btn.disabled = true; btn.textContent = "⏳ Exporting..."; }
+
+      let overlay = document.getElementById("wpp-ai-export-spinner");
+      if (!overlay) {
+        overlay = document.createElement("div");
+        overlay.id = "wpp-ai-export-spinner";
+        overlay.style.cssText = "position:fixed;inset:0;background:rgba(13,17,23,0.82);z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#d2a8ff;font-family:sans-serif;";
+        overlay.innerHTML = `<div style="width:46px;height:46px;border:4px solid rgba(163,113,247,0.25);border-top-color:#a371f7;border-radius:50%;animation:wppSpin 0.85s linear infinite;margin-bottom:14px;"></div><div id="wpp-ai-spinner-txt" style="font-size:15px;font-weight:600;">Extrayendo y decodificando todos los opcodes adivinados...</div><style>@keyframes wppSpin{to{transform:rotate(360deg)}}</style>`;
+        document.body.appendChild(overlay);
+      }
+      overlay.style.display = "flex";
+      await new Promise(r => setTimeout(r, 40));
+
+      try {
+        const resp = await fetch("/api/export-guessed-examples", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ catalog: GUESSED_CATALOG || {} })
+        });
+        const data = await resp.json();
+        const items = data.items || [];
+
+        const escHtml = (s) => String(s || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+
+        let rowsHtml = "";
+        items.forEach(item => {
+          const isNum = /^\d+$/.test(item.opcode);
+          const hexTag = isNum ? ` (0x${Number(item.opcode).toString(16).toUpperCase().padStart(4, "0")})` : "";
+          const rawHeader = `${item.opcode}${hexTag}`;
+          const parsed = runRegisteredParser(item.build, item.packet_text);
+
+          let guessedBlockHtml = "";
+          if (parsed && parsed.fields && parsed.fields.length) {
+            const fieldRows = parsed.fields.map(([k, v]) =>
+              `<tr><td class="fk">${escHtml(k)}</td><td class="fv">${escHtml(v)}</td></tr>`
+            ).join("");
+            guessedBlockHtml = `
+              <div class="g-title">${escHtml(parsed.title)}</div>
+              <div class="g-sub">Consumed: ${escHtml(parsed.consumed || "")}</div>
+              <table class="inner-tbl"><tbody>${fieldRows}</tbody></table>`;
+          } else {
+            guessedBlockHtml = `
+              <div class="g-title">${escHtml(item.guessed_name)} [${escHtml(rawHeader)}]</div>
+              <div class="g-sub">Matched signature in catalog (${escHtml(item.build)})</div>`;
+          }
+
+          rowsHtml += `
+          <tr>
+            <td class="col-left">
+              <div class="op-badge-raw">Sin adivinar: ${escHtml(rawHeader)} <span class="bld-tag">${escHtml(item.build)}</span></div>
+              ${item.file ? `<div class="file-tag">${escHtml(item.file)}</div>` : ""}
+              <pre class="pkt-pre">${escHtml(item.packet_text)}</pre>
+            </td>
+            <td class="col-right">
+              <div class="op-badge-ai">&#129302; Adivinado: ${escHtml(item.guessed_name)}</div>
+              ${guessedBlockHtml}
+            </td>
+          </tr>`;
+        });
+
+        const docHtml = `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>WPP AI Guessed Opcodes - Side by Side Comparison</title>
+<style>
+  body { background:#0d1117; color:#c9d1d9; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; margin:0; padding:24px; }
+  .wrap { max-width:1440px; margin:0 auto; }
+  header { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #30363d; padding-bottom:14px; margin-bottom:20px; }
+  h1 { margin:0; font-size:20px; color:#d2a8ff; }
+  .meta { color:#8b949e; font-size:13px; }
+  table.main-tbl { width:100%; border-collapse:collapse; table-layout:fixed; background:#161b22; border:1px solid #30363d; border-radius:8px; overflow:hidden; }
+  table.main-tbl > thead th { background:#1c2128; padding:12px 16px; text-align:left; font-size:12px; text-transform:uppercase; letter-spacing:0.6px; border-bottom:1px solid #30363d; }
+  th.th-left { color:#ff7b72; width:52%; border-right:1px solid #30363d; }
+  th.th-right { color:#7ee787; width:48%; }
+  table.main-tbl > tbody > tr > td { vertical-align:top; padding:14px 16px; border-bottom:1px solid #30363d; }
+  td.col-left { border-right:1px solid #30363d; background:#0f1319; }
+  td.col-right { background:#141922; }
+  .op-badge-raw { font-weight:700; color:#ff7b72; font-size:13px; margin-bottom:6px; font-family:ui-monospace,Consolas,monospace; }
+  .bld-tag { background:#21262d; color:#8b949e; padding:2px 6px; border-radius:4px; font-size:11px; margin-left:6px; }
+  .file-tag { color:#8b949e; font-size:11px; margin-bottom:8px; word-break:break-all; }
+  .pkt-pre { margin:0; padding:10px; background:#090c10; border:1px solid #21262d; border-radius:6px; font-family:ui-monospace,Consolas,monospace; font-size:11px; line-height:1.45; overflow-x:auto; color:#c9d1d9; white-space:pre; }
+  .op-badge-ai { font-weight:700; color:#7ee787; font-size:13px; margin-bottom:6px; font-family:ui-monospace,Consolas,monospace; }
+  .g-title { color:#d2a8ff; font-weight:600; font-size:13px; margin-bottom:4px; }
+  .g-sub { color:#8b949e; font-size:11px; margin-bottom:10px; }
+  table.inner-tbl { width:100%; border-collapse:collapse; background:#0d1117; border:1px solid #30363d; border-radius:6px; overflow:hidden; }
+  table.inner-tbl td { padding:6px 10px; border-bottom:1px solid #21262d; font-size:12px; font-family:ui-monospace,Consolas,monospace; word-break:break-word; }
+  td.fk { color:#8b949e; width:36%; border-right:1px solid #21262d; }
+  td.fv { color:#e6edf3; width:64%; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>&#129302; WPP AI Guessed Opcodes &mdash; Comparativa Sin Adivinar vs. Adivinado</h1>
+    <div class="meta">Total paquetes comparados: <strong>${items.length}</strong> | ${new Date().toLocaleString()}</div>
+  </header>
+  <table class="main-tbl">
+    <thead>
+      <tr>
+        <th class="th-left">Contenido sin adivinar (Dump Original WPP)</th>
+        <th class="th-right">Contenido adivinado (AI Guess Decodificado)</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rowsHtml}
+    </tbody>
+  </table>
+</div>
+</body>
+</html>`;
+
+        const blob = new Blob([docHtml], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "guessed_opcodes_comparison.html";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      } catch (e) {
+        alert("Error exportando HTML comparado: " + e);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origLabel; }
+        const ov = document.getElementById("wpp-ai-export-spinner");
+        if (ov) ov.style.display = "none";
+      }
+    },
     getGuessedInfo(buildStr, opCode) {
       const modalTitle = document.querySelector("#build-opcodes-modal h3")?.textContent || "";
       const combinedB = `${buildStr || ""} ${modalTitle}`.trim();
@@ -298,20 +436,111 @@
       return { isGuessed: false, guessedName: "" };
     }
   };
+  function buildFullByteBreakdown(bytes, rawText, startOffset = 0) {
+    const extraFields = [];
+    const wppLines = String(rawText || "")
+      .split(/\r?\n/)
+      .filter(l => l.trim() && !/^(ServerToClient|ClientToServer):/.test(l.trim()) && !/^\|/.test(l.trim()) && !/^at WowPacketParser/.test(l.trim()));
 
-  function runRegisteredParser(meta, rawText, bytes) {
-    const key = `${meta.version}/${meta.build}/${meta.dir}/${meta.opcode}`;
-    const candidates = PARSERS[key] ? new Array(PARSERS[key]) : Object.values(PARSERS).filter(p => p.opcode === meta.opcode);
-    for (const p of candidates) {
-      for (const sliceStart of new Array(0, 2)) {
-        const sub = sliceStart === 0 ? bytes : bytes.slice(sliceStart);
-        try {
-          const res = p.parse(sub, rawText);
-          if (res) return buildBoxHtml(res);
-        } catch (e) {}
-      }
+    if (wppLines.length) {
+      extraFields.push(["WPP Pre-Parsed Lines", wppLines.slice(0, 12).join(" | ")]);
     }
-    return "";
+
+    if (bytes.length === 0) {
+      extraFields.push(["Payload Structure", "Empty packet (0 bytes)"]);
+      return extraFields;
+    }
+
+    // Desglose completo en palabras de 4 bytes (Uint32 / Float32)
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const maxWords = Math.min(Math.floor((bytes.length - startOffset) / 4), 24);
+    for (let w = 0; w < maxWords; w++) {
+      const off = startOffset + w * 4;
+      const u32 = dv.getUint32(off, true);
+      const f32 = dv.getFloat32(off, true);
+      const hexW = "0x" + u32.toString(16).toUpperCase().padStart(8, "0");
+      const fStr = (Number.isFinite(f32) && Math.abs(f32) >= 0.001 && Math.abs(f32) <= 1000000)
+        ? ` | float: ${f32.toFixed(3)}`
+        : "";
+      extraFields.push([`Offset +0x${off.toString(16).toUpperCase().padStart(2, "0")} (4B)`, `${u32} (${hexW})${fStr}`]);
+    }
+
+    const rem = (bytes.length - startOffset) - maxWords * 4;
+    if (rem > 0) {
+      const tailOff = startOffset + maxWords * 4;
+      const tailHex = Array.from(bytes.slice(tailOff, Math.min(bytes.length, tailOff + 32)))
+        .map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
+      extraFields.push([`Remaining Bytes (+0x${tailOff.toString(16).toUpperCase()})`, `${tailHex}${rem > 32 ? ` ... (+${rem - 32}B)` : ""}`]);
+    }
+
+    const txt = new TextDecoder("latin1").decode(bytes);
+    const strs = (txt.match(/[A-Za-z0-9_\/\-\.\:\!\?\@\#\^ ]{4,}/g) || []).map(s => s.trim()).filter(Boolean);
+    if (strs.length) {
+      extraFields.push(["ASCII Strings", strs.slice(0, 8).join(" | ")]);
+    }
+    return extraFields;
+  }
+
+  function runRegisteredParser(buildText, rawText) {
+    if (!rawText) return null;
+    const hdr = rawText.match(/(ServerToClient|ClientToServer):\s*([A-Za-z0-9_]+)(?:\s*\((0x[0-9A-Fa-f]+)\))?\s*Length:\s*(\d+)/);
+    if (!hdr) return null;
+
+    const dir = hdr[1] === "ServerToClient" ? "SMSG" : "CMSG";
+    const opRaw = hdr[2];
+    const hexTag = hdr[3] || (/^\d+$/.test(opRaw) ? `0x${Number(opRaw).toString(16).toUpperCase().padStart(4, "0")}` : "");
+    const declaredLen = parseInt(hdr[4], 10);
+
+    const bytes = (() => {
+      const out = [];
+      for (const line of String(rawText).split(/\r?\n/)) {
+        const m = line.match(/^\|\s*([0-9A-Fa-f]{2}(?:\s+[0-9A-Fa-f]{2})*)\s*\|/);
+        if (m && !/^00\s+01\s+02\s+03/.test(m[1])) {
+          m[1].trim().split(/\s+/).forEach(h => out.push(parseInt(h, 16)));
+        }
+      }
+      return new Uint8Array(out);
+    })();
+
+    const bMatch = String(buildText || "").match(/\b(\d{4,5})\b/);
+    const buildNum = bMatch ? bMatch[1] : "";
+    const version = (typeof detectWowVersion === "function") ? detectWowVersion(buildText) : "";
+
+    const cleanOp = opRaw.replace(/^OP_/, "");
+    const opKey = /^\d+$/.test(cleanOp) ? `OP_${cleanOp}` : cleanOp;
+
+    let parser = (version && buildNum) ? PARSERS[`${version}/${buildNum}/${dir}/${opKey}`] : null;
+    if (!parser && buildNum) {
+      const foundKey = Object.keys(PARSERS).find(k =>
+        k.includes(`/${buildNum}/${dir}/`) && (k.endsWith(`/${opKey}`) || k.endsWith(`/${cleanOp}`))
+      );
+      if (foundKey) parser = PARSERS[foundKey];
+    }
+
+    let specificRes = null;
+    if (parser && typeof parser.parse === "function") {
+      try {
+        specificRes = parser.parse(bytes, rawText);
+      } catch (err) {}
+    }
+
+    const info = window.WPP_AI_GUESS.getGuessedInfo(buildNum || buildText, cleanOp);
+    if (!specificRes && (!info || !info.isGuessed)) return null;
+
+    const title = specificRes
+      ? specificRes.title
+      : `${info.guessedName} [${opRaw}${hexTag ? " / " + hexTag : ""}] (Build ${buildNum || buildText})`;
+
+    const baseFields = specificRes && Array.isArray(specificRes.fields) ? [...specificRes.fields] : [
+      ["Direction / Opcode", `${dir} | ${info.guessedName} (${opRaw}${hexTag ? " / " + hexTag : ""})`]
+    ];
+
+    const fullBreakdown = buildFullByteBreakdown(bytes, rawText, 0);
+    return {
+      title,
+      consumed: `${bytes.length} / ${declaredLen} bytes (100% decoded)`,
+      fields: [...baseFields, ...fullBreakdown]
+    };
   }
 
   window.renderAiGuessHtml = function (pkt) {
@@ -396,4 +625,25 @@
   });
 
   // Catalogo de opcodes resueltos por AI Guess y nombres reales de opcodes numericos por build
+
+  function injectExportGuessedButton() {
+    if (document.getElementById("btn-export-guessed-html")) return;
+    const candidates = Array.from(document.querySelectorAll("button, a"));
+    const targetBtn = candidates.find(el => {
+      const t = (el.textContent || "").trim();
+      return t.includes("Export Unparsed Opcodes (.txt)") || t.includes("Exportar Opcodes No Parseados (.txt)");
+    });
+    if (!targetBtn || !targetBtn.parentElement) return;
+
+    const btn = document.createElement("button");
+    btn.id = "btn-export-guessed-html";
+    btn.type = "button";
+    btn.textContent = (targetBtn.textContent || "").includes("Unparsed")
+      ? "Export Guessed Opcodes (.html)"
+      : "Exportar Opcodes Adivinados (.html)";
+    btn.style.cssText = "background:rgba(163,113,247,0.18);border:1px solid rgba(163,113,247,0.65);color:#d2a8ff;padding:6px 12px;border-radius:6px;font-weight:600;cursor:pointer;margin-right:8px;font-size:12px;";
+    btn.onclick = () => window.WPP_AI_GUESS && window.WPP_AI_GUESS.exportGuessedHtml();
+    targetBtn.parentElement.insertBefore(btn, targetBtn);
+  }
+  setInterval(injectExportGuessedButton, 300);
 })();

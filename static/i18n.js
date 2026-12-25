@@ -429,6 +429,7 @@ window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "
 
 window.WPP_I18N && window.WPP_I18N.registerLanguage("en", { label: "EN", name: "English" }, {
   "Exportar Opcodes No Parseados (.txt)": "Export Unparsed Opcodes (.txt)",
+  "Exportar Opcodes Adivinados (.html)": "Export Guessed Opcodes (.html)",
   "Correctos:": "Correct:",
   "Con errores:": "With errors:",
   "Ignorados (Skipped):": "Ignored (Skipped):",
