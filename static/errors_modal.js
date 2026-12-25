@@ -604,6 +604,7 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
 }
 
 async function loadBuildOpcodeExample(buildStr, opcodeName, kind) {
+  window._currentSelectedBopOpcode = opcodeName;
   const exCol = document.getElementById('build-op-example-col');
   if (!exCol) return;
   exCol.textContent = 'Extrayendo paquete de ejemplo para ' + opcodeName + ' en build ' + buildStr + '...';
@@ -708,4 +709,29 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
       }
     });
   };
+})();
+
+
+(function () {
+  setInterval(() => {
+    const copyBtn = document.getElementById('btn-copy-bop-example');
+    if (!copyBtn || !copyBtn.parentElement || document.getElementById('btn-export-single-bop-examples')) return;
+
+    const btn = document.createElement('button');
+    btn.id = 'btn-export-single-bop-examples';
+    btn.type = 'button';
+    btn.className = 'secondary';
+    btn.style.cssText = 'padding:2px 8px;font-size:11px;border-color:#a371f7;color:#d2a8ff;font-weight:bold;margin-right:6px;';
+    btn.textContent = '\u{1F4E5} Exportar 5 Ejemplos';
+    btn.onclick = () => {
+      const bStr = window._currentBuildOpStr || '';
+      const opStr = window._currentSelectedBopOpcode || '';
+      if (!bStr || !opStr) {
+        alert('Selecciona primero un opcode de la lista de la izquierda.');
+        return;
+      }
+      window.location.href = `/api/build-opcode-examples?build=${encodeURIComponent(bStr)}&opcode=${encodeURIComponent(opStr)}&limit=5`;
+    };
+    copyBtn.parentElement.insertBefore(btn, copyBtn);
+  }, 250);
 })();

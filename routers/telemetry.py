@@ -976,3 +976,67 @@ def export_build_category_examples(build: str):
         content=content,
         headers={"Content-Disposition": f'attachment; filename="build_{build}_ejemplos_incidencias.txt"'}
     )
+
+
+@telemetry_router.get("/api/build-opcode-examples")
+def export_single_build_opcode_examples(build: str, opcode: str, limit: int = 5):
+    import sqlite3, re
+    from fastapi.responses import PlainTextResponse
+    from parser_engine import load_packets_list_on_demand
+
+    conn = sqlite3.connect("sniffs.db")
+    rows = conn.execute(
+        """
+        SELECT DISTINCT sf.id, sf.filename
+        FROM sniff_files sf
+        JOIN file_opcodes fo ON fo.file_id = sf.id
+        JOIN opcodes op ON op.id = fo.opcode_id
+        WHERE (sf.patch LIKE ? OR sf.filename LIKE ?)
+          AND op.opcode = ?
+        LIMIT 40
+        """,
+        (f"%{build}%", f"%{build}%", opcode)
+    ).fetchall()
+    conn.close()
+
+    with_hex = []
+    fallback = []
+    seen_sigs = set()
+
+    for fid, fname in rows:
+        if len(with_hex) >= limit:
+            break
+        try:
+            pkts = load_packets_list_on_demand(fid)
+        except Exception:
+            continue
+        for p in pkts:
+            if p.get("opcode") != opcode:
+                continue
+            payload = p.get("payload") or ""
+            has_err_or_hex = bool(re.search(r"Packet not fully read|Errors|Raw Data|\|\s*[0-9A-Fa-f]{2}\s+[0-9A-Fa-f]{2}", payload, re.I))
+            m_len = re.search(r"Length:\s*(\d+)", payload)
+            m_flags = re.search(r"Cast Flags:\s*(\d+)", payload)
+            sig = (m_len.group(1) if m_len else "", m_flags.group(1) if m_flags else "", has_err_or_hex)
+            if sig in seen_sigs and len(rows) > 1:
+                continue
+            seen_sigs.add(sig)
+            header = f"--- Ejemplo | Opcode: {opcode} ({p.get('opcode_hex', '')}) | Archivo: {fname} ---"
+            entry_txt = f"{header}\n{payload.strip()}"
+            if has_err_or_hex:
+                with_hex.append(entry_txt)
+                if len(with_hex) >= limit:
+                    break
+            elif len(fallback) < limit:
+                fallback.append(entry_txt)
+
+    chosen = (with_hex + fallback)[:limit]
+    numbered = [re.sub(r"^--- Ejemplo \|", f"--- Ejemplo #{i+1} |", item, count=1) for i, item in enumerate(chosen)]
+    content = "\n\n".join(numbered) if numbered else f"No se encontraron ejemplos para {opcode} en la build {build}."
+
+    safe_op = re.sub(r"[^A-Za-z0-9_]", "_", opcode)
+    safe_b = re.sub(r"[^A-Za-z0-9_]", "_", build)
+    return PlainTextResponse(
+        content=content,
+        headers={"Content-Disposition": f'attachment; filename="ejemplos_{safe_b}_{safe_op}.txt"'}
+    )

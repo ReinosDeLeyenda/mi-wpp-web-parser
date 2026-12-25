@@ -129,6 +129,7 @@ def get_packet_raw_hex(file_id: int, packet_number: int, opcode_hex: str = ""):
     db_filename = row[0]
     cfg = load_config()
     sdir = os.path.abspath(cfg.get("sniffs_dir", ""))
+    db_filename = db_filename.replace("\\", "/")
     arch_rel, inner_name = db_filename.split(" -> ", 1) if " -> " in db_filename else (db_filename, None)
     src_path = os.path.abspath(os.path.join(sdir, arch_rel))
     if not os.path.isfile(src_path):
@@ -193,7 +194,7 @@ def get_packet_raw_hex(file_id: int, packet_number: int, opcode_hex: str = ""):
             if data_start + data_len <= n and data_len >= 2:
                 op_val4 = struct.unpack("<I", raw[data_start:data_start+4])[0] if data_len >= 4 else 0xFFFFFFFF
                 op_val2 = struct.unpack("<H", raw[data_start:data_start+2])[0]
-                op_size = 4 if op_val4 < 0x10000 else 2
+                op_size = 4 if (raw[:5] == b'PKT\x01\x03' or op_val4 < 0x10000) else 2
                 op_val = op_val4 if op_size == 4 else op_val2
                 payload_bytes = raw[data_start + op_size : data_start + data_len]
                 candidates[idx] = (op_val, payload_bytes)

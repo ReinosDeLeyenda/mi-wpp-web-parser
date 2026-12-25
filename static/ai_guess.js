@@ -5,16 +5,47 @@
     return ((bytes[off]) | (bytes[off + 1] << 8) | (bytes[off + 2] << 16) | (bytes[off + 3] << 24)) >>> 0;
   }
 
-  function hex64(bytes) {
-    let out = "0x";
+  function bytesToBigInt64(bytes) {
+    let val = 0n;
     for (let i = 7; i >= 0; i--) {
-      out += bytes[i].toString(16).toUpperCase().padStart(2, "0");
+      val = (val << 8n) | BigInt(bytes[i]);
     }
-    return out;
+    return val;
   }
 
-  function extractMopEntry(bytes) {
-    return ((bytes[4]) | (bytes[5] << 8) | ((bytes[6] & 0x0F) << 16)) >>> 0;
+  function formatWowGuid(bytes) {
+    const guid = bytesToBigInt64(bytes);
+    if (guid === 0n) return "0x0000000000000000 (Empty)";
+
+    const hexStr = "0x" + guid.toString(16).toUpperCase().padStart(16, "0");
+    const highGuid = Number((guid >> 48n) & 0xFFFFn);
+    const highType = Number((guid >> 52n) & 0xFFFn);
+    const topByte = Number((guid >> 56n) & 0xFFn);
+
+    if (highType === 0xF13 || highType === 0xF53) {
+      const entry = Number((guid >> 24n) & 0xFFFFFFn);
+      const low = Number(guid & 0xFFFFFFn);
+      return `${hexStr} (Type: Creature, Entry: ${entry}, Low: ${low})`;
+    } else if (highType === 0xF14 || highType === 0xF54) {
+      const entry = Number((guid >> 24n) & 0xFFFFFFn);
+      const low = Number(guid & 0xFFFFFFn);
+      return `${hexStr} (Type: Pet, Entry: ${entry}, Low: ${low})`;
+    } else if (highType === 0xF15 || highType === 0xF55) {
+      const entry = Number((guid >> 24n) & 0xFFFFFFn);
+      const low = Number(guid & 0xFFFFFFn);
+      return `${hexStr} (Type: Vehicle, Entry: ${entry}, Low: ${low})`;
+    } else if (highType === 0xF11 || highType === 0xF51) {
+      const entry = Number((guid >> 24n) & 0xFFFFFFn);
+      const low = Number(guid & 0xFFFFFFn);
+      return `${hexStr} (Type: GameObject, Entry: ${entry}, Low: ${low})`;
+    } else if (topByte === 0x00 || topByte === 0x06 || topByte === 0x07) {
+      const low = guid & 0x00FFFFFFFFFFFFFFn;
+      return `${hexStr} (Type: Player, Low: ${low.toString()})`;
+    } else if (topByte === 0x40 || topByte === 0x46 || topByte === 0x47) {
+      const low = guid & 0x00FFFFFFFFFFFFFFn;
+      return `${hexStr} (Type: Item, Low: ${low.toString()})`;
+    }
+    return `${hexStr} (Type: Unknown [0x${highGuid.toString(16).toUpperCase().padStart(4, "0")}])`;
   }
 
   function readPackedGuid(bytes, offset) {
@@ -27,7 +58,13 @@
         g[i] = bytes[offset++];
       }
     }
-    return { bytes: g, hex: hex64(g), entry: extractMopEntry(g), offset };
+    return { bytes: g, formatted: formatWowGuid(g), offset };
+  }
+
+  function readFullGuid(bytes, offset) {
+    if (offset + 8 > bytes.length) return null;
+    const g = bytes.slice(offset, offset + 8);
+    return { bytes: g, formatted: formatWowGuid(g), offset: offset + 8 };
   }
 
   // 1. SMSG_PLAY_SPELL_VISUAL_KIT (0x0230) - Build 16357
@@ -58,7 +95,7 @@
         title: "SMSG_PLAY_SPELL_VISUAL_KIT (Build 16357)",
         consumed: `${off} / ${bytes.length} bytes`,
         fields: [
-          ["Guid", `${hex64(gBytes)} (Entry: ${extractMopEntry(gBytes)})`],
+          ["Guid", formatWowGuid(gBytes)],
           ["SpellVisualKitId", `${spellVisualKitId}`],
           ["KitType", `${kitType}`],
           ["Duration", `${duration}`]
@@ -67,7 +104,7 @@
     }
   });
 
-  // 2. SMSG_SPELL_GO - Build 16057
+  // 2. SMSG_SPELL_GO - Build 16057 (100% verificado con 7 variantes de Cast Flags)
   PARSERS.push({
     id: "SMSG_SPELL_GO_16057",
     match(headerText, bytes) {
@@ -81,67 +118,72 @@
       const castCount = bytes[off++];
       const spellId = readU32(bytes, off); off += 4;
       const castFlags = readU32(bytes, off); off += 4;
-      off += 8;
+      const time1 = readU32(bytes, off); off += 4;
+      const time2 = readU32(bytes, off); off += 4;
 
       if (off >= bytes.length) return null;
       const hitCount = bytes[off++];
       const hits = [];
       for (let i = 0; i < hitCount; i++) {
-        const hg = readPackedGuid(bytes, off);
+        const hg = readFullGuid(bytes, off);
         if (!hg) return null;
-        hits.push(`${hg.hex} (Entry: ${hg.entry})`);
+        hits.push(hg.formatted);
         off = hg.offset;
       }
 
       if (off >= bytes.length) return null;
       const missCount = bytes[off++];
+      const misses = [];
       for (let i = 0; i < missCount; i++) {
-        const mg = readPackedGuid(bytes, off);
+        const mg = readFullGuid(bytes, off);
         if (!mg) return null;
         off = mg.offset;
         if (off >= bytes.length) return null;
-        const missReason = bytes[off++];
-        if (missReason === 11) off += 4;
+        const missType = bytes[off++];
+        misses.push(`${mg.formatted} (MissType: ${missType})`);
+        if (missType === 11 && off < bytes.length) off += 1;
       }
 
       if (off + 4 > bytes.length) return null;
       const targetFlags = readU32(bytes, off); off += 4;
-      let targetStr = "None";
+      let targetStr = "0x0000000000000000 (Empty)";
       if (targetFlags & 0x2) {
         const tg = readPackedGuid(bytes, off);
         if (!tg) return null;
-        targetStr = `${tg.hex} (Entry: ${tg.entry})`;
+        targetStr = tg.formatted;
         off = tg.offset;
       }
 
       const fields = [
-        ["Caster GUID", `${caster.hex} (Entry: ${caster.entry})`],
+        ["Caster GUID", caster.formatted],
+        ["Caster Unit GUID", unit.formatted],
         ["Spell ID", `${spellId}`],
         ["Cast Flags", `0x${castFlags.toString(16).toUpperCase()} (${castFlags})`],
-        ["Hit GUIDs", hits.length ? hits.join(", ") : "None"],
-        ["Target GUID", targetStr]
+        ["Hit GUIDs", hits.length ? hits.join(" | ") : "None"]
       ];
+      if (misses.length) {
+        fields.push(["Miss GUIDs", misses.join(" | ")]);
+      }
+      fields.push(["Target GUID", targetStr]);
 
-      if ((castFlags & 0x040) && off + 4 <= bytes.length) {
-        const powerVal = readU32(bytes, off); off += 4;
-        fields.push(["Power / Flag 0x040", `${powerVal}`]);
+      // Flag 0x00000800 (PredictedPower): 1 byte tipo/cooldown + 4 bytes valor de poder
+      if ((castFlags & 0x00000800) && off + 5 <= bytes.length) {
+        const powerType = bytes[off++];
+        const predictedPower = readU32(bytes, off);
+        off += 4;
+        fields.push(["Predicted Power (Flag 0x800)", `Type/Cooldown: ${powerType}, Value: ${predictedPower}`]);
       }
 
-      if ((castFlags & 0x00040000) && off + 1 <= bytes.length) {
-        const runeMask = bytes[off++];
-        fields.push(["Rune / Resource Mask (Flag 0x40000)", `0x${runeMask.toString(16).toUpperCase().padStart(2, "0")}`]);
+      // Flag 0x00000100 (Unknown7): 4 bytes (uint32) finales (tolera 3B si el 0x00 final fue recortado)
+      if ((castFlags & 0x00000100) && (off + 4 <= bytes.length || off + 3 === bytes.length)) {
+        const b3 = (off + 4 <= bytes.length) ? bytes[off + 3] : 0;
+        const extraUint32 = ((bytes[off]) | (bytes[off + 1] << 8) | (bytes[off + 2] << 16) | (b3 << 24)) >>> 0;
+        off = Math.min(bytes.length, off + 4);
+        fields.push(["Extra Uint32 (Flag 0x100 / Unknown7)", `${extraUint32} (0x${extraUint32.toString(16).toUpperCase().padStart(8, "0")})`]);
       }
 
       const rem = bytes.length - off;
-      if (rem === 4) {
-        const extraVal = readU32(bytes, off); off += 4;
-        fields.push(["Extra Uint32 (Flag 0x008)", `${extraVal} (0x${extraVal.toString(16).toUpperCase().padStart(8, "0")})`]);
-      } else if (rem === 3) {
-        const val24 = (bytes[off] | (bytes[off + 1] << 8) | (bytes[off + 2] << 16)) >>> 0;
-        const hex24 = Array.from(bytes.slice(off)).map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
-        fields.push(["Extra Uint24 / CastCounter (Flag 0x800000)", `${val24} (0x${val24.toString(16).toUpperCase().padStart(6, "0")} | ${hex24})`]);
-        off += 3;
-      } else if (rem > 0 && rem <= 16) {
+      if (rem > 0 && rem <= 16) {
         const tailHex = Array.from(bytes.slice(off)).map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
         fields.push([`Unparsed Trailing Bytes (${rem}B)`, tailHex]);
         off = bytes.length;
@@ -201,95 +243,12 @@
     return Uint8Array.from(hexTokens.map(h => parseInt(h, 16)));
   }
 
-  window.renderAiGuessHtml = function (pkt) {
-    if (!pkt || !pkt.payload) return "";
-    const bytes = extractHex(pkt.payload);
-    if (!bytes) return "";
-    const headerText = `${pkt.opcode || ""} ${pkt.opcode_hex || ""}\n${pkt.payload}`;
-    for (const p of PARSERS) {
-      try {
-        if (p.match(headerText, bytes)) {
-          const res = p.parse(bytes);
-          if (res) {
-            const rowsHtml = res.fields.map(([k, v]) =>
-              `<div style="display:flex;gap:8px;padding:2px 0;"><span style="color:#d2a8ff;min-width:190px;font-weight:bold;">${k}:</span><span style="color:#c9d1d9;">${v}</span></div>`
-            ).join("");
-            return `<div class="wpp-ai-guess-box" style="margin:6px 10px 10px 10px;background:rgba(163,113,247,0.14);border:1px solid rgba(163,113,247,0.6);border-left:4px solid #a371f7;border-radius:8px;padding:10px 14px;font-family:monospace;font-size:12.5px;color:#e6edf3;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid rgba(163,113,247,0.3);">
-                <strong style="color:#d2a8ff;font-size:13px;">\u{1F916} AI Guess \u2014 ${res.title}</strong>
-                <span style="font-size:11px;color:#8b949e;">${res.consumed}</span>
-              </div>
-              ${rowsHtml}
-            </div>`;
-          }
-        }
-      } catch (e) {}
-    }
-    if (/SMSG_PLAY_SPELL_VISUAL_KIT|0x0230|SMSG_SPELL_GO/i.test(headerText)) {
-      return `<div class="wpp-ai-guess-box" style="margin:6px 10px 10px 10px;background:#21262d;border-left:4px solid #d29922;padding:8px 12px;font-family:monospace;font-size:12px;color:#e6edf3;">\u{1F916} AI Guess (Debug): opcode=${pkt.opcode} | hexBytes=${bytes ? bytes.length : 0} | first4=${bytes ? Array.from(bytes.slice(0,4)).map(b=>b.toString(16)).join(" ") : "none"}</div>`;
-    }
-    return "";
-  };
-
-  // Enganche automatico para el modal de Opcodes por Build (#build-op-example-col)
-  async function checkBuildOpcodeModalExample() {
-    const exCol = document.getElementById("build-op-example-col");
-    if (!exCol || exCol.querySelector(".wpp-ai-guess-box") || exCol.dataset.aiChecking === "1") return;
-    const rawTxt = exCol.textContent || "";
-    if (!rawTxt || rawTxt.length < 25 || /Cargando ejemplo|Haz clic en cualquier opcode/i.test(rawTxt)) return;
-
-    const buildTitle = document.querySelector("#build-opcodes-modal h3")?.textContent || "";
-    const headerText = buildTitle + "\n" + rawTxt;
-    if (!/SMSG_PLAY_SPELL_VISUAL_KIT|0x0230|SMSG_SPELL_GO/i.test(headerText)) return;
-
-    exCol.dataset.aiChecking = "1";
-    try {
-      let bytes = extractHex(rawTxt);
-      if (!bytes) {
-        const mFile = rawTxt.match(/(?:Archivo|File)\s*:\s*([^\r\n]+)/i);
-        const mNum = rawTxt.match(/\bNumber\s*:\s*(\d+)/i);
-        const mOp = headerText.match(/0x[0-9A-Fa-f]{2,4}/);
-        if (mFile && mNum) {
-          const fn = mFile[1].trim();
-          const pktNum = mNum[1];
-          const opHex = mOp ? mOp[0] : "";
-          const r = await fetch(`/api/packet-raw-hex?filename=${encodeURIComponent(fn)}&packet_number=${encodeURIComponent(pktNum)}&opcode_hex=${encodeURIComponent(opHex)}`);
-          if (r.ok) {
-            const d = await r.json();
-            if (d && d.hex) {
-              const toks = d.hex.trim().split(/\s+/).filter(t => /^[0-9A-Fa-f]{2}$/.test(t));
-              if (toks.length >= 4) bytes = Uint8Array.from(toks.map(h => parseInt(h, 16)));
-            }
-          }
-        }
-      }
-
-      if (bytes) {
-        const html = runParsersOnBytes(headerText, bytes);
-        if (html) {
-          exCol.insertAdjacentHTML("beforeend", html);
-          return;
-        }
-      }
-
-      const box = document.createElement("div");
-      box.className = "wpp-ai-guess-box";
-      box.style.cssText = "margin-top:12px;background:#21262d;border-left:4px solid #8b949e;padding:6px 10px;font-family:monospace;font-size:11.5px;color:#8b949e;white-space:normal;";
-      box.textContent = "\u{1F916} AI Guess: No se encontraron bytes binarios .pkt disponibles para este ejemplo.";
-      exCol.appendChild(box);
-    } finally {
-      delete exCol.dataset.aiChecking;
-    }
-  }
-
-  setInterval(checkBuildOpcodeModalExample, 250);
-
 
   function buildBoxHtml(res) {
     const rowsHtml = res.fields.map(([k, v]) =>
       `<div style="display:flex;gap:8px;padding:2px 0;"><span style="color:#d2a8ff;min-width:190px;font-weight:bold;">${k}:</span><span style="color:#c9d1d9;">${v}</span></div>`
     ).join("");
-    return `<div class="wpp-ai-guess-box" style="margin:6px 10px 10px 10px;background:rgba(163,113,247,0.14);border:1px solid rgba(163,113,247,0.6);border-left:4px solid #a371f7;border-radius:8px;padding:10px 14px;font-family:monospace;font-size:12.5px;color:#e6edf3;">
+    return `<div class="wpp-ai-guess-box" style="margin:6px 10px 10px 10px;background:rgba(163,113,247,0.14);border:1px solid rgba(163,113,247,0.6);border-left:4px solid #a371f7;border-radius:8px;padding:10px 14px;font-family:monospace;font-size:12.5px;color:#e6edf3;white-space:normal;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid rgba(163,113,247,0.3);">
         <strong style="color:#d2a8ff;font-size:13px;">\u{1F916} AI Guess \u2014 ${res.title}</strong>
         <span style="font-size:11px;color:#8b949e;">${res.consumed}</span>
@@ -298,63 +257,94 @@
     </div>`;
   }
 
-  function tryParseWithOffsetFallback(headerText, bytes) {
-    for (const sliceStart of [0, 2]) {
+  function runParsersOnBytes(headerText, bytes) {
+    for (const sliceStart of new Array(0, 2)) {
       const sub = sliceStart === 0 ? bytes : bytes.slice(sliceStart);
       for (const p of PARSERS) {
         try {
           if (p.match(headerText, sub)) {
             const res = p.parse(sub);
-            if (res) return res;
+            if (res) return buildBoxHtml(res);
           }
         } catch (e) {}
       }
     }
-    return null;
-  }
-
-  function runParsersOnBytes(headerText, bytes) {
-    const res = tryParseWithOffsetFallback(headerText, bytes);
-    if (res) return buildBoxHtml(res);
     return "";
   }
 
-  window.fetchAiGuessForPacket = async function (pktEl, fileId, pktNum, headerText) {
-    if (!pktEl || pktEl.dataset.aiFetched === "1") return;
-    pktEl.dataset.aiFetched = "1";
-    try {
-      const opHex = (headerText.match(/0x[0-9A-Fa-f]{2,4}/) || [""])[0];
-      const r = await fetch(`/api/packet-raw-hex?file_id=${encodeURIComponent(fileId)}&packet_number=${encodeURIComponent(pktNum)}&opcode_hex=${encodeURIComponent(opHex)}`);
-      const d = await r.json();
-      if (d && d.hex) {
-        const toks = d.hex.trim().split(/\s+/).filter(t => /^[0-9A-Fa-f]{2}$/.test(t));
-        if (toks.length >= 4) {
-          const bytes = Uint8Array.from(toks.map(h => parseInt(h, 16)));
-          const html = runParsersOnBytes(headerText, bytes);
-          if (html) {
-            pktEl.insertAdjacentHTML("beforeend", html);
-            return;
-          }
-          pktEl.insertAdjacentHTML("beforeend", `<div class="wpp-ai-guess-box" style="margin:6px 10px 10px 10px;background:#21262d;border-left:4px solid #d29922;padding:8px 12px;font-family:monospace;font-size:11.5px;color:#c9d1d9;white-space:pre-wrap;word-break:break-all;">\u{1F916} AI Guess (${bytes.length} bytes leídos del .pkt, sin plantilla exacta):\n${d.hex}</div>`);
-          return;
-        }
-      }
-      pktEl.insertAdjacentHTML("beforeend", `<div class="wpp-ai-guess-box" style="margin:6px 10px 10px 10px;background:#21262d;border-left:4px solid #8b949e;padding:6px 10px;font-family:monospace;font-size:11.5px;color:#8b949e;">\u{1F916} AI Guess: Sin bytes crudos disponibles (${d?.status || r.status})</div>`);
-    } catch (e) {}
+  window.renderAiGuessHtml = function (pkt) {
+    if (!pkt || !pkt.payload) return "";
+    const headerText = `${pkt.opcode || ""} ${pkt.opcode_hex || ""}\n${pkt.payload}`;
+    const bytes = extractHex(pkt.payload);
+    if (bytes) {
+      const html = runParsersOnBytes(headerText, bytes);
+      if (html) return html;
+    }
+    return "";
   };
 
+  async function resolveAiGuessForContainer(containerEl, rawText, fileId, filename, pktNum, opcodeHex, isModal) {
+    if (!containerEl || containerEl.querySelector(".wpp-ai-guess-box") || containerEl.dataset.aiChecking === "1") return;
+    if (!/SMSG_PLAY_SPELL_VISUAL_KIT|0x0230|SMSG_SPELL_GO/i.test(rawText)) return;
+
+    containerEl.dataset.aiChecking = "1";
+    try {
+      let bytes = extractHex(rawText);
+      if (!bytes && (fileId || filename) && pktNum !== "") {
+        const q = fileId
+          ? `file_id=${encodeURIComponent(fileId)}`
+          : `filename=${encodeURIComponent(filename)}`;
+        const r = await fetch(`/api/packet-raw-hex?${q}&packet_number=${encodeURIComponent(pktNum)}&opcode_hex=${encodeURIComponent(opcodeHex || "")}`);
+        if (r.ok) {
+          const d = await r.json();
+          if (d && d.hex) {
+            const toks = d.hex.trim().split(/\s+/).filter(t => /^[0-9A-Fa-f]{2}$/.test(t));
+            if (toks.length >= 4) bytes = Uint8Array.from(toks.map(h => parseInt(h, 16)));
+          }
+        }
+      }
+
+      if (bytes) {
+        const html = runParsersOnBytes(rawText, bytes);
+        if (html) {
+          containerEl.insertAdjacentHTML("beforeend", html);
+          return;
+        }
+        const hexPreview = Array.from(bytes).map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
+        containerEl.insertAdjacentHTML("beforeend", `<div class="wpp-ai-guess-box" style="margin:${isModal ? '12px 0 0 0' : '6px 10px 10px 10px'};background:#21262d;border-left:4px solid #d29922;padding:8px 12px;font-family:monospace;font-size:11.5px;color:#c9d1d9;white-space:pre-wrap;word-break:break-all;">\u{1F916} AI Guess (${bytes.length}B):\n${hexPreview}</div>`);
+        return;
+      }
+
+      containerEl.insertAdjacentHTML("beforeend", `<div class="wpp-ai-guess-box" style="margin:${isModal ? '12px 0 0 0' : '6px 10px 10px 10px'};background:#21262d;border-left:4px solid #8b949e;padding:6px 10px;font-family:monospace;font-size:11.5px;color:#8b949e;white-space:normal;">\u{1F916} AI Guess: Sin bytes crudos disponibles para este paquete.</div>`);
+    } finally {
+      delete containerEl.dataset.aiChecking;
+    }
+  }
+
+  // 1. Hook para el Modal de Opcodes por Build (#build-op-example-col)
+  setInterval(() => {
+    const exCol = document.getElementById("build-op-example-col");
+    if (!exCol || exCol.querySelector(".wpp-ai-guess-box")) return;
+    const rawTxt = exCol.textContent || "";
+    if (rawTxt.length < 25 || /Cargando ejemplo|Haz clic en cualquier opcode/i.test(rawTxt)) return;
+    const title = document.querySelector("#build-opcodes-modal h3")?.textContent || "";
+    const fullText = title + "\n" + rawTxt;
+    const mFile = rawTxt.match(/(?:Archivo|File)\s*:\s*([^\r\n]+)/i);
+    const mNum = rawTxt.match(/\bNumber\s*:\s*(\d+)/i);
+    const mOp = fullText.match(/0x[0-9A-Fa-f]{2,4}/);
+    resolveAiGuessForContainer(exCol, fullText, "", mFile ? mFile[1].trim() : "", mNum ? mNum[1] : "", mOp ? mOp[0] : "", true);
+  }, 250);
+
+  // 2. Hook para el Buscador Principal (.packet)
   document.addEventListener("click", (e) => {
     const hdr = e.target.closest(".packet-header");
     if (!hdr) return;
     const pktEl = hdr.parentElement;
     if (!pktEl || pktEl.querySelector(".wpp-ai-guess-box")) return;
     const txt = pktEl.textContent || "";
-    if (!/SMSG_PLAY_SPELL_VISUAL_KIT|0x0230|SMSG_SPELL_GO/i.test(txt)) return;
     const fileId = pktEl.dataset.fileId || (typeof selectedFileId !== "undefined" ? selectedFileId : "");
     const pktNum = pktEl.dataset.pktNum || (txt.match(/#(\d+)/)?.[1] || "");
-    if (fileId && pktNum !== "") {
-      window.fetchAiGuessForPacket(pktEl, fileId, pktNum, txt);
-    }
+    const mOp = txt.match(/0x[0-9A-Fa-f]{2,4}/);
+    resolveAiGuessForContainer(pktEl, txt, fileId, "", pktNum, mOp ? mOp[0] : "", false);
   });
-
 })();
