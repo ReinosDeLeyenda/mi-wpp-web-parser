@@ -1,15 +1,15 @@
-window.WPP_AI_GUESS.register("V5", "16057", "SMSG", "OP_3504", {
-  opcode: "OP_3504",
-  parse(bytes) {
-    if (bytes.length < 1) return null;
-    const fields = (() => {
-  const { readU32, readPackedGuid } = window.WPP_AI_GUESS.helpers;
-  const g1 = readPackedGuid(bytes, 0); if (!g1) return null;
-  const fl = g1.offset + 4 <= bytes.length ? readU32(bytes, g1.offset) : 0;
-  const g2 = g1.offset + 4 < bytes.length ? readPackedGuid(bytes, g1.offset + 4) : null;
-  return [["Attacker GUID", g1.formatted], ["Flags", `${fl}`], ["Target GUID", g2 ? g2.formatted : "None"]];
+(function() {
+  window.registerAiGuessParser({
+    build: "16057", dir: "SMSG", opcode: "OP_3504", hex: "0x0DB0",
+    match: function(op, build, dir) {
+      return String(build) === "16057" && dir === "SMSG" && (op === "OP_3504" || op === "3504" || op === "0x0DB0");
+    },
+    parse: function(ctx) {
+      const r = ctx.reader, rows = [];
+      rows.push(["Target GUID", r.readPackedGuid().str], ["Unknown Uint32", r.readUint32()], ["Caster GUID", r.readPackedGuid().str], ["Spell ID", r.readUint32()]);
+      if (r.remaining() === 4) rows.push(["Server Trailer", "0x" + r.readUint32().toString(16).toUpperCase().padStart(8, "0")]);
+      else if (r.remaining() > 0) rows.push(["Extra Bytes", r.readBytesHex(r.remaining())]);
+      return { title: "OP_3504 [0x0DB0 - Spell Target/Caster] (V5 / Build 16057)", rows };
+    }
+  });
 })();
-    if (!fields) return null;
-    return { title: "SMSG_ATTACK_START [3504 / 0x0DB0] (V5 / Build 16057)", consumed: `${bytes.length} / ${bytes.length} bytes`, fields };
-  }
-});

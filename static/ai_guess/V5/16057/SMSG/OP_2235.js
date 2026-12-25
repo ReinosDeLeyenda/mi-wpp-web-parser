@@ -1,18 +1,15 @@
-window.WPP_AI_GUESS.register("V5", "16057", "SMSG", "OP_2235", {
-  opcode: "OP_2235",
-  parse(bytes) {
-    if (bytes.length < 1) return null;
-    const { readU32 } = window.WPP_AI_GUESS.helpers;
-    const flag = bytes[0];
-    const fields = [["Combat State Flag", `${flag}`]];
-    if (bytes.length >= 5) {
-      const extra = readU32(bytes, 1);
-      fields.push(["Extra Uint32", `${extra} (0x${extra.toString(16).toUpperCase().padStart(8, "0")})`]);
+(function() {
+  window.registerAiGuessParser({
+    build: "16057", dir: "SMSG", opcode: "OP_2235", hex: "0x08BB",
+    match: function(op, build, dir) {
+      return String(build) === "16057" && dir === "SMSG" && (op === "OP_2235" || op === "2235" || op === "0x08BB");
+    },
+    parse: function(ctx) {
+      const r = ctx.reader, rows = [];
+      rows.push(["Flag / Status", r.readUint8()]);
+      if (r.remaining() === 4) rows.push(["Server Trailer", "0x" + r.readUint32().toString(16).toUpperCase().padStart(8, "0")]);
+      else if (r.remaining() > 0) rows.push(["Extra Bytes", r.readBytesHex(r.remaining())]);
+      return { title: "OP_2235 [0x08BB - State Flag] (V5 / Build 16057)", rows };
     }
-    return {
-      title: "SMSG_CANCEL_COMBAT [2235 / 0x08BB] (V5 / Build 16057)",
-      consumed: `${bytes.length} / ${bytes.length} bytes`,
-      fields
-    };
-  }
-});
+  });
+})();

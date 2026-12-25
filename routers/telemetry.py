@@ -1097,7 +1097,7 @@ async def export_guessed_examples(request: Request):
 
 
 @telemetry_router.get("/api/export-build-examples/{build}")
-def export_build_category_examples(build: str, per_opcode: int = 5, exclude_opcodes: str = ""):
+def export_build_category_examples(build: str, per_opcode: int = 5, exclude_opcodes: str = "", opcodes: str = ""):
     import sqlite3, re, json
     from fastapi.responses import PlainTextResponse
     from parser_engine import load_packets_list_on_demand
@@ -1114,7 +1114,12 @@ def export_build_category_examples(build: str, per_opcode: int = 5, exclude_opco
     op_items = cached_data.get("opcodes") or []
     cached_examples = cached_data.get("examples") or {}
 
-    excluded_set = {x.strip() for x in (exclude_opcodes or "").split(",") if x.strip()}
+    excluded_set = {x.strip().upper() for x in (exclude_opcodes or "").split(",") if x.strip()}
+    include_list = [x.strip() for x in (opcodes or "").split(",") if x.strip()]
+    if include_list:
+        target_ops = include_list[:35]
+        target_set = set(target_ops)
+        op_items = [it for it in op_items if it.get("opcode") in target_set]
     target_ops = [
         item["opcode"] for item in op_items
         if item.get("opcode")

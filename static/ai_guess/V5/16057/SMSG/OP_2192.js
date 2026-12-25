@@ -1,16 +1,16 @@
-window.WPP_AI_GUESS.register("V5", "16057", "SMSG", "OP_2192", {
-  opcode: "OP_2192",
-  parse(bytes) {
-    if (bytes.length < 1) return null;
-    const fields = (() => {
-  const { readU32, readPackedGuid } = window.WPP_AI_GUESS.helpers;
-  const g1 = readPackedGuid(bytes, 0); if (!g1) return null;
-  const g2 = readPackedGuid(bytes, g1.offset); if (!g2) return null;
-  const sp = g2.offset + 4 <= bytes.length ? readU32(bytes, g2.offset) : 0;
-  const cd = g2.offset + 8 <= bytes.length ? readU32(bytes, g2.offset + 4) : 0;
-  return [["Caster GUID", g1.formatted], ["Unit GUID", g2.formatted], ["Spell ID", `${sp}`], ["Cooldown (ms)", `${cd}`]];
+(function() {
+  window.registerAiGuessParser({
+    build: "16057", dir: "SMSG", opcode: "OP_2192", hex: "0x0890",
+    match: function(op, build, dir) {
+      return String(build) === "16057" && dir === "SMSG" && (op === "OP_2192" || op === "2192" || op === "0x0890");
+    },
+    parse: function(ctx) {
+      const r = ctx.reader, rows = [];
+      rows.push(["Caster GUID", r.readPackedGuid().str], ["Target GUID", r.readPackedGuid().str], ["Spell ID", r.readUint32()]);
+      if (r.remaining() >= 12) rows.push(["Param 1 (Uint32)", r.readUint32()], ["Param 2 (Uint64)", r.readUint64().toString()]);
+      if (r.remaining() === 4) rows.push(["Server Trailer", "0x" + r.readUint32().toString(16).toUpperCase().padStart(8, "0")]);
+      else if (r.remaining() > 0) rows.push(["Extra Bytes", r.readBytesHex(r.remaining())]);
+      return { title: "OP_2192 [0x0890 - Spell Event] (V5 / Build 16057)", rows };
+    }
+  });
 })();
-    if (!fields) return null;
-    return { title: "SMSG_SPELL_COOLDOWN [2192 / 0x0890] (V5 / Build 16057)", consumed: `${bytes.length} / ${bytes.length} bytes`, fields };
-  }
-});

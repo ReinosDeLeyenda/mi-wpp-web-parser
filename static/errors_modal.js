@@ -720,7 +720,7 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
 (function () {
   async function triggerBuildMassExport(buildStr, perOp, selEl) {
     if (!buildStr || !perOp) return;
-    const checkedBoxes = Array.from(document.querySelectorAll('#build-op-list-col input.bop-row-chk:checked'));
+    const checkedBoxes = Array.from(document.querySelectorAll('#build-op-list-col input.bop-row-chk:checked')).filter(cb => { const tr = cb.closest('tr'); return !tr || tr.style.display !== 'none'; });
     if (checkedBoxes.length === 0) {
       alert('Marca al menos un opcode de la lista de la izquierda para exportar.');
       selEl.selectedIndex = 0;
@@ -831,7 +831,7 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
     }
     const set = new Set();
     const addEntry = (k, v) => {
-      const ku = String(k || '').trim().toUpperCase();
+      const ku = String(k || '').trim().toUpperCase().replace(/^(SMSG|CMSG):/, '');
       if (ku) {
         set.add(ku);
         if (ku.startsWith('OP_')) set.add(ku.slice(3));
@@ -909,6 +909,12 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
       if (chk && isGuessed) chk.checked = false;
       if (isGuessed) hiddenCnt++;
     });
+    if (hide) {
+      const visChks = Array.from(listCol.querySelectorAll('tr.build-op-row')).filter(tr => tr.style.display !== 'none').map(tr => tr.querySelector('input.bop-row-chk')).filter(Boolean);
+      if (visChks.length > 0 && !visChks.some(c => c.checked)) {
+        visChks.slice(0, 35).forEach(c => { c.checked = true; });
+      }
+    }
   }
 
   setInterval(() => {
