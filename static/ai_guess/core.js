@@ -220,6 +220,7 @@
       else if (bNum <= 21742) version = "V6";
       else if (bNum <= 26972) version = "V7";
       else if (bNum <= 35662) version = "V8";
+      else if (bNum === 48632 || (bNum >= 44000 && bNum <= 50000 && /V3_4|3\.4\./i.test(text))) version = "V3";
       else if (bNum <= 46293) version = "V9";
       else if (bNum <= 55664) version = "V10";
       else if (bNum <= 65000) version = "V11";
