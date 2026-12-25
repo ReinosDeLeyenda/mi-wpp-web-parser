@@ -289,3 +289,38 @@ def index():
         return f.read()
 
 
+@app.get("/api/ai-guessed-catalog")
+def get_ai_guessed_catalog():
+    import os, re
+    base_dir = os.path.join("static", "ai_guess")
+    catalog = {}
+    if not os.path.isdir(base_dir):
+        return catalog
+    for ver in os.listdir(base_dir):
+        ver_p = os.path.join(base_dir, ver)
+        if not os.path.isdir(ver_p):
+            continue
+        for build in os.listdir(ver_p):
+            build_p = os.path.join(ver_p, build)
+            if not os.path.isdir(build_p):
+                continue
+            catalog.setdefault(build, {})
+            for d_type in ("SMSG", "CMSG"):
+                dir_p = os.path.join(build_p, d_type)
+                if not os.path.isdir(dir_p):
+                    continue
+                for fn in os.listdir(dir_p):
+                    if not fn.endswith(".js"):
+                        continue
+                    raw_op = fn[:-3]
+                    clean_op = raw_op[3:] if raw_op.startswith("OP_") else raw_op
+                    guessed_name = clean_op
+                    try:
+                        txt = open(os.path.join(dir_p, fn), "r", encoding="utf-8", errors="ignore").read()
+                        m_title = re.search(r'title\s*:\s*["\']([^"\'\[]+)', txt)
+                        if m_title:
+                            guessed_name = m_title.group(1).strip()
+                    except Exception:
+                        pass
+                    catalog[build][clean_op] = {"isGuessed": True, "guessedName": guessed_name}
+    return catalog

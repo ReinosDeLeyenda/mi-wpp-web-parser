@@ -879,86 +879,106 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
   }, 250);
 })();
 (function () {
-  window._hideAiGuessedOpcodes = true;
+    if (window._hideAiGuessedOpcodes === undefined) {
+      window._hideAiGuessedOpcodes = true;
+    }
 
-  function getGuessedSetForCurrentBuild() {
-    const buildStr = window._currentBuildOpStr || '';
-    const set = new Set();
-    if (window.WPP_AI_GUESS && typeof window.WPP_AI_GUESS.getGuessedInfo === 'function') {
-      (window._currentBuildOpsList || []).forEach(o => {
-        if (window.WPP_AI_GUESS.getGuessedInfo(buildStr, o.opcode)?.isGuessed) {
-          set.add(String(o.opcode));
+    function extractOpFromRow(tr) {
+      if (tr.dataset.op) return tr.dataset.op.trim();
+      const td = tr.querySelector('td');
+      if (!td) return '';
+      const m = (td.textContent || '').trim().match(/^([A-Z0-9_]+)/i);
+      return m ? m[1] : '';
+    }
+
+    function applyGuessedBadgesAndFilter() {
+      const modal = document.getElementById('build-opcodes-modal');
+      if (!modal || modal.style.display === 'none') return;
+
+      const refBtn = document.getElementById('btn-refresh-build-op-modal');
+      if (refBtn && refBtn.parentElement && !document.getElementById('btn-toggle-hide-guessed')) {
+        const toggleBtn = document.createElement('button');
+        toggleBtn.id = 'btn-toggle-hide-guessed';
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'secondary';
+        toggleBtn.style.cssText = 'padding:4px 10px;font-size:12px;border-color:#a371f7;color:#d2a8ff;font-weight:bold;';
+        const syncBtnVisual = () => {
+          toggleBtn.textContent = window._hideAiGuessedOpcodes
+            ? '\u{1F441}\u{FE0F} Mostrar Adivinados'
+            : '\u{1F441}\u{FE0F} Esconder Adivinados';
+          toggleBtn.style.background = window._hideAiGuessedOpcodes ? 'rgba(163,113,247,0.22)' : 'transparent';
+        };
+        syncBtnVisual();
+        toggleBtn.onclick = () => {
+          window._hideAiGuessedOpcodes = !window._hideAiGuessedOpcodes;
+          syncBtnVisual();
+          applyGuessedBadgesAndFilter();
+          const modal = document.getElementById('build-opcodes-modal');
+          const rows = modal ? Array.from(modal.querySelectorAll('tr.build-op-row')) : [];
+          const sample = rows.slice(0, 5).map(tr => ({
+            build: tr.dataset.build,
+            op: tr.dataset.op,
+            info: window.WPP_AI_GUESS?.getGuessedInfo(tr.dataset.build, tr.dataset.op)
+          }));
+          console.log('[AI-DEBUG] hide=', window._hideAiGuessedOpcodes, 'totalRows=', rows.length, 'sample=', sample);
+        };
+        refBtn.parentElement.insertBefore(toggleBtn, refBtn);
+      }
+
+      const fallbackBuild = window._currentBuildOpStr || (modal.querySelector('h3')?.textContent || '');
+      const hasApi = window.WPP_AI_GUESS && typeof window.WPP_AI_GUESS.getGuessedInfo === 'function';
+      if (!hasApi) return;
+
+      modal.querySelectorAll('tr.build-op-row').forEach(tr => {
+        const bStr = tr.dataset.build || fallbackBuild;
+        const opCode = extractOpFromRow(tr);
+        const info = window.WPP_AI_GUESS.getGuessedInfo(bStr, opCode);
+        const isGuessed = !!(info && info.isGuessed);
+
+        if (isGuessed && !tr.dataset.aiDecorated) {
+          tr.dataset.aiDecorated = '1';
+          const firstTd = tr.querySelector('td');
+          if (firstTd) {
+            const isNumeric = /^\d+$/.test(opCode);
+            const nameTag = (isNumeric && info.guessedName)
+              ? ` <span style="color:#d2a8ff;font-weight:normal;">(${info.guessedName})</span>`
+              : '';
+            const badge = ` <span style="display:inline-block;margin-left:5px;padding:1px 5px;font-size:10px;background:rgba(163,113,247,0.2);border:1px solid rgba(163,113,247,0.55);color:#d2a8ff;border-radius:4px;vertical-align:middle;">\u{1F916} AI</span>`;
+            if (/<span[^>]*>\(0x[0-9A-Fa-f]+\)<\/span>/.test(firstTd.innerHTML)) {
+              firstTd.innerHTML = firstTd.innerHTML.replace(
+                /(<span[^>]*>\(0x[0-9A-Fa-f]+\)<\/span>)/,
+                `${nameTag} $1${badge}`
+              );
+            } else {
+              firstTd.insertAdjacentHTML('beforeend', `${nameTag}${badge}`);
+            }
+          }
+        }
+
+        if (window._hideAiGuessedOpcodes && isGuessed) {
+          tr.style.setProperty('display', 'none', 'important');
+        } else {
+          tr.style.removeProperty('display');
         }
       });
     }
-    return set;
-  }
 
-  function applyGuessedBadgesAndFilter() {
-    const modal = document.getElementById('build-opcodes-modal');
-    if (!modal || modal.style.display === 'none') return;
-
-    const refBtn = document.getElementById('btn-refresh-build-op-modal');
-    if (refBtn && refBtn.parentElement && !document.getElementById('btn-toggle-hide-guessed')) {
-      const toggleBtn = document.createElement('button');
-      toggleBtn.id = 'btn-toggle-hide-guessed';
-      toggleBtn.type = 'button';
-      toggleBtn.className = 'secondary';
-      toggleBtn.style.cssText = 'padding:4px 10px;font-size:12px;border-color:#a371f7;color:#d2a8ff;font-weight:bold;';
-      const syncBtnVisual = () => {
-        toggleBtn.textContent = window._hideAiGuessedOpcodes
-          ? '\u{1F441}\u{FE0F} Mostrar Adivinados'
-          : '\u{1F441}\u{FE0F} Esconder Adivinados';
-        toggleBtn.style.background = window._hideAiGuessedOpcodes ? 'rgba(163,113,247,0.22)' : 'transparent';
-      };
-      syncBtnVisual();
-      toggleBtn.onclick = () => {
-        window._hideAiGuessedOpcodes = !window._hideAiGuessedOpcodes;
-        syncBtnVisual();
-        applyGuessedBadgesAndFilter();
-      };
-      refBtn.parentElement.insertBefore(toggleBtn, refBtn);
-    }
-
-    const buildStr = window._currentBuildOpStr || '';
-    const rows = modal.querySelectorAll('tr.build-op-row');
-    rows.forEach(tr => {
-      const opCode = tr.dataset.op || '';
-      const info = (window.WPP_AI_GUESS && typeof window.WPP_AI_GUESS.getGuessedInfo === 'function')
-        ? window.WPP_AI_GUESS.getGuessedInfo(buildStr, opCode)
-        : null;
-
-      const isGuessed = !!(info && info.isGuessed);
-      if (isGuessed && !tr.dataset.aiDecorated) {
-        tr.dataset.aiDecorated = '1';
-        const firstTd = tr.querySelector('td');
-        if (firstTd) {
-          const isNumeric = /^\d+$/.test(opCode);
-          const nameTag = (isNumeric && info.guessedName)
-            ? ` <span style="color:#d2a8ff;font-weight:normal;">(${info.guessedName})</span>`
-            : '';
-          const badge = ` <span style="display:inline-block;margin-left:5px;padding:1px 5px;font-size:10px;background:rgba(163,113,247,0.2);border:1px solid rgba(163,113,247,0.55);color:#d2a8ff;border-radius:4px;vertical-align:middle;">\u{1F916} AI</span>`;
-          firstTd.innerHTML = firstTd.innerHTML.replace(
-            /(<span[^>]*>\(0x[0-9A-Fa-f]+\)<\/span>)/,
-            `${nameTag} $1${badge}`
-          );
+    window._getExcludedGuessedOpcodesParam = function () {
+      if (!window._hideAiGuessedOpcodes) return '';
+      const modal = document.getElementById('build-opcodes-modal');
+      const fallbackBuild = window._currentBuildOpStr || (modal?.querySelector('h3')?.textContent || '');
+      const hasApi = window.WPP_AI_GUESS && typeof window.WPP_AI_GUESS.getGuessedInfo === 'function';
+      if (!hasApi || !modal) return '';
+      const guessed = [];
+      modal.querySelectorAll('tr.build-op-row').forEach(tr => {
+        const bStr = tr.dataset.build || fallbackBuild;
+        const opCode = extractOpFromRow(tr);
+        if (window.WPP_AI_GUESS.getGuessedInfo(bStr, opCode)?.isGuessed) {
+          guessed.push(opCode);
         }
-      }
+      });
+      return guessed.length ? `&exclude_opcodes=${encodeURIComponent(guessed.join(','))}` : '';
+    };
 
-      if (window._hideAiGuessedOpcodes && isGuessed) {
-        tr.style.setProperty('display', 'none', 'important');
-      } else {
-        tr.style.removeProperty('display');
-      }
-    });
-  }
-
-  // Asegurar que triggerBuildMassExport excluya los adivinados cuando _hideAiGuessedOpcodes es true
-  window._getExcludedGuessedOpcodesParam = function () {
-    if (!window._hideAiGuessedOpcodes) return '';
-    const guessed = Array.from(getGuessedSetForCurrentBuild());
-    return guessed.length ? `&exclude_opcodes=${encodeURIComponent(guessed.join(','))}` : '';
-  };
-
-  setInterval(applyGuessedBadgesAndFilter, 200);
-})();
+    setInterval(applyGuessedBadgesAndFilter, 200);
+  })();
