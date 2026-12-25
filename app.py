@@ -1,3 +1,7 @@
+import asyncio, sys
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
 from routers.notifications_routes import notifications_router
 from routers.programs_routes import programs_router
 from datetime import datetime
