@@ -733,7 +733,8 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
           exclParam = `&exclude_opcodes=${encodeURIComponent(guessedOps.join(','))}`;
         }
       }
-      const r = await fetch(`/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}${exclParam}`);
+      const excl = window._getExcludedGuessedOpcodesParam ? window._getExcludedGuessedOpcodesParam() : '';
+      const r = await fetch(`/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}${excl}`);
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -809,7 +810,8 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
     selEl.options[0].textContent = `⏳ Generando (${perOp}/op)...`;
     selEl.selectedIndex = 0;
     try {
-      const r = await fetch(`/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}`);
+      const excl = window._getExcludedGuessedOpcodesParam ? window._getExcludedGuessedOpcodesParam() : '';
+      const r = await fetch(`/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}${excl}`);
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -876,15 +878,26 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
     }
   }, 250);
 })();
-
 (function () {
   window._hideAiGuessedOpcodes = true;
+
+  function getGuessedSetForCurrentBuild() {
+    const buildStr = window._currentBuildOpStr || '';
+    const set = new Set();
+    if (window.WPP_AI_GUESS && typeof window.WPP_AI_GUESS.getGuessedInfo === 'function') {
+      (window._currentBuildOpsList || []).forEach(o => {
+        if (window.WPP_AI_GUESS.getGuessedInfo(buildStr, o.opcode)?.isGuessed) {
+          set.add(String(o.opcode));
+        }
+      });
+    }
+    return set;
+  }
 
   function applyGuessedBadgesAndFilter() {
     const modal = document.getElementById('build-opcodes-modal');
     if (!modal || modal.style.display === 'none') return;
 
-    // 1. Insertar boton "Esconder Adivinados" junto a Reanalizar si no existe
     const refBtn = document.getElementById('btn-refresh-build-op-modal');
     if (refBtn && refBtn.parentElement && !document.getElementById('btn-toggle-hide-guessed')) {
       const toggleBtn = document.createElement('button');
@@ -892,20 +905,21 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
       toggleBtn.type = 'button';
       toggleBtn.className = 'secondary';
       toggleBtn.style.cssText = 'padding:4px 10px;font-size:12px;border-color:#a371f7;color:#d2a8ff;font-weight:bold;';
-      toggleBtn.textContent = '\u{1F441}\u{FE0F} Mostrar Adivinados';
-      toggleBtn.style.background = 'rgba(163,113,247,0.22)';
-      toggleBtn.onclick = () => {
-        window._hideAiGuessedOpcodes = !window._hideAiGuessedOpcodes;
+      const syncBtnVisual = () => {
         toggleBtn.textContent = window._hideAiGuessedOpcodes
           ? '\u{1F441}\u{FE0F} Mostrar Adivinados'
           : '\u{1F441}\u{FE0F} Esconder Adivinados';
         toggleBtn.style.background = window._hideAiGuessedOpcodes ? 'rgba(163,113,247,0.22)' : 'transparent';
+      };
+      syncBtnVisual();
+      toggleBtn.onclick = () => {
+        window._hideAiGuessedOpcodes = !window._hideAiGuessedOpcodes;
+        syncBtnVisual();
         applyGuessedBadgesAndFilter();
       };
       refBtn.parentElement.insertBefore(toggleBtn, refBtn);
     }
 
-    // 2. Decorar filas de la tabla y filtrar si esta activo "Esconder Adivinados"
     const buildStr = window._currentBuildOpStr || '';
     const rows = modal.querySelectorAll('tr.build-op-row');
     rows.forEach(tr => {
@@ -924,7 +938,6 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
             ? ` <span style="color:#d2a8ff;font-weight:normal;">(${info.guessedName})</span>`
             : '';
           const badge = ` <span style="display:inline-block;margin-left:5px;padding:1px 5px;font-size:10px;background:rgba(163,113,247,0.2);border:1px solid rgba(163,113,247,0.55);color:#d2a8ff;border-radius:4px;vertical-align:middle;">\u{1F916} AI</span>`;
-          // Insertar justo antes del span del hex "(0x....)"
           firstTd.innerHTML = firstTd.innerHTML.replace(
             /(<span[^>]*>\(0x[0-9A-Fa-f]+\)<\/span>)/,
             `${nameTag} $1${badge}`
@@ -933,12 +946,19 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
       }
 
       if (window._hideAiGuessedOpcodes && isGuessed) {
-        tr.style.display = 'none';
+        tr.style.setProperty('display', 'none', 'important');
       } else {
-        tr.style.display = '';
+        tr.style.removeProperty('display');
       }
     });
   }
 
-  setInterval(applyGuessedBadgesAndFilter, 250);
+  // Asegurar que triggerBuildMassExport excluya los adivinados cuando _hideAiGuessedOpcodes es true
+  window._getExcludedGuessedOpcodesParam = function () {
+    if (!window._hideAiGuessedOpcodes) return '';
+    const guessed = Array.from(getGuessedSetForCurrentBuild());
+    return guessed.length ? `&exclude_opcodes=${encodeURIComponent(guessed.join(','))}` : '';
+  };
+
+  setInterval(applyGuessedBadgesAndFilter, 200);
 })();

@@ -991,8 +991,7 @@ def export_build_category_examples(build: str, per_opcode: int = 5, exclude_opco
                 if op not in target_set or len(by_opcode[op]) >= per_opcode:
                     continue
                 payload = p.get("payload") or ""
-                if not re.search(r"Packet not fully read|Errors|Raw Data|\|\s*[0-9A-Fa-f]{2}\s+[0-9A-Fa-f]{2}", payload, re.I):
-                    continue
+                pass
                 m_len = re.search(r"Length:\s*(\d+)", payload)
                 sig = (m_len.group(1) if m_len else "", len(payload) // 30)
                 if sig in seen_sigs[op]:
