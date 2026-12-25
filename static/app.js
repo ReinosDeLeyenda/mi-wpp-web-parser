@@ -403,8 +403,8 @@ async function loadPackets(offset) {
     const c = document.getElementById('results'); c.innerHTML = '';
     d.packets.forEach(pkt => {
         const dir = pkt.direction === 'ServerToClient' ? 'SMSG' : 'CMSG';
-        const div = document.createElement('div'); div.className = 'packet';
-        div.innerHTML = `<div class="packet-header" onclick="this.parentElement.classList.toggle('open')"><span>#${pkt.packet_number} | <span class="${dir}">${pkt.opcode}</span> <span class="badge" style="background:#263238; color:#80cbc4; font-family:monospace;">ID: ${pkt.opcode_hex}</span></span><span style="color:#888;font-size:0.9em;">${pkt.timestamp}</span></div><pre>${formatPayloadWithWowhead(pkt.payload)}</pre>`;
+        const div = document.createElement('div'); div.className = 'packet'; div.dataset.fileId = selectedFileId || ''; div.dataset.pktNum = pkt.packet_number;
+        div.innerHTML = `<div class="packet-header" onclick="this.parentElement.classList.toggle('open')"><span>#${pkt.packet_number} | <span class="${dir}">${pkt.opcode}</span> <span class="badge" style="background:#263238; color:#80cbc4; font-family:monospace;">ID: ${pkt.opcode_hex}</span></span><span style="color:#888;font-size:0.9em;">${pkt.timestamp}</span></div><pre>${formatPayloadWithWowhead(pkt.payload)}</pre>${window.renderAiGuessHtml ? window.renderAiGuessHtml(pkt) : ""}`;
         c.appendChild(div);
     });
     document.getElementById('page-info').innerText = `Mostrando ${currentOffset + 1} - ${currentOffset + d.packets.length}`;
@@ -413,6 +413,8 @@ async function loadPackets(offset) {
 function esc(t) {
     return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
+
+
 
 function formatPayloadWithWowhead(raw) {
     const wh = "https://" + "https://wowhead.com";

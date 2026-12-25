@@ -43,6 +43,7 @@
   }
 </style>
 
+<style>.packet:not(.open) .wpp-ai-guess-box { display: none; }</style>
 </head>
 <body>
 
@@ -312,7 +313,8 @@
 </div>
 
 <script src="/static/telemetry.js?v=21"></script>
-<script src="/static/app.js?v=54"></script>
+  <script src="/static/ai_guess.js?v=25"></script>
+  <script src="/static/app.js?v=109"></script>
   <script src="/static/duplicates_ui.js?v=1"></script>
   <script src="/static/errors_modal.js?v=34"></script>
 <script id="owner-role-check">
@@ -595,5 +597,6 @@ async function openCurrentSniffFolder() {
 }
 </script>
 
+  
 </body>
 </html>

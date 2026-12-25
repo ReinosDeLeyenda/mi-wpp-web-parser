@@ -115,6 +115,109 @@ async def open_sniffs_folder(request: Request):
         return {"status": "ok", "opened": target}
     raise HTTPException(status_code=404, detail="Carpeta no encontrada.")
 
+
+@app.get("/api/packet-raw-hex")
+def get_packet_raw_hex(file_id: int, packet_number: int, opcode_hex: str = ""):
+    import sqlite3, tempfile, shutil, struct
+    from parser_engine import ARCHIVE_EXTS, RAW_SNIFF_EXTS, extract_sniffs_from_archive
+    conn = sqlite3.connect("sniffs.db")
+    row = conn.execute("SELECT filename FROM sniff_files WHERE id = ?", (file_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Archivo no encontrado")
+
+    db_filename = row[0]
+    cfg = load_config()
+    sdir = os.path.abspath(cfg.get("sniffs_dir", ""))
+    arch_rel, inner_name = db_filename.split(" -> ", 1) if " -> " in db_filename else (db_filename, None)
+    src_path = os.path.abspath(os.path.join(sdir, arch_rel))
+    if not os.path.isfile(src_path):
+        raise HTTPException(status_code=404, detail="Archivo fuente no encontrado en disco")
+
+    wdir = tempfile.mkdtemp(dir=cfg.get("temp_dir") or None)
+    try:
+        pkt_file = None
+        low = src_path.lower()
+        if low.endswith(RAW_SNIFF_EXTS):
+            pkt_file = src_path
+        elif low.endswith(ARCHIVE_EXTS):
+            extracted = extract_sniffs_from_archive(src_path, wdir)
+            pkts = [p for p in extracted if p.lower().endswith(RAW_SNIFF_EXTS)]
+            if inner_name:
+                stem = os.path.splitext(os.path.basename(inner_name))[0].lower()
+                pkt_file = next((p for p in pkts if os.path.splitext(os.path.basename(p))[0].lower() == stem), pkts[0] if pkts else None)
+            elif pkts:
+                pkt_file = pkts[0]
+
+        if not pkt_file or not os.path.isfile(pkt_file):
+            return {"status": "no_raw_pkt", "hex": ""}
+
+        with open(pkt_file, "rb") as f:
+            raw = f.read()
+
+        if len(raw) < 20 or raw[:3] != b"PKT":
+            return {"status": "unsupported_format", "hex": ""}
+
+        pos = -1
+        for probe in range(10, min(len(raw) - 20, 512)):
+            if raw[probe:probe+4] in (b"SMSG", b"CMSG"):
+                pos = probe
+                break
+        if pos < 0:
+            return {"status": "no_frames", "hex": ""}
+
+        target_op = None
+        if opcode_hex:
+            try:
+                target_op = int(opcode_hex.strip(), 16)
+            except Exception:
+                target_op = None
+
+        n = len(raw)
+        idx = 0
+        candidates = {}
+        op_matches = []
+        while pos + 20 <= n:
+            direction = raw[pos:pos+4]
+            if direction not in (b"SMSG", b"CMSG"):
+                nxt_s = raw.find(b"SMSG", pos + 1)
+                nxt_c = raw.find(b"CMSG", pos + 1)
+                nxts = [x for x in (nxt_s, nxt_c) if x >= 0]
+                if not nxts:
+                    break
+                pos = min(nxts)
+                continue
+            pkt_opt_len = struct.unpack("<I", raw[pos+12:pos+16])[0]
+            data_len = struct.unpack("<I", raw[pos+16:pos+20])[0]
+            data_start = pos + 20 + pkt_opt_len
+            if data_start + data_len <= n and data_len >= 2:
+                op_val4 = struct.unpack("<I", raw[data_start:data_start+4])[0] if data_len >= 4 else 0xFFFFFFFF
+                op_val2 = struct.unpack("<H", raw[data_start:data_start+2])[0]
+                op_size = 4 if op_val4 < 0x10000 else 2
+                op_val = op_val4 if op_size == 4 else op_val2
+                payload_bytes = raw[data_start + op_size : data_start + data_len]
+                candidates[idx] = (op_val, payload_bytes)
+                if target_op is not None and op_val == target_op:
+                    op_matches.append((idx, payload_bytes))
+                idx += 1
+                pos = data_start + data_len
+            else:
+                pos += 4
+
+        for cand_idx in (packet_number, packet_number - 1, packet_number + 1):
+            if cand_idx in candidates:
+                op_v, p_bytes = candidates[cand_idx]
+                if target_op is None or op_v == target_op:
+                    return {"status": "ok", "hex": p_bytes.hex(" ").upper(), "length": len(p_bytes)}
+
+        if op_matches:
+            best_bytes = min(op_matches, key=lambda x: abs(x[0] - packet_number))[1]
+            return {"status": "ok_by_opcode", "hex": best_bytes.hex(" ").upper(), "length": len(best_bytes)}
+
+        return {"status": f"not_found(total={idx})", "hex": ""}
+    finally:
+        shutil.rmtree(wdir, ignore_errors=True)
+
 @app.get("/api/browse-file")
 def browse_file():
     import tkinter as tk
