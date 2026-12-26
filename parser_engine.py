@@ -488,7 +488,7 @@ def _run_process_with_notifications(orig_fn, rel_path: str, wpp_path: str, sniff
                 err_msg,
                 fields=[
                     {"name": "📄 Archivo", "value": f"`{rel_path}`", "inline": False},
-                    {"name": "⚠️ Razón", "value": reason[:1000], "inline": False},
+                    {"name": "⚠️ Razón", "value": reason[:1500], "inline": False},
                     {"name": "💾 Tamaño", "value": f"{size_mb} MB", "inline": True},
                     {"name": "👤 Uploader", "value": uploader, "inline": True}
                 ],

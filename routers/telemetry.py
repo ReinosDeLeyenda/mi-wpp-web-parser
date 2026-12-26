@@ -961,7 +961,7 @@ def _analyze_build_opcodes_and_examples(build_str: str, target_opcode: str = "",
 
     BUILD_OP_PROGRESS[build_str] = {"done": len(matching_files), "total": len(matching_files), "current": "Completado", "pct": 100}
     items = sorted(op_map.values(), key=lambda x: (x["errors"] + x["no_struct"] + x["skipped"]), reverse=True)
-    result = {"build": build_str, "scanned_files": scanned_ok, "opcodes": items[:1000], "examples": examples_map, "example": example_found}
+    result = {"build": build_str, "scanned_files": scanned_ok, "opcodes": items[:1500], "examples": examples_map, "example": example_found}
 
     if not target_opcode and scanned_ok > 0:
         try:
