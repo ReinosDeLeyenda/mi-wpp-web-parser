@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
   const LANG_META = window.WPP_LANG_META || { es: { label: "ES", name: "Español" } };
   const DICT = window.WPP_DICT || {};
 
@@ -110,7 +110,7 @@
   }
 
   function renderLangSelector() {
-    let sel = document.getElementById("wpp-lang-switcher");
+    const allSels = document.querySelectorAll("#wpp-lang-switcher"); allSels.forEach((s, idx) => { if (idx > 0) s.remove(); }); let sel = document.getElementById("wpp-lang-switcher");
     if (!sel) {
       sel = document.createElement("select");
       sel.id = "wpp-lang-switcher";
@@ -582,3 +582,4 @@ window.WPP_I18N && window.WPP_I18N.registerLanguage("en", { label: "EN", name: "
 window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "Français" }, {
   "Abrir Ruta": "Ouvrir le Chemin"
 });
+

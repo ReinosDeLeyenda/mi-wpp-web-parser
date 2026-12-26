@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
   let isAuth = undefined;
 
   function ensureLangDropdown() {
@@ -6,7 +6,7 @@
     if (!actionsEl || document.getElementById('portal-lang-dropdown')) return;
 
     const cur = localStorage.getItem('wpp_lang') || 'es';
-    const sel = document.createElement('select');
+    if (document.getElementById('wpp-lang-switcher') || document.getElementById('btn-unified-logout')) return; const sel = document.createElement('select');
     sel.id = 'portal-lang-dropdown';
     sel.style.cssText = 'background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:13px;cursor:pointer;outline:none;margin-right:8px;';
     [
@@ -87,3 +87,4 @@
 
   initGuestGuard();
 })();
+

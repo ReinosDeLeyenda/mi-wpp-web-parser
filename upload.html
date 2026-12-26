@@ -110,11 +110,6 @@
     </div>
     <button type="button" onclick="closeNavHamburger(); openUploadProfileModal();" class="hamb-item" style="color:#58a6ff;">👤 Mi Cuenta</button>
   </div>
-</div><div id="nav-hamb-wrap" class="nav-hamb-wrap" style="margin-right:10px;">
-  <button type="button" class="nav-hamb-btn" onclick="toggleNavHamburger(event)" title="Menú">☰</button>
-  <div id="nav-hamb-menu" class="nav-hamb-menu">
-    <button type="button" class="hamb-item" onclick="window.location.href='/'">🏠 Portada</button>
-  </div>
 </div>
 <h2 style="margin:0; cursor:pointer;" onclick="window.location.href='/'">WoW Packet Parser — Subir Sniffs</h2>
   </div>
@@ -247,95 +242,9 @@ fetch("/api/auth/status").then(r => r.json()).then(d => {
   <script src="/static/nav_menu.js"></script>
   <script src="/static/guest_guard.js"></script>
 
-<script id="upload-topbar-cleaner">
-(function () {
-  function dedupeAndBindHamburger(isAuth, role) {
-    const topbar = document.querySelector('.topbar');
-    if (!topbar) return;
 
-    // 1. Conservar solo el #nav-hamburger-wrap original y eliminar cualquier otro boton hamburguesa inyectado
-    const origWrap = document.getElementById('nav-hamburger-wrap');
-    topbar.querySelectorAll('button').forEach(b => {
-      const txt = (b.textContent || '').trim();
-      if ((txt === '☰' || txt === '≡') && (!origWrap || !origWrap.contains(b))) {
-        const parentWrap = b.parentElement;
-        if (parentWrap && parentWrap !== topbar && parentWrap.children.length <= 2) {
-          parentWrap.remove();
-        } else {
-          b.remove();
-        }
-      }
-    });
-
-    if (origWrap) {
-      if (!isAuth) {
-        origWrap.style.setProperty('display', 'none', 'important');
-      } else {
-        origWrap.style.setProperty('display', 'inline-flex', 'important');
-        const adminItems = origWrap.querySelector('#nav-hamburger-admin-items');
-        if (adminItems && (role === 'owner' || role === 'admin')) {
-          adminItems.style.display = 'block';
-        }
-        const btn = document.getElementById('nav-hamburger-btn');
-        const menu = document.getElementById('nav-hamburger-menu');
-        if (btn && menu && !btn.dataset.wppBound) {
-          btn.dataset.wppBound = '1';
-          btn.removeAttribute('onclick');
-          btn.addEventListener('click', function (ev) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            menu.style.display = (menu.style.display === 'block') ? 'none' : 'block';
-          });
-        }
-      }
-    }
-
-    // 2. Desplegable de idiomas junto a Home
-    if (!document.getElementById('upload-lang-dropdown')) {
-      const rightGroup = topbar.querySelector('.actions-group') || topbar.lastElementChild;
-      if (rightGroup) {
-        const cur = localStorage.getItem('wpp_lang') || 'es';
-        const sel = document.createElement('select');
-        sel.id = 'upload-lang-dropdown'; sel.style.display = 'none';
-        sel.style.cssText = 'background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 9px;font-size:12.5px;cursor:pointer;outline:none;margin-right:8px;';
-        [
-          ['es', '🇪🇸 Español'],
-          ['en', '🇬🇧 English'],
-          ['fr', '🇫🇷 Français']
-        ].forEach(([code, label]) => {
-          const opt = document.createElement('option');
-          opt.value = code;
-          opt.textContent = label;
-          if (cur === code) opt.selected = true;
-          sel.appendChild(opt);
-        });
-        sel.onchange = () => {
-          localStorage.setItem('wpp_lang', sel.value);
-          if (window.WPP_I18N && typeof window.WPP_I18N.setLanguage === 'function') {
-            window.WPP_I18N.setLanguage(sel.value);
-          }
-          window.location.reload();
-        };
-        rightGroup.insertBefore(sel, rightGroup.firstChild);
-      }
-    }
-  }
-
-  let authState = { isAuth: false, role: '' };
-  fetch('/api/auth/status', { cache: 'no-store' })
-    .then(r => r.json())
-    .then(d => {
-      const u = (d && d.user) ? d.user : d;
-      authState.isAuth = !!(d && d.authenticated && u);
-      authState.role = (u && u.role) ? u.role : '';
-      dedupeAndBindHamburger(authState.isAuth, authState.role);
-    })
-    .catch(() => dedupeAndBindHamburger(false, ''));
-
-  const obs = new MutationObserver(() => dedupeAndBindHamburger(authState.isAuth, authState.role));
-  obs.observe(document.body, { childList: true, subtree: true });
-})();
-</script>
 
 </body>
 </html>
+
+
