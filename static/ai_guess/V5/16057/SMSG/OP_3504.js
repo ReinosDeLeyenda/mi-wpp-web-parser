@@ -1,4 +1,6 @@
-(function() {
+window.WPP_AI_GUESS.register("V5", "16057", "SMSG", "OP_3504", {
+  opcode: "OP_3504",
+  parse(bytes) (function() {
   window.registerAiGuessParser({
     build: "16057", dir: "SMSG", opcode: "OP_3504", hex: "0x0DB0",
     match: function(op, build, dir) {
@@ -13,3 +15,5 @@
     }
   });
 })();
+
+});
