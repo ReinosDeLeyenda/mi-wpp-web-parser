@@ -1,4 +1,4 @@
-from fastapi import Request
+﻿from fastapi import Request
 import re
 from routers.ram_utils import save_ram_samples
 import statistics
@@ -493,7 +493,17 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
         conn_chk.close()
         prev_err = (ps_row["error_msg"] or "").lower() if ps_row else ""
 
-        if sz0 == 0 or "irreparable" in prev_err or "roto" in prev_err:
+        if "packets successfully" in low_out and "parsed 0 (" not in low_out:
+            is_repairable = True
+            repair_hint = "SNIFF SANO (WPP parsea correctamente; falso positivo en BD, listo para reindexar)"
+            try:
+                _c_upd = get_db()
+                _c_upd.execute("DELETE FROM parse_stats WHERE filename = ? AND (packets = 0 OR error_msg IS NOT NULL)", (req.rel_path,))
+                _c_upd.commit()
+                _c_upd.close()
+            except Exception:
+                pass
+        elif sz0 == 0 or "irreparable" in prev_err or "roto" in prev_err:
             is_repairable = False
             repair_hint = "ROTO / CORRUPTO (cabecera PKT dañada o archivo vacio)"
             try:
@@ -1265,3 +1275,4 @@ def export_single_build_opcode_examples(build: str, opcode: str, limit: int = 5)
         content=content,
         headers={"Content-Disposition": f'attachment; filename="ejemplos_{safe_b}_{safe_op}.txt"'}
     )
+
