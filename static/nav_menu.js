@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
   function navigateMenu(action, url) {
     if (typeof window.closeNavHamburger === 'function') window.closeNavHamburger();
     const isSearchPage = window.location.pathname === '/search' || window.location.pathname.endsWith('/search.html');
@@ -118,5 +118,167 @@
       };
       window.showHome._syncUrlWrapped = true;
     }
+  });
+})();
+
+/* === UNIFIED TOPBAR BY ROLE (OWNER / ADMIN) === */
+(function () {
+  function ensureShutdownModalAndHandler() {
+    if (!document.getElementById('graceful-shutdown-overlay')) {
+      const ov = document.createElement('div');
+      ov.id = 'graceful-shutdown-overlay';
+      ov.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(1,4,9,0.90);z-index:99999;align-items:center;justify-content:center;padding:20px;';
+      ov.innerHTML =
+        '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:580px;width:100%;padding:24px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.65);">' +
+          '<h3 id="shutdown-modal-title" style="margin:0 0 12px 0;font-size:18px;color:#f0883e;">Esperando a que acabe el parseo de los siguientes sniffs:</h3>' +
+          '<ul id="shutdown-sniffs-list" style="margin:0 0 16px 0;padding-left:20px;max-height:260px;overflow-y:auto;color:#c9d1d9;font-family:monospace;font-size:13px;line-height:1.6;"><li>Detectando archivos en proceso...</li></ul>' +
+          '<div id="shutdown-modal-footer" style="font-size:13px;color:#8b949e;">No se iniciarán nuevos sniffs de la cola. El servidor se cerrará automáticamente al terminar estos archivos.</div>' +
+        '</div>';
+      document.body.appendChild(ov);
+    }
+
+    if (typeof window.triggerSafeShutdown !== 'function') {
+      let shuttingDown = false;
+      window.triggerSafeShutdown = async function () {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        const overlay = document.getElementById('graceful-shutdown-overlay');
+        const titleEl = document.getElementById('shutdown-modal-title');
+        const listEl = document.getElementById('shutdown-sniffs-list');
+        const footerEl = document.getElementById('shutdown-modal-footer');
+        if (overlay) overlay.style.display = 'flex';
+
+        const pollTimer = setInterval(async () => {
+          try {
+            const r = await fetch('/api/system-stats');
+            if (!r.ok) return;
+            const d = await r.json();
+            const sniffs = d.active_sniffs || [];
+            if (listEl) {
+              listEl.innerHTML = sniffs.length
+                ? sniffs.map(s => '<li>' + s + '</li>').join('')
+                : '<li>Ninguno (cerrando servidor...)</li>';
+            }
+          } catch (_) {}
+        }, 1200);
+
+        try {
+          await fetch('/api/graceful-shutdown', { method: 'POST' });
+          clearInterval(pollTimer);
+          if (titleEl) titleEl.textContent = 'Servidor apagado correctamente.';
+          if (footerEl) footerEl.textContent = 'Ya puedes cerrar esta pestaña.';
+        } catch (_) {
+          clearInterval(pollTimer);
+          if (titleEl) titleEl.textContent = 'Servidor desconectado.';
+        }
+      };
+    }
+  }
+
+  function buildUnifiedLangSelect() {
+    let sel = document.getElementById('wpp-lang-switcher');
+    if (!sel) {
+      sel = document.createElement('select');
+      sel.id = 'wpp-lang-switcher';
+      sel.title = 'Language / Idioma / Langue';
+      const cur = localStorage.getItem('wpp_lang') || 'es';
+      [
+        ['es', '🇪🇸 Español'],
+        ['en', '🇬🇧 English'],
+        ['fr', '🇫🇷 Français']
+      ].forEach(([code, label]) => {
+        const opt = document.createElement('option');
+        opt.value = code;
+        opt.textContent = label;
+        if (cur === code) opt.selected = true;
+        sel.appendChild(opt);
+      });
+      sel.onchange = () => {
+        localStorage.setItem('wpp_lang', sel.value);
+        if (window.WPP_I18N && typeof window.WPP_I18N.setLang === 'function') {
+          window.WPP_I18N.setLang(sel.value);
+        } else if (window.WPP_I18N && typeof window.WPP_I18N.setLanguage === 'function') {
+          window.WPP_I18N.setLanguage(sel.value);
+        } else {
+          window.location.reload();
+        }
+      };
+    }
+    sel.style.cssText = 'background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:12.5px;font-weight:600;cursor:pointer;height:34px;outline:none;';
+    return sel;
+  }
+
+  async function applyUnifiedTopbar() {
+    const topbar = document.querySelector('.topbar');
+    if (!topbar) return;
+
+    let auth = null;
+    try {
+      const res = await fetch('/api/auth/status?t=' + Date.now(), { cache: 'no-store' });
+      if (res.ok) auth = await res.json();
+    } catch (_) {}
+
+    const user = (auth && auth.user) ? auth.user : auth;
+    const isAuth = !!(auth && (auth.authenticated || (user && user.username)));
+    const role = (user && user.role) ? String(user.role).toLowerCase() : '';
+
+    if (!isAuth || (role !== 'owner' && role !== 'admin')) return;
+
+    const hambWrap = document.getElementById('nav-hamburger-wrap');
+    if (hambWrap) {
+      hambWrap.style.setProperty('display', 'inline-flex', 'important');
+      hambWrap.style.alignItems = 'center';
+      hambWrap.style.marginRight = '12px';
+      const hambBtn = document.getElementById('nav-hamburger-btn');
+      if (hambBtn) {
+        hambBtn.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:36px;height:34px;border-radius:6px;background:#161b22;border:1px solid #30363d;color:#e6edf3;cursor:pointer;font-size:18px;line-height:1;';
+      }
+      const adminItems = document.getElementById('nav-hamburger-admin-items');
+      if (adminItems) adminItems.style.display = 'block';
+    }
+
+    let rightGroup = topbar.querySelector('.actions-group');
+    if (!rightGroup) {
+      rightGroup = document.createElement('div');
+      rightGroup.className = 'actions-group';
+      topbar.appendChild(rightGroup);
+    }
+    rightGroup.style.cssText = 'display:flex;align-items:center;gap:8px;margin-left:auto;';
+
+    topbar.querySelectorAll('select').forEach(s => { if (s.id !== 'wpp-lang-switcher') s.remove(); });
+    const langSel = buildUnifiedLangSelect();
+    const backHomeBtn = document.getElementById('btn-back-home');
+
+    rightGroup.innerHTML = '';
+    if (backHomeBtn) rightGroup.appendChild(backHomeBtn);
+    rightGroup.appendChild(langSel);
+
+    const logoutBtn = document.createElement('button');
+    logoutBtn.id = 'btn-unified-logout';
+    logoutBtn.type = 'button';
+    logoutBtn.textContent = 'Log Out';
+    logoutBtn.style.cssText = 'background:#21262d;color:#f85149;border:1px solid #30363d;border-radius:6px;padding:6px 12px;font-size:12.5px;font-weight:700;cursor:pointer;height:34px;';
+    logoutBtn.onclick = async () => {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.href = '/';
+    };
+    rightGroup.appendChild(logoutBtn);
+
+    if (role === 'owner') {
+      ensureShutdownModalAndHandler();
+      const shutBtn = document.createElement('button');
+      shutBtn.id = 'btn-owner-shutdown';
+      shutBtn.type = 'button';
+      shutBtn.className = 'danger';
+      shutBtn.textContent = 'Shutdown';
+      shutBtn.style.cssText = 'background:#da3633;color:#ffffff;border:1px solid #f85149;border-radius:6px;padding:6px 12px;font-size:12.5px;font-weight:700;cursor:pointer;height:34px;';
+      shutBtn.onclick = () => window.triggerSafeShutdown();
+      rightGroup.appendChild(shutBtn);
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    applyUnifiedTopbar();
+    setTimeout(applyUnifiedTopbar, 300);
   });
 })();

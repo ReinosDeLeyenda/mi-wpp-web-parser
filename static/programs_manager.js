@@ -1,5 +1,15 @@
-(function () {
-  window._programsCache = [];
+﻿(function () {
+  const CACHE_KEY = 'wpp_programs_cache_v1';
+  try {
+    window._programsCache = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]');
+  } catch (_) {
+    window._programsCache = [];
+  }
+  let _programsFetching = false;
+
+  function esc(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
 
   function visBadge(vis) {
     if (vis === 'owner') return '<span class="badge" style="background:rgba(248,81,73,0.18);color:#f85149;border:1px solid #f85149;margin:0;">Propietario</span>';
@@ -7,7 +17,39 @@
     return '<span class="badge" style="background:rgba(63,185,80,0.18);color:#3fb950;border:1px solid #3fb950;margin:0;">Usuario</span>';
   }
 
-  window.loadProgramsPanel = async function () {
+  function renderProgramsGrid(grid, list) {
+    if (!list.length) {
+      grid.innerHTML = '<div style="color:#8b949e;padding:12px;">No hay programas disponibles para tu nivel de acceso.</div>';
+      return;
+    }
+    grid.innerHTML = list.map(p => {
+      const manageBtns = p.can_manage
+        ? `<button type="button" class="secondary" style="padding:5px 10px;font-size:12px;border-color:#58a6ff;color:#58a6ff;" onclick="openProgramModal('${p.id}')">Editar</button>
+           <button type="button" class="danger" style="padding:5px 10px;font-size:12px;" onclick="deleteProgramItem('${p.id}', '${esc(p.name)}')">Borrar</button>`
+        : '';
+      const dlBtn = p.download_url
+        ? `<a href="${esc(p.download_url)}" target="_blank" rel="noopener" style="background:#238636;color:#fff;text-decoration:none;padding:6px 12px;border-radius:6px;font-size:12px;font-weight:600;">Descargar</a>`
+        : '';
+      const tag = p.category || p.tag || '';
+      const tagBadge = tag ? `<span class="badge" style="background:#1f6feb;color:#fff;margin:0;">${esc(tag)}</span>` : '';
+      return `
+      <div style="background:#12151c;border:1px solid #30363d;border-radius:10px;padding:16px;display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+            <strong style="font-size:16px;color:#e6edf3;">${esc(p.name)}</strong>
+            <div style="display:flex;gap:6px;align-items:center;">${tagBadge}${visBadge(p.visibility)}</div>
+          </div>
+          <p style="margin:0;font-size:13px;color:#8b949e;line-height:1.45;">${esc(p.description)}</p>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>${dlBtn}</div>
+          <div style="display:flex;gap:6px;">${manageBtns}</div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  window.loadProgramsPanel = async function (forceRefresh) {
     const panel = document.getElementById('programs-panel');
     const grid = document.getElementById('programs-grid');
     if (!panel || !grid) return;
@@ -23,49 +65,29 @@
       headerActions.prepend(addBtn);
     }
 
-    grid.innerHTML = '<div style="color:#8b949e;padding:10px;">Cargando programas...</div>';
+    if (window._programsCache.length) {
+      renderProgramsGrid(grid, window._programsCache);
+    } else if (!grid.children.length) {
+      grid.innerHTML = '<div style="color:#8b949e;padding:10px;">Cargando programas...</div>';
+    }
+
+    if (_programsFetching && !forceRefresh) return;
+    _programsFetching = true;
     try {
       const res = await fetch('/api/programs?t=' + Date.now(), { cache: 'no-store' });
       const data = await res.json();
       const list = data.programs || [];
       window._programsCache = list;
-
-      if (!list.length) {
-        grid.innerHTML = '<div style="color:#8b949e;padding:12px;">No hay programas disponibles para tu nivel de acceso.</div>';
-        return;
-      }
-
-      grid.innerHTML = list.map(p => {
-        const manageBtns = p.can_manage
-          ? `<button type="button" class="secondary" style="padding:5px 10px;font-size:12px;border-color:#58a6ff;color:#58a6ff;" onclick="openProgramModal('${p.id}')">Editar</button>
-             <button type="button" class="danger" style="padding:5px 10px;font-size:12px;" onclick="deleteProgramItem('${p.id}', '${esc(p.name)}')">Borrar</button>`
-          : '';
-        return `
-        <div style="background:#12151c;border:1px solid #30363d;border-radius:10px;padding:16px;display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
-          <div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-              <strong style="font-size:16px;color:#e6edf3;">${esc(p.name)}</strong>
-              <div style="display:flex;gap:6px;align-items:center;">
-                <span class="badge" style="background:#1f6feb;color:#fff;margin:0;">${esc(p.tag || 'Utilidad')}</span>
-                ${visBadge(p.visibility)}
-              </div>
-            </div>
-            <p style="margin:0;font-size:13px;color:#8b949e;line-height:1.45;">${esc(p.description || '')}</p>
-            <div style="font-size:11px;color:#6e7681;margin-top:8px;">Subido por: <strong>${esc(p.uploaded_by || 'system')}</strong></div>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #21262d;padding-top:10px;flex-wrap:wrap;">
-            <div style="display:flex;gap:6px;">${manageBtns}</div>
-            <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">
-              <button type="button" style="background:#238636;padding:6px 14px;font-size:12.5px;">Abrir / Descargar</button>
-            </a>
-          </div>
-        </div>`;
-      }).join('');
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify(list)); } catch (_) {}
+      renderProgramsGrid(grid, list);
     } catch (e) {
-      grid.innerHTML = '<div style="color:#f85149;">Error cargando programas: ' + e + '</div>';
+      if (!window._programsCache.length) {
+        grid.innerHTML = '<div style="color:#f85149;padding:10px;">Error cargando programas.</div>';
+      }
+    } finally {
+      _programsFetching = false;
     }
   };
-
   window.openProgramModal = function (progId) {
     let modal = document.getElementById('program-editor-modal');
     if (!modal) {

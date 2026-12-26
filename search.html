@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -44,6 +44,41 @@
 </style>
 
 <style>.packet:not(.open) .wpp-ai-guess-box { display: none; }</style>
+<script id="wpp-early-view-guard">
+(function() {
+  var v = new URLSearchParams(window.location.search).get('view');
+  if (v && v !== 'search') {
+    document.documentElement.classList.add('wpp-direct-view');
+    var map = {
+      stats: '#stats-panel',
+      duplicates: '#duplicates-panel',
+      dups: '#duplicates-panel',
+      programs: '#programs-panel',
+      analyze: '#analyze-panel',
+      junk: '#junk-panel',
+      config: '#config-panel',
+      notifications: '#config-panel',
+      import: '#import-panel'
+    };
+    var targetSel = map[v] || ('#' + v + '-panel');
+    var st = document.createElement('style');
+    st.id = 'wpp-direct-view-style';
+    st.textContent =
+      'html.wpp-direct-view body > div:not(.topbar):not(' + targetSel + ') { display: none !important; }' +
+      'html.wpp-direct-view ' + targetSel + ' { display: block !important; }';
+    document.head.appendChild(st);
+
+    // Quitar el bloqueo CSS en cuanto el usuario haga clic en el menu hamburguesa para cambiar de vista
+    document.addEventListener('click', function(e) {
+      if (e.target.closest('#nav-hamburger-menu, #btn-back-home')) {
+        document.documentElement.classList.remove('wpp-direct-view');
+        var el = document.getElementById('wpp-direct-view-style');
+        if (el) el.remove();
+      }
+    }, true);
+  }
+})();
+</script>
 </head>
 <body>
 
@@ -159,24 +194,7 @@
     </div>
     <button class="secondary" onclick="document.getElementById('programs-panel').classList.add('hidden');">Cerrar</button>
   </div>
-  <div id="programs-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:14px;">
-    <div style="background:#12151c; border:1px solid #30363d; border-radius:10px; padding:16px; display:flex; flex-direction:column; justify-content:space-between; gap:12px;">
-      <div>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-          <strong style="font-size:16px; color:#e6edf3;">Ymir</strong>
-          <span class="badge" style="background:#1f6feb; color:#fff; margin:0;">Sniffer</span>
-        </div>
-        <p style="margin:0; font-size:13px; color:#8b949e; line-height:1.45;">
-          Herramienta de captura de paquetes de red (sniffer) para World of Warcraft compatible con múltiples versiones y expansiones.
-        </p>
-      </div>
-      <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid #21262d; padding-top:10px;">
-        <a href="https://github.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">
-          <button type="button" style="background:#238636; padding:6px 14px; font-size:12.5px;">Abrir / Descargar</button>
-        </a>
-      </div>
-    </div>
-  </div>
+  <div id="programs-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:14px;"></div>
 </div>
 
 
@@ -1315,7 +1333,7 @@
   <script src="/static/ai_guess/V5/16057/SMSG/SMSG_SPELL_START.js?v=24"></script>
   <script src="/static/ai_guess/V5/16057/SMSG/SMSG_UPDATE_OBJECT.js?v=24"></script>
   <script src="/static/ai_guess/V5/16357/SMSG/SMSG_PLAY_SPELL_VISUAL_KIT.js?v=24"></script>
-  <script src="/static/app.js?v=101"></script>
+  <script src="/static/app.js?v=20"></script>
   <script src="/static/duplicates_ui.js?v=1"></script>
   <script src="/static/errors_modal.js?v=39"></script>
 <script id="owner-role-check">
@@ -1576,9 +1594,9 @@ window.addEventListener('DOMContentLoaded', () => {
   <script src="/static/programs_manager.js"></script>
   <script src="/static/guest_guard.js"></script>
 
-  <script src="/static/notifications_manager.js"></script>
-  <script src="/static/config_tabs.js"></script>
-  <script src="/static/tools_tabs.js"></script>
+  <script src="/static/notifications_manager.js?v=10"></script>
+  <script src="/static/config_tabs.js?v=10"></script>
+  <script src="/static/tools_tabs.js?v=6"></script>
 
 <script>
 async function openCurrentSniffFolder() {

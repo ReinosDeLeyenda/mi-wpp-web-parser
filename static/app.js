@@ -130,7 +130,7 @@ function showHome() {
     document.getElementById('btn-back-home').classList.add('hidden');
     document.getElementById('current-exp-badge').classList.add('hidden');
     document.getElementById('results').innerHTML = '';
-    renderExpansions();
+    if (!new URLSearchParams(window.location.search).get("view")) { renderExpansions(); }
 }
 
 function clearSearch() { document.getElementById('opcode').value = ''; document.getElementById('search').value = ''; document.getElementById('direction').value = ''; const et = document.getElementById('entity_type'); if (et) et.value = ''; const co = document.getElementById('common_opcodes'); if (co) co.value = ''; runSearch(); }

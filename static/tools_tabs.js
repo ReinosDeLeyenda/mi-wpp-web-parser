@@ -102,3 +102,36 @@
     }, 260);
   });
 })();
+
+(function() {
+  function enforceToolsTabsContext() {
+    const isToolOpen = ['stats-panel', 'duplicates-panel', 'junk-panel', 'analyze-panel'].some(id => {
+      const el = document.getElementById(id);
+      return el && !el.classList.contains('hidden') && el.style.display !== 'none';
+    });
+
+    let bar = document.getElementById('tools-quick-tabs');
+    if (!bar) {
+      document.querySelectorAll('button').forEach(b => {
+        if (b.closest('#nav-hamburger-menu')) return;
+        const txt = (b.textContent || '').trim();
+        if (/^(Statistics|Estadísticas|Find Duplicates|Buscar Duplicados|Clean Junk Files|Limpiar Archivos Basura|Analyze Sniffs|Analizar Sniffs)$/i.test(txt)) {
+          if (b.parentElement && b.parentElement.children.length >= 3) {
+            bar = b.parentElement;
+          }
+        }
+      });
+    }
+
+    if (bar) {
+      bar.style.setProperty('display', isToolOpen ? 'grid' : 'none', 'important');
+    }
+  }
+
+  const obs = new MutationObserver(enforceToolsTabsContext);
+  if (document.body) {
+    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+  }
+  setInterval(enforceToolsTabsContext, 150);
+  enforceToolsTabsContext();
+})();

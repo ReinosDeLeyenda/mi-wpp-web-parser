@@ -1,17 +1,26 @@
 (function () {
   function setupConfigSubTabs() {
+    if (typeof window.injectNotificationsPanel === 'function') window.injectNotificationsPanel();
     const cfgPanel = document.getElementById('config-panel');
     const notifPanel = document.getElementById('notifications-panel');
-    if (!cfgPanel || document.getElementById('cfg-subtabs-bar')) return;
+    if (!cfgPanel) return;
 
-    // 1. Envolver el contenido actual de #config-panel en #cfg-tab-routes
+    const existingNotifs = document.getElementById('cfg-tab-notifs');
+    if (existingNotifs) {
+      if (notifPanel && !existingNotifs.contains(notifPanel)) {
+        notifPanel.classList.remove('hidden', 'panel');
+        notifPanel.style.cssText = 'margin:0;padding:0;border:none;background:transparent;box-shadow:none;';
+        existingNotifs.appendChild(notifPanel);
+      }
+      return;
+    }
+
     const routesWrapper = document.createElement('div');
     routesWrapper.id = 'cfg-tab-routes';
     while (cfgPanel.firstChild) {
       routesWrapper.appendChild(cfgPanel.firstChild);
     }
 
-    // 2. Crear contenedor para #cfg-tab-notifs y mover dentro #notifications-panel sin borde duplicado
     const notifsWrapper = document.createElement('div');
     notifsWrapper.id = 'cfg-tab-notifs';
     notifsWrapper.style.display = 'none';
@@ -21,7 +30,6 @@
       notifsWrapper.appendChild(notifPanel);
     }
 
-    // 3. Crear barra superior de selección entre "Rutas y Rendimiento" y "Notificaciones"
     const bar = document.createElement('div');
     bar.id = 'cfg-subtabs-bar';
     bar.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #30363d;';
@@ -42,7 +50,7 @@
   window.switchConfigSubTab = function (tab) {
     setupConfigSubTabs();
     const tBar = document.getElementById('tools-quick-tabs');
-    if (tBar) { tBar.classList.add('hidden'); tBar.style.display = 'none'; }
+    if (tBar) { tBar.classList.add('hidden'); tBar.style.setProperty('display', 'none', 'important'); }
     const rWrap = document.getElementById('cfg-tab-routes');
     const nWrap = document.getElementById('cfg-tab-notifs');
     const bRoutes = document.getElementById('btn-subtab-routes');
@@ -65,16 +73,36 @@
     }
   };
 
+  function openNotificationsDirect() {
+    setupConfigSubTabs();
+    ['stats-panel', 'duplicates-panel', 'programs-panel', 'junk-panel', 'analyze-panel'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('hidden');
+    });
+    const cfgPanel = document.getElementById('config-panel');
+    if (cfgPanel) {
+      cfgPanel.classList.remove('hidden');
+      cfgPanel.style.display = 'block';
+    }
+    switchConfigSubTab('notifs');
+    if (typeof syncPanelsVisibility === 'function') syncPanelsVisibility();
+  }
+
   window.addEventListener('DOMContentLoaded', () => {
+    setupConfigSubTabs();
+    const p = new URLSearchParams(window.location.search);
+    const v = p.get('view');
+    if (v === 'notifications') {
+      openNotificationsDirect();
+    }
+
     setTimeout(() => {
       setupConfigSubTabs();
-
       if (typeof window.openHambSection === 'function' && !window.openHambSection._wrappedCfgTabs) {
         const _orig = window.openHambSection;
         window.openHambSection = function (section) {
           if (section === 'notifications') {
-            _orig.call(this, 'config');
-            switchConfigSubTab('notifs');
+            openNotificationsDirect();
             return;
           }
           if (section === 'config' || section === 'import') {
@@ -86,58 +114,9 @@
         };
         window.openHambSection._wrappedCfgTabs = true;
       }
-
-      const p = new URLSearchParams(window.location.search);
-      const v = p.get('view');
-      if (v === 'notifications') {
-        if (typeof window.openHambSection === 'function') window.openHambSection('notifications');
-      } else if (v === 'import') {
-        if (typeof window.openHambSection === 'function') window.openHambSection('import');
-      } else if (v === 'config') {
-        if (typeof window.openHambSection === 'function') window.openHambSection('config');
-      }
-    }, 220);
+    }, 50);
   });
-})();
 
-(function () {
-  function ensureOpenPathButton() {
-    if (document.getElementById('btn-open-sniff-path')) return;
-    const parseSelBtn = Array.from(document.querySelectorAll('#config-panel button')).find(b =>
-      /Parsear Seleccionados|Parse Selected|Analyser la sélection/i.test(b.textContent || '')
-    );
-    if (!parseSelBtn || !parseSelBtn.parentElement) return;
-
-    const btn = document.createElement('button');
-    btn.id = 'btn-open-sniff-path';
-    btn.type = 'button';
-    btn.className = 'secondary';
-    btn.style.cssText = 'border-color:#58a6ff;color:#58a6ff;font-weight:bold;';
-    const lang = (window.WPP_I18N && window.WPP_I18N.current) || 'es';
-    btn.textContent = lang === 'en' ? '📂 Open Path' : (lang === 'fr' ? '📂 Ouvrir le Chemin' : '📂 Abrir Ruta');
-    btn.onclick = () => {
-      if (typeof window.openCurrentSniffFolder === 'function') {
-        window.openCurrentSniffFolder();
-      } else {
-        const sub = window._currentLocalSubdir || '';
-        fetch('/api/open-sniffs-folder', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ subpath: sub })
-        });
-      }
-    };
-    parseSelBtn.parentElement.insertBefore(btn, parseSelBtn.nextSibling);
-  }
-
-  window.addEventListener('DOMContentLoaded', () => {
-    ensureOpenPathButton();
-    setTimeout(ensureOpenPathButton, 300);
-  });
-})();
-
-
-(function () {
   function syncConfigCleanState() {
     const cfg = document.getElementById('config-panel');
     if (!cfg || cfg.classList.contains('hidden')) return;

@@ -1,5 +1,5 @@
 (function () {
-  function injectNotificationsPanel() {
+  window.injectNotificationsPanel = function injectNotificationsPanel() {
     if (document.getElementById('notifications-panel')) return;
     const refPanel = document.getElementById('config-panel') || document.getElementById('stats-panel');
     if (!refPanel || !refPanel.parentElement) return;
@@ -176,32 +176,6 @@
   };
 
   window.addEventListener('DOMContentLoaded', () => {
-    injectNotificationsPanel();
-
-    if (typeof window.openHambSection === 'function' && !window.openHambSection._wrappedNotif) {
-      const _orig = window.openHambSection;
-      window.openHambSection = function (section) {
-        const np = document.getElementById('notifications-panel');
-        if (section === 'notifications') {
-          ['config-panel', 'stats-panel', 'duplicates-panel', 'programs-panel', 'junk-panel', 'analyze-panel'].forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.classList.add('hidden');
-          });
-          if (np) { np.classList.remove('hidden'); np.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-          window.history.replaceState(null, '', '/search?view=notifications');
-          loadNotificationsConfig();
-          if (typeof syncPanelsVisibility === 'function') syncPanelsVisibility();
-          return;
-        }
-        if (np) np.classList.add('hidden');
-        return _orig.apply(this, arguments);
-      };
-      window.openHambSection._wrappedNotif = true;
-    }
-
-    const p = new URLSearchParams(window.location.search);
-    if (p.get('view') === 'notifications') {
-      setTimeout(() => { if (typeof openHambSection === 'function') openHambSection('notifications'); }, 180);
-    }
-  });
+  if (typeof window.injectNotificationsPanel === 'function') window.injectNotificationsPanel();
+});
 })();
