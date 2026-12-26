@@ -70,7 +70,8 @@ def _run_wpp_safe(cmd, force_no_timeout: bool = False):
     pkt_f = cmd[-1]
     sz_mb = (os.path.getsize(pkt_f) / (1024 * 1024)) if os.path.isfile(pkt_f) else 0.0
     dyn_to = None if force_no_timeout else (420 if sz_mb > 300 else (300 if sz_mb > 50 else 180))
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=dyn_to)
+    wpp_cwd = os.path.dirname(os.path.abspath(cmd[0])) if cmd and cmd[0] else None
+    return subprocess.run(cmd, cwd=wpp_cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=dyn_to)
 
 def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str, force_no_timeout: bool = False) -> str:
     if not wpp_path or not os.path.isfile(wpp_path):
@@ -111,11 +112,11 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str, force_no_
         if build_try:
             if os.path.isfile(expected_txt):
                 os.remove(expected_txt)
-            r2 = subprocess.run([wpp_path, "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", f"--ClientBuild={build_try}", os.path.abspath(pkt_path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+            r2 = subprocess.run([wpp_path, "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", f"--ClientBuild={build_try}", os.path.abspath(pkt_path)], cwd=os.path.dirname(os.path.abspath(wpp_path)), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
             out_log = (r2.stdout or "") + "\n" + (r2.stderr or "")
 
         if not os.path.isfile(expected_txt) and build_try:
-            r3 = subprocess.run([wpp_path, "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", "--SniffType=Bin", f"--ClientBuild={build_try}", os.path.abspath(pkt_path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+            r3 = subprocess.run([wpp_path, "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", "--SniffType=Bin", f"--ClientBuild={build_try}", os.path.abspath(pkt_path)], cwd=os.path.dirname(os.path.abspath(wpp_path)), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
             out_log = (r3.stdout or "") + "\n" + (r3.stderr or "")
 
     if "SniffFile.cs" in out_log and not os.path.isfile(expected_txt):
