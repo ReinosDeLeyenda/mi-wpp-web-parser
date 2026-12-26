@@ -328,3 +328,93 @@ def get_ai_guessed_catalog():
                         pass
                     catalog[build][clean_op] = {"isGuessed": True, "guessedName": guessed_name}
     return catalog
+
+
+@app.get("/api/export-opcode")
+def export_opcode_packets(
+    expansion: str = "",
+    patch: str = "",
+    file_id: str = "",
+    opcode: str = "",
+    search: str = "",
+    direction: str = ""
+):
+    from fastapi.responses import Response
+    from database import get_db
+    from routers.search_routes import load_packets_list_on_demand, match_boolean_text
+
+    conn = get_db()
+    cur = conn.cursor()
+
+    if file_id:
+        file_rows = cur.execute(
+            "SELECT id, filename, expansion, patch FROM sniff_files WHERE id = ?",
+            (int(file_id),)
+        ).fetchall()
+    else:
+        where = ["1=1"]
+        params = []
+        if expansion and expansion != "all":
+            where.append("f.expansion = ?")
+            params.append(expansion)
+        if patch:
+            where.append("f.patch = ?")
+            params.append(patch)
+
+        op_clean = opcode.strip()
+        if op_clean and not any(tok in op_clean for tok in ("|", "&", "!", "(", ")")):
+            where.append("""
+                EXISTS (
+                    SELECT 1 FROM file_opcodes fo
+                    JOIN opcodes o ON o.id = fo.opcode_id
+                    WHERE fo.file_id = f.id
+                      AND (LOWER(o.opcode) LIKE LOWER(?) OR LOWER(o.opcode_hex) LIKE LOWER(?))
+                      AND (? = '' OR o.direction = ?)
+                )
+            """)
+            params.extend([f"%{op_clean}%", f"%{op_clean}%", direction, direction])
+
+        sql = f"SELECT f.id, f.filename, f.expansion, f.patch FROM sniff_files f WHERE {' AND '.join(where)} ORDER BY f.id ASC"
+        file_rows = cur.execute(sql, params).fetchall()
+
+    conn.close()
+
+    lines = []
+    op_label = opcode.strip() or "ALL_OPCODES"
+    scope_label = f"file_id={file_id}" if file_id else f"expansion={expansion or 'ALL'} patch={patch or 'ALL'}"
+    total_exported = 0
+
+    for frow in file_rows:
+        fid = frow["id"]
+        all_pkts = load_packets_list_on_demand(fid)
+        matched = [
+            pkt for pkt in all_pkts
+            if match_boolean_text(opcode, f"{pkt['opcode']} {pkt['opcode_hex']}")
+            and (not direction or pkt["direction"] == direction)
+            and match_boolean_text(search, pkt["payload"])
+        ]
+        for pkt in matched:
+            total_exported += 1
+            lines.append(
+                f"[{frow['filename']}] (Build: {frow['patch'] or '?'}) "
+                f"Packet #{pkt['packet_number']} | {pkt['direction']} | {pkt['opcode']} ({pkt['opcode_hex']}) | {pkt['timestamp']}"
+            )
+            lines.append(pkt["payload"] or "")
+            lines.append("-" * 90)
+            if total_exported >= 25000:
+                break
+        if total_exported >= 25000:
+            break
+
+    header = [
+        f"# Exportacion WPP Web Parser | Filtro: {op_label} | Alcance: {scope_label} | Total paquetes: {total_exported}",
+        "=" * 90
+    ]
+    safe_op = re.sub(r"[^A-Za-z0-9_-]+", "_", op_label)
+    fname = f"export_{safe_op}_{'file_' + str(file_id) if file_id else 'all_sniffs'}.txt"
+    content = chr(10).join(header + lines)
+    return Response(
+        content=content,
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'}
+    )

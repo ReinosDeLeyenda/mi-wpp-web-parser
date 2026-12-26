@@ -153,7 +153,8 @@ async function loadMatchingFiles() {
         const patchTag = f.patch ? `<span class="badge" style="background:#37474f;">${f.patch}</span>` : '';
         const countLabel = d.filtered ? `${f.match_count} coincidencias` : `${f.match_count} paquetes`;
         const countColor = d.filtered ? '#4caf50' : '#f8b700';
-        div.innerHTML = `<div class="packet-header"><span>${esc(f.filename)} ${patchTag}</span><span style="color:${countColor}; font-size:0.9em;">${countLabel}</span></div>`;
+        const exportFileBtn = `<button type="button" style="margin-left:8px; padding:2px 8px; font-size:11px; background:#1565c0; color:#fff; border:1px solid #42a5f5; border-radius:4px; cursor:pointer;" onclick="event.stopPropagation(); exportOpcodeSniffs('${f.id}')">Exportar</button>`;
+        div.innerHTML = `<div class="packet-header"><span>${esc(f.filename)} ${patchTag}${exportFileBtn}</span><span style="color:${countColor}; font-size:0.9em;">${countLabel}</span></div>`;
         div.onclick = () => openParsedFile(f.id, f.filename);
         listEl.appendChild(div);
     });
@@ -404,7 +405,7 @@ async function loadPackets(offset) {
     d.packets.forEach(pkt => {
         const dir = pkt.direction === 'ServerToClient' ? 'SMSG' : 'CMSG';
         const div = document.createElement('div'); div.className = 'packet'; div.dataset.fileId = selectedFileId || ''; div.dataset.pktNum = pkt.packet_number;
-        div.innerHTML = `<div class="packet-header" onclick="this.parentElement.classList.toggle('open')"><span>#${pkt.packet_number} | <span class="${dir}">${pkt.opcode}</span> <span class="badge" style="background:#263238; color:#80cbc4; font-family:monospace;">ID: ${pkt.opcode_hex}</span></span><span style="color:#888;font-size:0.9em;">${pkt.timestamp}</span></div><pre>${formatPayloadWithWowhead(pkt.payload)}</pre>${window.renderAiGuessHtml ? window.renderAiGuessHtml(pkt) : ""}`;
+        div.innerHTML = `<div class="packet-header" onclick="this.parentElement.classList.toggle('open')"><span>#${pkt.packet_number} | <span class="${dir}">${pkt.opcode}</span> <span class="badge" style="background:#263238; color:#80cbc4; font-family:monospace;">ID: ${pkt.opcode_hex}</span></span><span style="display:flex; align-items:center; gap:8px;"><button type="button" style="padding:2px 8px; font-size:11px; background:#1565c0; color:#fff; border:1px solid #42a5f5; border-radius:4px; cursor:pointer;" onclick="event.stopPropagation(); copySinglePacket(this)">Copiar</button><span style="color:#888;font-size:0.9em;">${pkt.timestamp}</span></span></div><pre>${formatPayloadWithWowhead(pkt.payload)}</pre>${window.renderAiGuessHtml ? window.renderAiGuessHtml(pkt) : ""}`;
         c.appendChild(div);
     });
     document.getElementById('page-info').innerText = `Mostrando ${currentOffset + 1} - ${currentOffset + d.packets.length}`;
@@ -697,5 +698,53 @@ async function loadGlobalStats() {
         `;
     } catch (e) {
         box.innerHTML = 'Error cargando estadisticas: ' + e;
+    }
+}
+
+function exportOpcodeSniffs(fileId = '') {
+    const params = new URLSearchParams({
+        expansion: selectedExpansion || '',
+        patch: selectedPatch || '',
+        file_id: fileId || '',
+        opcode: document.getElementById('opcode')?.value || '',
+        search: document.getElementById('search')?.value || '',
+        direction: document.getElementById('direction')?.value || ''
+    });
+    window.location.href = '/api/export-opcode?' + params.toString();
+}
+
+function copySinglePacket(btn) {
+    const pktDiv = btn.closest('.packet');
+    if (!pktDiv) return;
+    const hdrText = pktDiv.querySelector('.packet-header span')?.innerText?.trim() || 'packet';
+    const timeText = pktDiv.querySelector('.packet-header span:last-child span')?.innerText?.trim() || '';
+    const preText = pktDiv.querySelector('pre')?.innerText || '';
+    const fileTitle = document.getElementById('selected-file-title')?.innerText || '';
+    const content = [fileTitle, `${hdrText} | ${timeText}`, '='.repeat(80), preText].filter(Boolean).join(String.fromCharCode(10));
+
+    const done = () => {
+        const orig = btn.innerText;
+        btn.innerText = '¡Copiado!';
+        btn.style.background = '#2e7d32';
+        btn.style.borderColor = '#66bb6a';
+        setTimeout(() => {
+            btn.innerText = orig;
+            btn.style.background = '#1565c0';
+            btn.style.borderColor = '#42a5f5';
+        }, 1200);
+    };
+
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(content).then(done);
+    } else {
+        const ta = document.createElement('textarea');
+        ta.value = content;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done();
     }
 }
