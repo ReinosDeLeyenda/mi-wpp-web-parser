@@ -180,6 +180,11 @@ def auth_login(req: AuthLoginReq, response: Response, request: Request):
     row = conn.execute("SELECT username, email, password_hash, salt, role FROM users WHERE username = ? OR email = ?", (uname, uname)).fetchone()
     conn.close()
     if not row or not verify_password(req.password, row["password_hash"], row["salt"]):
+        reason = "Contraseña incorrecta" if row else "Usuario o correo no existe"
+        try:
+            log_audit_event(request, "failed_login", uname or "(vacío)", row["role"] if row else "guest", reason)
+        except Exception:
+            pass
         raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos.")
     token = create_session_token(row["username"], row["role"])
     response.set_cookie("wpp_session", token, httponly=True, samesite="lax", max_age=30 * 86400)
@@ -340,6 +345,8 @@ def github_oauth_login(request: Request):
 @auth_router.get("/api/auth/github/callback")
 def github_oauth_callback(request: Request, code: str = "", state: str = "", error: str = ""):
     if error or not code:
+        try: log_audit_event(request, "failed_login", "GitHub OAuth", "guest", f"GitHub OAuth: {error or 'sin código'}")
+        except Exception: pass
         return RedirectResponse(url="/?login=1&gh_err=access_denied", status_code=302)
     cookie_state = request.cookies.get("wpp_gh_state", "")
     if not state or not cookie_state or not hmac.compare_digest(state, cookie_state) or "." not in state:

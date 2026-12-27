@@ -1,10 +1,10 @@
 (function () {
-  let _auditData = { logins: [], sniffs: [], programs: [], sniff_downloads: [], program_downloads: [] };
+  let _auditData = { logins: [], failed_logins: [], sniffs: [], programs: [], sniff_downloads: [], program_downloads: [] };
   let _activeTab = 'logins';
   let _filterText = '';
   let _canViewAudit = false;
 
-  const TAB_KEYS = ['logins', 'sniffs', 'programs', 'sniff_downloads', 'program_downloads', 'download_stats'];
+  const TAB_KEYS = ['logins', 'failed_logins', 'sniffs', 'programs', 'sniff_downloads', 'program_downloads', 'download_stats'];
 
   function esc(s) {
     return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,6 +43,7 @@
       '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
         '<button id="audit-tab-logins" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">🔌 Conexiones (<span id="audit-cnt-logins">0</span>)</button>' +
+        '<button id="audit-tab-failed_logins" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">🚫 Conexiones Fallidas (<span id="audit-cnt-failed_logins">0</span>)</button>' +
         '<button id="audit-tab-sniffs" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">⬆️ Sniffs Subidos (<span id="audit-cnt-sniffs">0</span>)</button>' +
         '<button id="audit-tab-sniff_downloads" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">⬇️ Sniffs Bajados (<span id="audit-cnt-sniff_downloads">0</span>)</button>' +
         '<button id="audit-tab-programs" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">💻 Programas Subidos (<span id="audit-cnt-programs">0</span>)</button>' +
@@ -216,6 +217,7 @@
 
     const col3Map = {
       logins: 'Rol',
+      failed_logins: 'Motivo del Fallo',
       sniffs: 'Sniff Subido',
       sniff_downloads: 'Sniff Descargado',
       programs: 'Programa Subido',
@@ -233,7 +235,9 @@
     body.innerHTML = rows.map(r => {
       const col3 = (_activeTab === 'logins')
         ? roleBadge(r.role)
-        : `<span style="color:#79c0ff;font-family:monospace;font-size:12px;">${esc(r.target_item)}</span>`;
+        : (_activeTab === 'failed_logins'
+            ? `<span style="color:#f85149;font-weight:600;font-size:12px;">${esc(r.target_item || 'Credenciales inválidas')}</span>`
+            : `<span style="color:#79c0ff;font-family:monospace;font-size:12px;">${esc(r.target_item)}</span>`);
       return `<tr style="border-bottom:1px solid #21262d;">
         <td style="padding:8px 10px;color:#8b949e;font-size:12px;white-space:nowrap;">${esc(r.created_at)}</td>
         <td style="padding:8px 10px;color:#e6edf3;font-weight:600;font-size:12.5px;">${esc(r.username)}</td>
@@ -265,6 +269,7 @@
       const data = await res.json();
       _auditData = {
         logins: data.logins || [],
+        failed_logins: data.failed_logins || [],
         sniffs: data.sniffs || [],
         programs: data.programs || [],
         sniff_downloads: data.sniff_downloads || [],
