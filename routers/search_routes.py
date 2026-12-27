@@ -70,7 +70,15 @@ def match_boolean_text(query_str: str, text_target: str) -> bool:
                 tok = tok[1:].strip()
             if not tok:
                 continue
-            found = tok.lower() in target_low
+            m_ent = re.match(r"^(quest|creature|unit|gameobject|item|spell|entry|npc|area|map|achievement)\s*:\s*(.+)$", tok, flags=re.IGNORECASE)
+            if m_ent:
+                ent_val = m_ent.group(2).strip().lower()
+                if ent_val.isdigit():
+                    found = bool(re.search(rf"(?:^|[\s:=\(\[])0*{re.escape(ent_val)}(?:$|[\s\)\],\.])", target_low))
+                else:
+                    found = (ent_val in target_low) or (tok.lower() in target_low)
+            else:
+                found = tok.lower() in target_low
             if (is_not and found) or (not is_not and not found):
                 all_ok = False
                 break
