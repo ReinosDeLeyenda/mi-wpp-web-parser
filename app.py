@@ -1,4 +1,4 @@
-﻿import asyncio, sys
+import asyncio, sys
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
@@ -268,6 +268,14 @@ app.include_router(notifications_router)
 
 @app.middleware("http")
 async def auth_guard_middleware(request: Request, call_next):
+    try:
+        from audit_logger import is_request_banned
+        banned, ban_msg = is_request_banned(request)
+        if banned:
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=403, content={"detail": f"Access denied: {ban_msg}"})
+    except Exception:
+        pass
     path = request.url.path
     # Rutas publicas: portada (/), subida (/upload, /api/upload-sniffs), auth (/api/auth/*) y estaticos
     if (

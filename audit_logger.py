@@ -1,4 +1,4 @@
-﻿import ipaddress
+import ipaddress
 import json
 import threading
 import time
@@ -7,6 +7,18 @@ from datetime import datetime
 from database import get_db
 
 _GEO_MEM_CACHE = {}
+_BANS_CACHE = {"ts": 0.0, "ips": set(), "cidrs": [], "asns": set()}
+
+def _normalize_asn(raw: str) -> str:
+    s = str(raw or "").strip().upper()
+    if not s:
+        return ""
+    first = s.split()[0]
+    if first.startswith("AS") and first[2:].isdigit():
+        return first
+    if first.isdigit():
+        return "AS" + first
+    return ""
 
 def ensure_audit_tables():
     conn = get_db()
@@ -29,6 +41,22 @@ def ensure_audit_tables():
             isp TEXT,
             country TEXT,
             updated_at INTEGER
+        )
+    """)
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(server_audit_logs)").fetchall()]
+    if "asn" not in cols:
+        conn.execute("ALTER TABLE server_audit_logs ADD COLUMN asn TEXT DEFAULT ''")
+    gcols = [r[1] for r in conn.execute("PRAGMA table_info(ip_geo_cache)").fetchall()]
+    if "asn" not in gcols:
+        conn.execute("ALTER TABLE ip_geo_cache ADD COLUMN asn TEXT DEFAULT ''")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS security_bans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ban_type TEXT NOT NULL,
+            target TEXT NOT NULL UNIQUE,
+            reason TEXT DEFAULT '',
+            created_by TEXT DEFAULT 'admin',
+            created_at TEXT NOT NULL
         )
     """)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_type_date ON server_audit_logs(event_type, id DESC)")
@@ -57,64 +85,66 @@ def _is_private_ip(ip_str: str) -> bool:
 
 def _lookup_ip_geo(ip_str: str):
     if not ip_str or ip_str == "0.0.0.0" or _is_private_ip(ip_str):
-        return ("Red Local (LAN)", "Local")
-    if ip_str in _GEO_MEM_CACHE:
+        return ("Red Local (LAN)", "Local", "")
+    if ip_str in _GEO_MEM_CACHE and len(_GEO_MEM_CACHE[ip_str]) == 3:
         return _GEO_MEM_CACHE[ip_str]
     try:
         conn = get_db()
-        row = conn.execute("SELECT isp, country FROM ip_geo_cache WHERE ip = ?", (ip_str,)).fetchone()
+        row = conn.execute("SELECT isp, country, asn FROM ip_geo_cache WHERE ip = ?", (ip_str,)).fetchone()
         conn.close()
         if row and row["isp"]:
-            res = (row["isp"], row["country"] or "Desconocido")
+            res = (row["isp"], row["country"] or "Desconocido", row["asn"] or "")
             _GEO_MEM_CACHE[ip_str] = res
             return res
     except Exception:
         pass
-    isp, country = "Desconocido", "Desconocido"
+    isp, country, asn = "Desconocido", "Desconocido", ""
     try:
-        url = "http://ip-api.com" + "/json/" + ip_str + "?fields=status,country,isp,org"
+        url = "http://ip-api.com" + ip_str + "?fields=status,country,isp,org,as"
         req = urllib.request.Request(url, headers={"User-Agent": "WPP-WebParser-Audit/1.0"})
         with urllib.request.urlopen(req, timeout=2.5) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
             if data.get("status") == "success":
                 isp = data.get("isp") or data.get("org") or "Desconocido"
                 country = data.get("country") or "Desconocido"
+                asn = _normalize_asn(data.get("as") or "")
     except Exception:
         pass
-    _GEO_MEM_CACHE[ip_str] = (isp, country)
+    _GEO_MEM_CACHE[ip_str] = (isp, country, asn)
     try:
         conn = get_db()
         conn.execute(
-            "INSERT OR REPLACE INTO ip_geo_cache (ip, isp, country, updated_at) VALUES (?, ?, ?, ?)",
-            (ip_str, isp, country, int(time.time()))
+            "INSERT OR REPLACE INTO ip_geo_cache (ip, isp, country, asn, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (ip_str, isp, country, asn, int(time.time()))
         )
         conn.commit()
         conn.close()
     except Exception:
         pass
-    return (isp, country)
+    return (isp, country, asn)
 
 def log_audit_event(request, event_type: str, username: str, role: str = "user", target_item: str = ""):
     try:
         ensure_audit_tables()
         ip_str = extract_client_ip(request)
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        init_isp, init_country = ("Red Local (LAN)", "Local") if _is_private_ip(ip_str) else _GEO_MEM_CACHE.get(ip_str, ("Consultando...", "Consultando..."))
+        cached = ("Red Local (LAN)", "Local", "") if _is_private_ip(ip_str) else _GEO_MEM_CACHE.get(ip_str, ("Consultando...", "Consultando...", ""))
+        init_isp, init_country, init_asn = cached[0], cached[1], (cached[2] if len(cached) > 2 else "")
         conn = get_db()
         cur = conn.cursor()
         cur.execute(
-            "INSERT INTO server_audit_logs (event_type, username, role, target_item, ip, isp, country, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (event_type, username or "anon", role or "user", target_item or "", ip_str, init_isp, init_country, now_str)
+            "INSERT INTO server_audit_logs (event_type, username, role, target_item, ip, isp, country, asn, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (event_type, username or "anon", role or "user", target_item or "", ip_str, init_isp, init_country, init_asn, now_str)
         )
         row_id = cur.lastrowid
         conn.commit()
         conn.close()
         if init_isp == "Consultando...":
             def _bg_resolve(rid: int, ip_val: str):
-                isp_val, country_val = _lookup_ip_geo(ip_val)
+                isp_val, country_val, asn_val = _lookup_ip_geo(ip_val)
                 try:
                     c2 = get_db()
-                    c2.execute("UPDATE server_audit_logs SET isp = ?, country = ? WHERE id = ?", (isp_val, country_val, rid))
+                    c2.execute("UPDATE server_audit_logs SET isp = ?, country = ?, asn = ? WHERE id = ?", (isp_val, country_val, asn_val, rid))
                     c2.commit()
                     c2.close()
                 except Exception:
@@ -122,3 +152,60 @@ def log_audit_event(request, event_type: str, username: str, role: str = "user",
             threading.Thread(target=_bg_resolve, args=(row_id, ip_str), daemon=True).start()
     except Exception:
         pass
+
+def invalidate_bans_cache():
+    _BANS_CACHE["ts"] = 0.0
+
+def _get_active_bans():
+    now = time.time()
+    if now - _BANS_CACHE["ts"] < 5.0:
+        return _BANS_CACHE
+    ensure_audit_tables()
+    ips, cidrs, asns = set(), [], set()
+    try:
+        conn = get_db()
+        rows = conn.execute("SELECT ban_type, target FROM security_bans").fetchall()
+        conn.close()
+        for r in rows:
+            bt = (r["ban_type"] or "").lower()
+            tg = (r["target"] or "").strip()
+            if not tg:
+                continue
+            if bt == "asn":
+                norm = _normalize_asn(tg)
+                if norm:
+                    asns.add(norm)
+            elif "/" in tg:
+                try:
+                    cidrs.append(ipaddress.ip_network(tg, strict=False))
+                except Exception:
+                    pass
+            else:
+                ips.add(tg)
+    except Exception:
+        pass
+    _BANS_CACHE.update({"ts": now, "ips": ips, "cidrs": cidrs, "asns": asns})
+    return _BANS_CACHE
+
+def is_request_banned(request) -> tuple[bool, str]:
+    ip_str = extract_client_ip(request)
+    if not ip_str or ip_str in ("127.0.0.1", "::1", "localhost"):
+        return False, ""
+    bans = _get_active_bans()
+    if not bans["ips"] and not bans["cidrs"] and not bans["asns"]:
+        return False, ""
+    if ip_str in bans["ips"]:
+        return True, f"IP banned ({ip_str})"
+    if bans["cidrs"]:
+        try:
+            ip_obj = ipaddress.ip_address(ip_str)
+            for net in bans["cidrs"]:
+                if ip_obj in net:
+                    return True, f"IP range banned ({net})"
+        except Exception:
+            pass
+    if bans["asns"] and not _is_private_ip(ip_str):
+        _, _, asn_val = _lookup_ip_geo(ip_str)
+        if asn_val and asn_val in bans["asns"]:
+            return True, f"ASN banned ({asn_val})"
+    return False, ""
