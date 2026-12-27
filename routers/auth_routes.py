@@ -1,3 +1,4 @@
+﻿from audit_logger import log_audit_event
 import os
 import re
 import hmac
@@ -155,6 +156,7 @@ def auth_setup_admin(req: AuthSetupReq, response: Response):
             conn.close()
     token = create_session_token(uname, "admin")
     response.set_cookie("wpp_session", token, httponly=True, samesite="lax", max_age=30 * 86400)
+    log_audit_event(request, "login", row["username"], row["role"], "Inicio de sesión web")
     # FORCE_DB_ROLE_V2
     try:
         _db = _get_db_conn()
@@ -167,7 +169,7 @@ def auth_setup_admin(req: AuthSetupReq, response: Response):
     return {"status": "ok", "username": uname, "email": email, "role": "admin"}
 
 @auth_router.post("/api/auth/login")
-def auth_login(req: AuthLoginReq, response: Response):
+def auth_login(req: AuthLoginReq, response: Response, request: Request):
     uname = req.username.strip()
     conn = get_db()
     row = conn.execute("SELECT username, email, password_hash, salt, role FROM users WHERE username = ? OR email = ?", (uname, uname)).fetchone()
@@ -176,6 +178,7 @@ def auth_login(req: AuthLoginReq, response: Response):
         raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos.")
     token = create_session_token(row["username"], row["role"])
     response.set_cookie("wpp_session", token, httponly=True, samesite="lax", max_age=30 * 86400)
+    log_audit_event(request, "login", row["username"], row["role"], "Inicio de sesión web")
     return {"status": "ok", "username": row["username"], "email": row["email"], "role": row["role"]}
 
 @auth_router.post("/api/auth/logout")

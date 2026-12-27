@@ -1,3 +1,4 @@
+﻿from audit_logger import log_audit_event
 import os, json, uuid, shutil
 from fastapi import APIRouter, Request, UploadFile, File, Form, HTTPException
 from routers import auth_routes
@@ -118,6 +119,7 @@ async def create_program(
     }
     items.append(new_item)
     _save_programs(items)
+    log_audit_event(request, "upload_program", user["username"], user.get("role", "admin"), new_item["name"])
     return {"status": "ok", "program": new_item}
 
 @programs_router.put("/api/programs/{prog_id}")

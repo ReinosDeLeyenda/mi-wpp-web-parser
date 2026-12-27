@@ -5,7 +5,7 @@
 
     if (isSearchPage) {
       if (action === 'search') {
-        ['config-panel', 'stats-panel', 'duplicates-panel', 'programs-panel', 'junk-panel', 'analyze-panel', 'notifications-panel'].forEach(id => {
+        ['config-panel', 'stats-panel', 'duplicates-panel', 'programs-panel', 'audit-panel', 'junk-panel', 'analyze-panel', 'notifications-panel'].forEach(id => {
           const el = document.getElementById(id);
           if (el) el.classList.add('hidden');
         });
@@ -93,6 +93,7 @@
     junk: '/search?view=junk',
     analyze: '/search?view=analyze',
     programs: '/search?view=programs',
+    audit: '/search?view=audit',
     search: '/search'
   };
 
@@ -297,6 +298,7 @@
     setTimeout(applyUnifiedTopbar, 250); setTimeout(applyUnifiedTopbar, 800);
   });
 })();
+
 
 
 

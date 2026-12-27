@@ -54,6 +54,7 @@
       duplicates: '#duplicates-panel',
       dups: '#duplicates-panel',
       programs: '#programs-panel',
+      audit: '#audit-panel',
       analyze: '#analyze-panel',
       junk: '#junk-panel',
       config: '#config-panel',
@@ -1457,7 +1458,7 @@ window.addEventListener("load", () => {
   function syncPanelsVisibility() {
     const stats = document.getElementById("stats-panel");
     const config = document.getElementById("config-panel");
-    const dups = document.getElementById("duplicates-panel"); const prog = document.getElementById("programs-panel"); const jnk = document.getElementById("junk-panel"); const anyPanelOpen = isVisible(stats) || isVisible(config) || isVisible(dups) || isVisible(prog) || isVisible(jnk) || isVisible(document.getElementById("analyze-panel")) || isVisible(document.getElementById("notifications-panel"));
+    const dups = document.getElementById("duplicates-panel"); const prog = document.getElementById("programs-panel"); const jnk = document.getElementById("junk-panel"); const anyPanelOpen = isVisible(stats) || isVisible(config) || isVisible(dups) || isVisible(prog) || isVisible(jnk) || isVisible(document.getElementById("analyze-panel")) || isVisible(document.getElementById("notifications-panel")) || isVisible(document.getElementById("audit-panel"));
 
     const home = document.getElementById("home-view");
     const explorer = document.getElementById("explorer-view");
@@ -1489,7 +1490,7 @@ window.addEventListener("load", () => {
   }
 
   window.addEventListener("DOMContentLoaded", () => {
-    ["stats-panel", "config-panel", "duplicates-panel", "programs-panel", "junk-panel", "analyze-panel", "notifications-panel"].forEach(id => {
+    ["stats-panel", "config-panel", "duplicates-panel", "programs-panel", "audit-panel", "junk-panel", "analyze-panel", "notifications-panel", "audit-panel"].forEach(id => {
       const el = document.getElementById(id);
       if (el) {
         new MutationObserver(syncPanelsVisibility).observe(el, { attributes: true, attributeFilter: ["style", "class"] });
@@ -1617,5 +1618,9 @@ async function openCurrentSniffFolder() {
 </script>
 
   
+  <script src="/static/audit_stats.js"></script>
 </body>
 </html>
+
+
+

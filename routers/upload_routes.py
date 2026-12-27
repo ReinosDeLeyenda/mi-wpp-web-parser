@@ -1,3 +1,4 @@
+﻿from audit_logger import log_audit_event
 import threading
 from fastapi import Request
 from routers import auth_routes
@@ -245,6 +246,7 @@ async def upload_sniffs(request: Request, files: List[UploadFile] = File(...), t
             for rel_p in (r_item.get("saved_as") or []):
                 accepted_rel_paths.append((rel_p, r_item.get("packets", 0)))
                 record_sniff_uploader(rel_p, uploader_name)
+                log_audit_event(request, "upload_sniff", uploader_name, (u.get("role") if u else "user"), rel_p)
 
     if accepted_rel_paths:
         ncfg = load_notif_config()
@@ -287,3 +289,4 @@ def serve_search_page():
 def serve_upload_page():
     with open("upload.html", "r", encoding="utf-8") as f:
         return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-store"})
+

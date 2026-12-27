@@ -1,0 +1,200 @@
+﻿(function () {
+  let _auditData = { logins: [], sniffs: [], programs: [] };
+  let _activeTab = 'logins';
+  let _filterText = '';
+  let _canViewAudit = false;
+
+  function esc(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function roleBadge(role) {
+    const r = String(role || 'user').toLowerCase();
+    if (r === 'owner') return '<span style="background:rgba(248,81,73,0.18);color:#f85149;border:1px solid #f85149;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;">OWNER</span>';
+    if (r === 'admin') return '<span style="background:rgba(210,153,34,0.18);color:#d29922;border:1px solid #d29922;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;">ADMIN</span>';
+    return '<span style="background:rgba(63,185,80,0.18);color:#3fb950;border:1px solid #3fb950;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;">USER</span>';
+  }
+
+  function ensureAuditPanel() {
+    let panel = document.getElementById('audit-panel');
+    if (panel) return panel;
+
+    const anchor = document.getElementById('analyze-panel') || document.getElementById('stats-panel');
+    if (!anchor || !anchor.parentElement) return null;
+
+    panel = document.createElement('div');
+    panel.id = 'audit-panel';
+    panel.className = 'panel hidden';
+    panel.style.borderColor = '#58a6ff';
+    panel.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">' +
+        '<div>' +
+          '<h3 style="margin:0;color:#58a6ff;">🛡️ Auditoría de Conexiones y Subidas</h3>' +
+          '<div style="font-size:12px;color:#8b949e;margin-top:3px;">Acceso exclusivo para Propietario y Administradores · Registro de IP, ISP y País</div>' +
+        '</div>' +
+        '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
+          '<input id="audit-filter-input" type="text" placeholder="Filtrar usuario, IP, ISP, país o archivo..." style="background:#161b22;border:1px solid #30363d;color:#e6edf3;border-radius:6px;padding:6px 10px;font-size:12.5px;min-width:230px;">' +
+          '<button id="audit-refresh-btn" type="button" class="secondary" style="padding:6px 12px;font-size:12.5px;">Refrescar</button>' +
+          '<button type="button" class="secondary" onclick="document.getElementById(\'audit-panel\').classList.add(\'hidden\');if(typeof syncPanelsVisibility===\'function\')syncPanelsVisibility();">Cerrar</button>' +
+        '</div>' +
+      '</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
+        '<button id="audit-tab-logins" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;">🔌 Conexiones al Servidor (<span id="audit-cnt-logins">0</span>)</button>' +
+        '<button id="audit-tab-sniffs" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;">📦 Sniffs Subidos (<span id="audit-cnt-sniffs">0</span>)</button>' +
+        '<button id="audit-tab-programs" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;">💻 Programas Subidos (<span id="audit-cnt-programs">0</span>)</button>' +
+      '</div>' +
+      '<div style="overflow-x:auto;max-height:480px;overflow-y:auto;border:1px solid #21262d;border-radius:8px;background:#0d1117;">' +
+        '<table style="width:100%;border-collapse:collapse;">' +
+          '<thead id="audit-stats-table-head" style="background:#161b22;position:sticky;top:0;"></thead>' +
+          '<tbody id="audit-stats-table-body"></tbody>' +
+        '</table>' +
+      '</div>';
+
+    anchor.parentElement.insertBefore(panel, anchor.nextSibling);
+
+    ['logins', 'sniffs', 'programs'].forEach(t => {
+      document.getElementById('audit-tab-' + t).onclick = () => { _activeTab = t; updateTabStyles(); renderAuditTable(); };
+    });
+    document.getElementById('audit-filter-input').oninput = (e) => { _filterText = e.target.value || ''; renderAuditTable(); };
+    document.getElementById('audit-refresh-btn').onclick = () => window.loadServerAuditStats();
+
+    if (typeof window.syncPanelsVisibility === 'function') {
+      new MutationObserver(window.syncPanelsVisibility).observe(panel, { attributes: true, attributeFilter: ['style', 'class'] });
+    }
+    return panel;
+  }
+
+  function renderAuditTable() {
+    const body = document.getElementById('audit-stats-table-body');
+    const head = document.getElementById('audit-stats-table-head');
+    if (!body || !head) return;
+
+    const rows = (_auditData[_activeTab] || []).filter(item => {
+      if (!_filterText) return true;
+      const q = _filterText.toLowerCase();
+      return (
+        (item.username || '').toLowerCase().includes(q) ||
+        (item.target_item || '').toLowerCase().includes(q) ||
+        (item.ip || '').toLowerCase().includes(q) ||
+        (item.isp || '').toLowerCase().includes(q) ||
+        (item.country || '').toLowerCase().includes(q)
+      );
+    });
+
+    const col3Title = _activeTab === 'logins' ? 'Rol' : (_activeTab === 'sniffs' ? 'Sniff Subido' : 'Programa Subido');
+    head.innerHTML = '<tr>' + ['Fecha / Hora', 'Usuario', col3Title, 'IP', 'ISP / Operadora', 'País'].map(h =>
+      `<th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">${h}</th>`
+    ).join('') + '</tr>';
+
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="6" style="padding:16px;color:#8b949e;text-align:center;">No hay registros en esta categoría todavía.</td></tr>';
+      return;
+    }
+
+    body.innerHTML = rows.map(r => {
+      const col3 = (_activeTab === 'logins')
+        ? roleBadge(r.role)
+        : `<span style="color:#79c0ff;font-family:monospace;font-size:12px;">${esc(r.target_item)}</span>`;
+      return `<tr style="border-bottom:1px solid #21262d;">
+        <td style="padding:8px 10px;color:#8b949e;font-size:12px;white-space:nowrap;">${esc(r.created_at)}</td>
+        <td style="padding:8px 10px;color:#e6edf3;font-weight:600;font-size:12.5px;">${esc(r.username)}</td>
+        <td style="padding:8px 10px;">${col3}</td>
+        <td style="padding:8px 10px;color:#ffa657;font-family:monospace;font-size:12px;">${esc(r.ip)}</td>
+        <td style="padding:8px 10px;color:#c9d1d9;font-size:12.5px;">${esc(r.isp)}</td>
+        <td style="padding:8px 10px;color:#3fb950;font-size:12.5px;">${esc(r.country)}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  function updateTabStyles() {
+    ['logins', 'sniffs', 'programs'].forEach(t => {
+      const btn = document.getElementById('audit-tab-' + t);
+      if (!btn) return;
+      const active = (t === _activeTab);
+      btn.style.background = active ? '#1f6feb' : '#161b22';
+      btn.style.color = active ? '#ffffff' : '#c9d1d9';
+      btn.style.borderColor = active ? '#58a6ff' : '#30363d';
+    });
+  }
+
+  window.loadServerAuditStats = async function () {
+    const panel = ensureAuditPanel();
+    if (!panel) return;
+    try {
+      const res = await fetch('/api/audit-stats?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) {
+        panel.classList.add('hidden');
+        return;
+      }
+      const data = await res.json();
+      _auditData = { logins: data.logins || [], sniffs: data.sniffs || [], programs: data.programs || [] };
+      document.getElementById('audit-cnt-logins').textContent = _auditData.logins.length;
+      document.getElementById('audit-cnt-sniffs').textContent = _auditData.sniffs.length;
+      document.getElementById('audit-cnt-programs').textContent = _auditData.programs.length;
+      updateTabStyles();
+      renderAuditTable();
+    } catch (_) {}
+  };
+
+  async function initAuditPermissionsAndRouting() {
+    ensureAuditPanel();
+    try {
+      const res = await fetch('/api/auth/status?t=' + Date.now(), { cache: 'no-store' });
+      if (res.ok) {
+        const d = await res.json();
+        const u = (d && d.user) ? d.user : d;
+        const role = (u && u.role) ? String(u.role).toLowerCase() : '';
+        _canViewAudit = (role === 'owner' || role === 'admin');
+      }
+    } catch (_) {}
+
+    const auditTabBtn = document.getElementById('btn-tooltab-audit');
+    if (auditTabBtn && !_canViewAudit) {
+      auditTabBtn.style.display = 'none';
+    }
+
+    if (typeof window.openHambSection === 'function' && !window.openHambSection._auditWrapped) {
+      const _prevOpen = window.openHambSection;
+      window.openHambSection = function (section) {
+        document.documentElement.classList.remove('wpp-direct-view');
+        const dvStyle = document.getElementById('wpp-direct-view-style');
+        if (dvStyle) dvStyle.remove();
+        const ap = document.getElementById('audit-panel');
+        if (section === 'audit') {
+          if (!_canViewAudit) return;
+          ['config-panel', 'stats-panel', 'duplicates-panel', 'programs-panel', 'junk-panel', 'analyze-panel', 'notifications-panel'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.classList.add('hidden');
+          });
+          if (ap) { ap.classList.remove('hidden'); ap.style.display = ''; }
+          document.querySelectorAll('#tools-quick-tabs button').forEach(b => {
+            const isAud = b.id === 'btn-tooltab-audit';
+            b.style.borderColor = isAud ? '#58a6ff' : '#30363d';
+            b.style.background = isAud ? 'rgba(88,166,255,0.14)' : '#12151c';
+            b.style.color = isAud ? '#58a6ff' : '#8b949e';
+          });
+          if (typeof window.syncPanelsVisibility === 'function') window.syncPanelsVisibility();
+          window.loadServerAuditStats();
+          window.history.replaceState(null, '', '/search?view=audit');
+          return;
+        }
+        if (ap) { ap.classList.add('hidden'); ap.style.display = 'none'; }
+        const res = _prevOpen.apply(this, arguments);
+        if (typeof window.syncPanelsVisibility === 'function') window.syncPanelsVisibility();
+        return res;
+      };
+      window.openHambSection._auditWrapped = true;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('view') === 'audit' && _canViewAudit) {
+      setTimeout(() => window.openHambSection('audit'), 120);
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    setTimeout(initAuditPermissionsAndRouting, 100);
+  });
+})();
+
+

@@ -1,9 +1,10 @@
-(function () {
+﻿(function () {
   const TOOLS = [
     { key: 'stats', panelId: 'stats-panel', icon: '📊', label: 'Estadísticas', color: '#4fc3f7', view: 'stats' },
     { key: 'dups', panelId: 'duplicates-panel', icon: '🔍', label: 'Buscar Duplicados', color: '#f8b700', view: 'duplicates' },
     { key: 'junk', panelId: 'junk-panel', icon: '🧹', label: 'Limpiar Archivos Basura', color: '#d29922', view: 'junk' },
-    { key: 'analyze', panelId: 'analyze-panel', icon: '🔬', label: 'Analizar Sniffs', color: '#f85149', view: 'analyze' }
+    { key: 'analyze', panelId: 'analyze-panel', icon: '🔬', label: 'Analizar Sniffs', color: '#f85149', view: 'analyze' },
+    { key: 'audit', panelId: 'audit-panel', icon: '🛡️', label: 'Auditoría', color: '#58a6ff', view: 'audit' }
   ];
 
   function ensureToolsTabsBar() {
@@ -16,7 +17,7 @@
     bar = document.createElement('div');
     bar.id = 'tools-quick-tabs';
     bar.className = 'hidden';
-    bar.style.cssText = 'display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px;padding:10px;background:#161b22;border:1px solid #30363d;border-radius:10px;';
+    bar.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px;padding:10px;background:#161b22;border:1px solid #30363d;border-radius:10px;';
 
     bar.innerHTML = TOOLS.map(t => `
       <button type="button" id="btn-tooltab-${t.key}" onclick="openHambSection('${t.key}')" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 12px;border-radius:8px;border:1px solid #30363d;background:#12151c;color:#8b949e;font-size:13.5px;font-weight:bold;cursor:pointer;transition:all 0.15s;">
@@ -81,7 +82,7 @@
 
       const p = new URLSearchParams(window.location.search);
       const v = p.get('view');
-      const mapUrlToKey = { stats: 'stats', duplicates: 'dups', junk: 'junk', analyze: 'analyze' };
+      const mapUrlToKey = { stats: 'stats', duplicates: 'dups', junk: 'junk', analyze: 'analyze', audit: 'audit' };
       if (mapUrlToKey[v]) {
         updateToolsTabsState(mapUrlToKey[v]);
       }
@@ -105,7 +106,7 @@
 
 (function() {
   function enforceToolsTabsContext() {
-    const isToolOpen = ['stats-panel', 'duplicates-panel', 'junk-panel', 'analyze-panel'].some(id => {
+    const isToolOpen = ['stats-panel', 'duplicates-panel', 'junk-panel', 'analyze-panel', 'audit-panel'].some(id => {
       const el = document.getElementById(id);
       return el && !el.classList.contains('hidden') && el.style.display !== 'none';
     });
@@ -135,3 +136,6 @@
   setInterval(enforceToolsTabsContext, 150);
   enforceToolsTabsContext();
 })();
+
+
+

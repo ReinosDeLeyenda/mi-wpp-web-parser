@@ -1276,3 +1276,31 @@ def export_single_build_opcode_examples(build: str, opcode: str, limit: int = 5)
         headers={"Content-Disposition": f'attachment; filename="ejemplos_{safe_b}_{safe_op}.txt"'}
     )
 
+
+@telemetry_router.get("/api/audit-stats")
+def get_server_audit_stats(request: Request):
+    from fastapi import HTTPException
+    from routers import auth_routes
+    from audit_logger import ensure_audit_tables
+    user = auth_routes.get_current_user(request)
+    role = (user.get("role") if user else "").lower()
+    if role not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Acceso restringido a administradores y propietario.")
+    ensure_audit_tables()
+    from audit_logger import extract_client_ip, log_audit_event
+    cur_ip = extract_client_ip(request)
+    conn = get_db()
+    recent = conn.execute(
+        "SELECT id FROM server_audit_logs WHERE event_type = 'login' AND username = ? AND ip = ? AND created_at >= datetime('now', 'localtime', '-30 minutes')",
+        (user.get("username", ""), cur_ip)
+    ).fetchone()
+    if not recent:
+        conn.close()
+        log_audit_event(request, "login", user.get("username", ""), role, "Sesión activa en servidor")
+        conn = get_db()
+    logins = [dict(r) for r in conn.execute("SELECT id, username, role, ip, isp, country, created_at FROM server_audit_logs WHERE event_type = 'login' ORDER BY id DESC LIMIT 250").fetchall()]
+    sniffs = [dict(r) for r in conn.execute("SELECT id, username, role, target_item, ip, isp, country, created_at FROM server_audit_logs WHERE event_type = 'upload_sniff' ORDER BY id DESC LIMIT 250").fetchall()]
+    programs = [dict(r) for r in conn.execute("SELECT id, username, role, target_item, ip, isp, country, created_at FROM server_audit_logs WHERE event_type = 'upload_program' ORDER BY id DESC LIMIT 250").fetchall()]
+    conn.close()
+    return {"status": "ok", "logins": logins, "sniffs": sniffs, "programs": programs}
+
