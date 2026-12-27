@@ -1,10 +1,10 @@
-﻿(function () {
+(function () {
   let _auditData = { logins: [], sniffs: [], programs: [], sniff_downloads: [], program_downloads: [] };
   let _activeTab = 'logins';
   let _filterText = '';
   let _canViewAudit = false;
 
-  const TAB_KEYS = ['logins', 'sniffs', 'programs', 'sniff_downloads', 'program_downloads'];
+  const TAB_KEYS = ['logins', 'sniffs', 'programs', 'sniff_downloads', 'program_downloads', 'download_stats'];
 
   function esc(s) {
     return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -47,6 +47,7 @@
         '<button id="audit-tab-sniff_downloads" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">⬇️ Sniffs Bajados (<span id="audit-cnt-sniff_downloads">0</span>)</button>' +
         '<button id="audit-tab-programs" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">💻 Programas Subidos (<span id="audit-cnt-programs">0</span>)</button>' +
         '<button id="audit-tab-program_downloads" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">💾 Programas Bajados (<span id="audit-cnt-program_downloads">0</span>)</button>' +
+        '<button id="audit-tab-download_stats" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">📊 Estadísticas Descargas</button>' +
       '</div>' +
       '<div style="overflow-x:auto;max-height:480px;overflow-y:auto;border:1px solid #21262d;border-radius:8px;background:#0d1117;">' +
         '<table style="width:100%;border-collapse:collapse;">' +
@@ -69,10 +70,137 @@
     return panel;
   }
 
+  
+  function renderDownloadStatsView(head, body) {
+    const pLogs = _auditData.program_downloads || [];
+    const sLogs = _auditData.sniff_downloads || [];
+    const allLogs = [
+      ...pLogs.map(x => ({ ...x, kind: 'Programa' })),
+      ...sLogs.map(x => ({ ...x, kind: 'Sniff' }))
+    ];
+
+    const q = (_filterText || '').toLowerCase();
+    const filtered = q ? allLogs.filter(item =>
+      (item.username || '').toLowerCase().includes(q) ||
+      (item.target_item || '').toLowerCase().includes(q) ||
+      (item.kind || '').toLowerCase().includes(q)
+    ) : allLogs;
+
+    const byFile = new Map();
+    const byUser = new Map();
+
+    for (const r of filtered) {
+      const fname = (r.target_item || 'Desconocido').trim();
+      const uname = (r.username || 'Invitado').trim();
+      const fKey = r.kind + '::' + fname;
+      if (!byFile.has(fKey)) {
+        byFile.set(fKey, { name: fname, kind: r.kind, count: 0, users: new Map(), lastAt: r.created_at || '' });
+      }
+      const fObj = byFile.get(fKey);
+      fObj.count += 1;
+      fObj.users.set(uname, (fObj.users.get(uname) || 0) + 1);
+      if ((r.created_at || '') > fObj.lastAt) fObj.lastAt = r.created_at || '';
+
+      if (!byUser.has(uname)) {
+        byUser.set(uname, { username: uname, role: r.role || 'user', progCount: 0, sniffCount: 0, total: 0, files: new Map() });
+      }
+      const uObj = byUser.get(uname);
+      uObj.total += 1;
+      if (r.kind === 'Programa') uObj.progCount += 1; else uObj.sniffCount += 1;
+      const itemLabel = `[${r.kind}] ${fname}`;
+      uObj.files.set(itemLabel, (uObj.files.get(itemLabel) || 0) + 1);
+    }
+
+    const fileRows = Array.from(byFile.values()).sort((a, b) => b.count - a.count);
+    const userRows = Array.from(byUser.values()).sort((a, b) => b.total - a.total);
+    const topFile = fileRows[0] ? `${esc(fileRows[0].name)} (${fileRows[0].count})` : '—';
+    const topUser = userRows[0] ? `${esc(userRows[0].username)} (${userRows[0].total})` : '—';
+
+    head.innerHTML = '';
+    if (!filtered.length) {
+      body.innerHTML = '<tr><td colspan="6" style="padding:16px;color:#8b949e;text-align:center;">No hay estadísticas de descargas registradas todavía.</td></tr>';
+      return;
+    }
+
+    const summaryCards = `
+      <tr><td colspan="6" style="padding:12px;background:#0d1117;border-bottom:1px solid #30363d;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;">
+          <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px 12px;">
+            <div style="font-size:11px;color:#8b949e;">Descargas de Programas</div>
+            <div style="font-size:18px;font-weight:700;color:#58a6ff;margin-top:2px;">${pLogs.length}</div>
+          </div>
+          <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px 12px;">
+            <div style="font-size:11px;color:#8b949e;">Descargas de Sniffs</div>
+            <div style="font-size:18px;font-weight:700;color:#3fb950;margin-top:2px;">${sLogs.length}</div>
+          </div>
+          <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px 12px;">
+            <div style="font-size:11px;color:#8b949e;">Archivo más descargado</div>
+            <div style="font-size:13px;font-weight:700;color:#79c0ff;margin-top:4px;word-break:break-all;">${topFile}</div>
+          </div>
+          <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px 12px;">
+            <div style="font-size:11px;color:#8b949e;">Usuario más activo</div>
+            <div style="font-size:13px;font-weight:700;color:#d2a8ff;margin-top:4px;">${topUser}</div>
+          </div>
+        </div>
+      </td></tr>`;
+
+    const fileHeader = `
+      <tr style="background:#161b22;">
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#58a6ff;font-size:12px;">📦 Archivo Descargado</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Tipo</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Descargas</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Descargado por (usuario y veces)</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;" colspan="2">Última descarga</th>
+      </tr>`;
+
+    const fileHtml = fileRows.map(f => {
+      const kindBadge = f.kind === 'Programa'
+        ? '<span style="background:rgba(31,111,235,0.2);color:#79c0ff;border:1px solid #388bfd66;border-radius:4px;padding:1px 6px;font-size:11px;">Programa</span>'
+        : '<span style="background:rgba(63,185,80,0.2);color:#3fb950;border:1px solid #3fb95066;border-radius:4px;padding:1px 6px;font-size:11px;">Sniff</span>';
+      const whoList = Array.from(f.users.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([u, c]) => `<span style="display:inline-block;background:#161b22;border:1px solid #30363d;border-radius:4px;padding:1px 6px;margin:2px 4px 2px 0;font-size:11.5px;color:#e6edf3;">${esc(u)} <strong style="color:#58a6ff;">(${c})</strong></span>`)
+        .join('');
+      return `<tr style="border-bottom:1px solid #21262d;">
+        <td style="padding:8px 10px;color:#79c0ff;font-family:monospace;font-size:12px;">${esc(f.name)}</td>
+        <td style="padding:8px 10px;">${kindBadge}</td>
+        <td style="padding:8px 10px;color:#3fb950;font-weight:700;font-size:13px;">${f.count}</td>
+        <td style="padding:8px 10px;">${whoList}</td>
+        <td style="padding:8px 10px;color:#8b949e;font-size:12px;white-space:nowrap;" colspan="2">${esc(f.lastAt)}</td>
+      </tr>`;
+    }).join('');
+
+    const userHeader = `
+      <tr style="background:#161b22;">
+        <th style="text-align:left;padding:9px 10px;border-top:2px solid #30363d;border-bottom:1px solid #30363d;color:#d2a8ff;font-size:12px;">👤 Usuario</th>
+        <th style="text-align:left;padding:9px 10px;border-top:2px solid #30363d;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Programas</th>
+        <th style="text-align:left;padding:9px 10px;border-top:2px solid #30363d;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Sniffs</th>
+        <th style="text-align:left;padding:9px 10px;border-top:2px solid #30363d;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Total</th>
+        <th style="text-align:left;padding:9px 10px;border-top:2px solid #30363d;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;" colspan="2">Detalle de archivos descargados</th>
+      </tr>`;
+
+    const userHtml = userRows.map(u => {
+      const filesList = Array.from(u.files.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([fn, c]) => `<span style="display:inline-block;background:#161b22;border:1px solid #30363d;border-radius:4px;padding:1px 6px;margin:2px 4px 2px 0;font-size:11.5px;color:#c9d1d9;">${esc(fn)} <strong style="color:#ffa657;">×${c}</strong></span>`)
+        .join('');
+      return `<tr style="border-bottom:1px solid #21262d;">
+        <td style="padding:8px 10px;color:#e6edf3;font-weight:600;font-size:12.5px;">${esc(u.username)} ${roleBadge(u.role)}</td>
+        <td style="padding:8px 10px;color:#79c0ff;font-weight:700;">${u.progCount}</td>
+        <td style="padding:8px 10px;color:#3fb950;font-weight:700;">${u.sniffCount}</td>
+        <td style="padding:8px 10px;color:#ffa657;font-weight:700;">${u.total}</td>
+        <td style="padding:8px 10px;" colspan="2">${filesList}</td>
+      </tr>`;
+    }).join('');
+
+    body.innerHTML = summaryCards + fileHeader + fileHtml + userHeader + userHtml;
+  }
+
   function renderAuditTable() {
     const body = document.getElementById('audit-stats-table-body');
     const head = document.getElementById('audit-stats-table-head');
     if (!body || !head) return;
+    if (_activeTab === 'download_stats') { renderDownloadStatsView(head, body); return; }
 
     const rows = (_auditData[_activeTab] || []).filter(item => {
       if (!_filterText) return true;

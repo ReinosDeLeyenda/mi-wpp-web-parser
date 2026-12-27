@@ -73,6 +73,19 @@
     return lines.join("");
   }
 
+  
+  window.trackProgramDownload = function (progId) {
+    try {
+      fetch(`/api/programs/${progId}/track-download`, { method: "POST", keepalive: true }).catch(() => {});
+      const item = (window._programsCache || []).find(x => x.id === progId);
+      if (item) {
+        item.download_count = Number(item.download_count || 0) + 1;
+        const grid = document.getElementById("programs-grid");
+        if (grid) renderProgramsGrid(grid, window._programsCache, window._programDirsCache);
+      }
+    } catch (_) {}
+  };
+
   window.openProgramDirectory = function (dirId) {
     _currentDirId = dirId || '';
     const grid = document.getElementById('programs-grid');

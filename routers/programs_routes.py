@@ -2,6 +2,7 @@ from audit_logger import log_audit_event
 import os, json, uuid, shutil
 from fastapi import APIRouter, Request, UploadFile, File, Form, HTTPException
 from routers import auth_routes
+from database import get_db
 
 programs_router = APIRouter()
 DATA_FILE = os.path.join("data", "programs.json")
@@ -80,6 +81,37 @@ def _can_manage(user: dict | None, item: dict) -> bool:
         return True
     return (item.get("uploaded_by") or "").lower() == (user.get("username") or "").lower()
 
+
+def _get_program_download_counts() -> dict[str, int]:
+    counts: dict[str, int] = {}
+    try:
+        conn = get_db()
+        rows = conn.execute(
+            "SELECT target_item, COUNT(*) AS cnt FROM server_audit_logs WHERE event_type = 'download_program' GROUP BY target_item"
+        ).fetchall()
+        conn.close()
+        for r in rows:
+            key = (r["target_item"] or "").strip()
+            if key:
+                counts[key] = int(r["cnt"] or 0)
+    except Exception:
+        pass
+    return counts
+
+@programs_router.post("/api/programs/{prog_id}/track-download")
+def track_external_program_download(prog_id: str, request: Request):
+    user = auth_routes.get_current_user(request)
+    items = _load_programs()
+    target = next((x for x in items if x["id"] == prog_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Programa no encontrado")
+    url = (target.get("url") or "").strip()
+    if not url.startswith("/static/programs/"):
+        uname = user.get("username") if user else "Invitado"
+        urole = user.get("role") if user else "guest"
+        log_audit_event(request, "download_program", uname, urole, target["name"])
+    return {"status": "ok"}
+
 @programs_router.get("/api/programs")
 def list_programs(request: Request):
     user = auth_routes.get_current_user(request)
@@ -102,6 +134,7 @@ def list_programs(request: Request):
         if entry["parent_id"] and entry["parent_id"] not in allowed_dir_ids:
             entry["parent_id"] = ""
 
+    dl_counts = _get_program_download_counts()
     visible = []
     for it in items:
         if _can_view(user, it.get("visibility", "user")):
@@ -112,6 +145,12 @@ def list_programs(request: Request):
             entry["can_manage"] = _can_manage(user, it)
             if not entry.get("download_url") and entry.get("url"):
                 entry["download_url"] = entry["url"]
+            raw_fn = os.path.basename((entry.get("url") or "").split("?")[0])
+            clean_fn = raw_fn.split("_", 1)[1] if "_" in raw_fn and len(raw_fn.split("_", 1)[0]) == 10 else raw_fn
+            cnt = dl_counts.get(clean_fn, 0)
+            if clean_fn != entry["name"]:
+                cnt += dl_counts.get(entry["name"], 0)
+            entry["download_count"] = cnt
             visible.append(entry)
 
     return {
