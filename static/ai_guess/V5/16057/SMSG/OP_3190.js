@@ -1,6 +1,4 @@
-window.WPP_AI_GUESS.register("V5", "16057", "SMSG", "OP_3190", {
-  opcode: "OP_3190",
-  parse(bytes) (function() {
+(function() {
   window.registerAiGuessParser({
     build: "16057", dir: "SMSG", opcode: "OP_3190", hex: "0x0C76",
     match: (op, b, d) => String(b) === "16057" && d === "SMSG" && (op === "OP_3190" || op === "3190" || op === "0x0C76"),
@@ -12,5 +10,3 @@ window.WPP_AI_GUESS.register("V5", "16057", "SMSG", "OP_3190", {
     }
   });
 })();
-
-});

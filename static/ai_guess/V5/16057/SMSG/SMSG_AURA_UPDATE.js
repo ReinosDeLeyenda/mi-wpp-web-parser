@@ -1,6 +1,4 @@
-window.WPP_AI_GUESS.register("V5", "16057", "SMSG", "SMSG_AURA_UPDATE", {
-  opcode: "SMSG_AURA_UPDATE",
-  parse(bytes) (function() {
+(function() {
   window.registerAiGuessParser({
     build: "16057", dir: "SMSG", opcode: "SMSG_AURA_UPDATE", hex: "0x08AB",
     match: function(op, build, dir) {
@@ -29,5 +27,3 @@ window.WPP_AI_GUESS.register("V5", "16057", "SMSG", "SMSG_AURA_UPDATE", {
     }
   });
 })();
-
-});

@@ -1,4 +1,4 @@
-﻿from audit_logger import log_audit_event
+from audit_logger import log_audit_event
 import os, json, uuid, shutil
 from fastapi import APIRouter, Request, UploadFile, File, Form, HTTPException
 from routers import auth_routes
@@ -94,9 +94,13 @@ def list_programs(request: Request):
     for d in dirs:
         if _can_view(user, d.get("visibility", "user")):
             entry = dict(d)
+            entry["parent_id"] = (entry.get("parent_id") or "").strip()
             entry["can_manage"] = can_manage_dirs
             visible_dirs.append(entry)
             allowed_dir_ids.add(d["id"])
+    for entry in visible_dirs:
+        if entry["parent_id"] and entry["parent_id"] not in allowed_dir_ids:
+            entry["parent_id"] = ""
 
     visible = []
     for it in items:
@@ -117,12 +121,24 @@ def list_programs(request: Request):
         "user": user
     }
 
+def _is_descendant(dirs: list, candidate_parent_id: str, node_id: str) -> bool:
+    seen = set()
+    cur = candidate_parent_id
+    by_id = {d["id"]: (d.get("parent_id") or "") for d in dirs}
+    while cur and cur not in seen:
+        if cur == node_id:
+            return True
+        seen.add(cur)
+        cur = by_id.get(cur, "")
+    return False
+
 @programs_router.post("/api/program-dirs")
 async def create_program_dir(
     request: Request,
     name: str = Form(...),
     description: str = Form(""),
-    visibility: str = Form("user")
+    visibility: str = Form("user"),
+    parent_id: str = Form("")
 ):
     user = auth_routes.get_current_user(request)
     if not _is_admin_or_owner(user):
@@ -131,11 +147,16 @@ async def create_program_dir(
         raise HTTPException(status_code=400, detail="El nombre del directorio es obligatorio")
 
     dirs = _load_dirs()
+    pid = parent_id.strip()
+    if pid and not any(d["id"] == pid for d in dirs):
+        pid = ""
+
     new_dir = {
         "id": "dir-" + uuid.uuid4().hex[:8],
         "name": name.strip(),
         "description": description.strip(),
         "visibility": visibility if visibility in ("owner", "admin", "user") else "user",
+        "parent_id": pid,
         "created_by": user["username"]
     }
     dirs.append(new_dir)
@@ -149,7 +170,8 @@ async def update_program_dir(
     request: Request,
     name: str = Form(...),
     description: str = Form(""),
-    visibility: str = Form("user")
+    visibility: str = Form("user"),
+    parent_id: str = Form("")
 ):
     user = auth_routes.get_current_user(request)
     if not _is_admin_or_owner(user):
@@ -160,8 +182,15 @@ async def update_program_dir(
     if not target:
         raise HTTPException(status_code=404, detail="Directorio no encontrado")
 
+    pid = parent_id.strip()
+    if pid == dir_id or (pid and _is_descendant(dirs, pid, dir_id)):
+        raise HTTPException(status_code=400, detail="No puedes mover un directorio dentro de sí mismo o de un subdirectorio suyo")
+    if pid and not any(d["id"] == pid for d in dirs):
+        pid = ""
+
     target["name"] = name.strip()
     target["description"] = description.strip()
+    target["parent_id"] = pid
     if visibility in ("owner", "admin", "user"):
         target["visibility"] = visibility
     _save_dirs(dirs)
@@ -178,14 +207,18 @@ def delete_program_dir(dir_id: str, request: Request):
     if not target:
         raise HTTPException(status_code=404, detail="Directorio no encontrado")
 
+    parent_fallback = (target.get("parent_id") or "").strip()
     dirs = [x for x in dirs if x["id"] != dir_id]
+    for d in dirs:
+        if (d.get("parent_id") or "") == dir_id:
+            d["parent_id"] = parent_fallback
     _save_dirs(dirs)
 
     items = _load_programs()
     changed = False
     for it in items:
         if it.get("dir_id") == dir_id:
-            it["dir_id"] = ""
+            it["dir_id"] = parent_fallback
             changed = True
     if changed:
         _save_programs(items)

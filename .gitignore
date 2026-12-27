@@ -1,6 +1,7 @@
 ﻿# Configuracion local y rutas privadas del usuario
 config.json
 data/programs.json
+data/programs_dirs.json
 static/programs/*
 !static/programs/.gitkeep
 

@@ -646,4 +646,64 @@
     targetBtn.parentElement.insertBefore(btn, targetBtn);
   }
   setInterval(injectExportGuessedButton, 300);
+
+  window.registerAiGuessParser = function (cfg) {
+    if (!cfg || !cfg.opcode || typeof cfg.parse !== "function") return;
+    const build = String(cfg.build || "16057");
+    const dir = String(cfg.dir || "SMSG").toUpperCase();
+    const version = build.startsWith("16") || build.startsWith("17") || build.startsWith("18") ? "V5" : "V4";
+    const h = window.WPP_AI_GUESS && window.WPP_AI_GUESS.helpers ? window.WPP_AI_GUESS.helpers : {};
+
+    function makeReader(bytes) {
+      let off = 0;
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      return {
+        get offset() { return off; },
+        remaining() { return Math.max(0, bytes.length - off); },
+        skip(n) { off = Math.min(bytes.length, off + n); },
+        seek(pos) { off = Math.max(0, Math.min(bytes.length, pos)); },
+        readUint8() { if (off + 1 > bytes.length) return 0; return bytes[off++]; },
+        readInt8() { if (off + 1 > bytes.length) return 0; const v = view.getInt8(off); off += 1; return v; },
+        readUint16() { if (off + 2 > bytes.length) return 0; const v = view.getUint16(off, true); off += 2; return v; },
+        readInt16() { if (off + 2 > bytes.length) return 0; const v = view.getInt16(off, true); off += 2; return v; },
+        readUint32() { if (off + 4 > bytes.length) return 0; const v = view.getUint32(off, true); off += 4; return v; },
+        readInt32() { if (off + 4 > bytes.length) return 0; const v = view.getInt32(off, true); off += 4; return v; },
+        readUint64() {
+          if (off + 8 > bytes.length) return { low: 0, high: 0, big: 0n, hex: "0x0000000000000000", str: "0x0000000000000000" };
+          const lo = view.getUint32(off, true), hi = view.getUint32(off + 4, true); off += 8;
+          const big = (BigInt(hi) << 32n) | BigInt(lo);
+          const hex = "0x" + big.toString(16).toUpperCase().padStart(16, "0");
+          return { low: lo, high: hi, big, hex, str: h.formatWowGuid ? h.formatWowGuid(big) : hex };
+        },
+        readFloat() { if (off + 4 > bytes.length) return 0; const v = view.getFloat32(off, true); off += 4; return v; },
+        readPackedGuid() {
+          if (h.readPackedGuid) {
+            const res = h.readPackedGuid(bytes, off);
+            if (res) { off = res.offset; return { guid: res.guid, hex: res.hex, str: res.str || res.hex }; }
+          }
+          if (off >= bytes.length) return { guid: 0n, hex: "0x0", str: "0x0" };
+          const mask = bytes[off++]; let val = 0n;
+          for (let i = 0; i < 8; i++) if ((mask & (1 << i)) && off < bytes.length) val |= BigInt(bytes[off++]) << BigInt(i * 8);
+          const hex = "0x" + val.toString(16).toUpperCase().padStart(16, "0");
+          return { guid: val, hex, str: h.formatWowGuid ? h.formatWowGuid(val) : hex };
+        },
+        readCString() {
+          let s = "";
+          while (off < bytes.length && bytes[off] !== 0) s += String.fromCharCode(bytes[off++]);
+          if (off < bytes.length && bytes[off] === 0) off++;
+          return s;
+        },
+        readBytes(n) { const end = Math.min(bytes.length, off + n); const slice = bytes.slice(off, end); off = end; return slice; }
+      };
+    }
+
+    window.WPP_AI_GUESS.register(version, build, dir, cfg.opcode, {
+      opcode: cfg.opcode,
+      parse(bytes) {
+        const ctx = { bytes, reader: makeReader(bytes), build, dir, opcode: cfg.opcode };
+        return cfg.parse(ctx);
+      }
+    });
+  };
+
 })();
