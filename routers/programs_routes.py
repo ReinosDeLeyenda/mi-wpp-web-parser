@@ -5,6 +5,7 @@ from routers import auth_routes
 
 programs_router = APIRouter()
 DATA_FILE = os.path.join("data", "programs.json")
+DIRS_FILE = os.path.join("data", "program_dirs.json")
 UPLOAD_DIR = os.path.join("static", "programs")
 os.makedirs("data", exist_ok=True)
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -18,6 +19,7 @@ DEFAULT_PROGRAMS = [
         "url": "https://github.com",
         "file_path": "",
         "visibility": "user",
+        "dir_id": "",
         "uploaded_by": "system"
     }
 ]
@@ -36,6 +38,19 @@ def _save_programs(items):
     with open(DATA_FILE, "w", encoding="utf-8") as f:
         json.dump(items, f, ensure_ascii=False, indent=2)
 
+def _load_dirs():
+    if not os.path.isfile(DIRS_FILE):
+        return []
+    try:
+        with open(DIRS_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+def _save_dirs(dirs):
+    with open(DIRS_FILE, "w", encoding="utf-8") as f:
+        json.dump(dirs, f, ensure_ascii=False, indent=2)
+
 def _role_level(role: str) -> int:
     r = (role or "user").lower()
     if r in ("owner", "propietario"):
@@ -43,6 +58,9 @@ def _role_level(role: str) -> int:
     if r == "admin":
         return 2
     return 1
+
+def _is_admin_or_owner(user: dict | None) -> bool:
+    return bool(user and _role_level(user.get("role", "user")) >= 2)
 
 def _can_view(user: dict | None, visibility: str) -> bool:
     if not user:
@@ -58,8 +76,7 @@ def _can_view(user: dict | None, visibility: str) -> bool:
 def _can_manage(user: dict | None, item: dict) -> bool:
     if not user:
         return False
-    lvl = _role_level(user.get("role", "user"))
-    if lvl >= 2:
+    if _is_admin_or_owner(user):
         return True
     return (item.get("uploaded_by") or "").lower() == (user.get("username") or "").lower()
 
@@ -69,13 +86,112 @@ def list_programs(request: Request):
     if not user:
         raise HTTPException(status_code=401, detail="No autenticado")
     items = _load_programs()
+    dirs = _load_dirs()
+    can_manage_dirs = _is_admin_or_owner(user)
+
+    visible_dirs = []
+    allowed_dir_ids = set()
+    for d in dirs:
+        if _can_view(user, d.get("visibility", "user")):
+            entry = dict(d)
+            entry["can_manage"] = can_manage_dirs
+            visible_dirs.append(entry)
+            allowed_dir_ids.add(d["id"])
+
     visible = []
     for it in items:
         if _can_view(user, it.get("visibility", "user")):
             entry = dict(it)
+            did = entry.get("dir_id") or ""
+            if did and did not in allowed_dir_ids:
+                entry["dir_id"] = ""
             entry["can_manage"] = _can_manage(user, it)
+            if not entry.get("download_url") and entry.get("url"):
+                entry["download_url"] = entry["url"]
             visible.append(entry)
-    return {"programs": visible, "user": user}
+
+    return {
+        "programs": visible,
+        "directories": visible_dirs,
+        "can_manage_dirs": can_manage_dirs,
+        "user": user
+    }
+
+@programs_router.post("/api/program-dirs")
+async def create_program_dir(
+    request: Request,
+    name: str = Form(...),
+    description: str = Form(""),
+    visibility: str = Form("user")
+):
+    user = auth_routes.get_current_user(request)
+    if not _is_admin_or_owner(user):
+        raise HTTPException(status_code=403, detail="Solo administradores pueden crear directorios")
+    if not name.strip():
+        raise HTTPException(status_code=400, detail="El nombre del directorio es obligatorio")
+
+    dirs = _load_dirs()
+    new_dir = {
+        "id": "dir-" + uuid.uuid4().hex[:8],
+        "name": name.strip(),
+        "description": description.strip(),
+        "visibility": visibility if visibility in ("owner", "admin", "user") else "user",
+        "created_by": user["username"]
+    }
+    dirs.append(new_dir)
+    _save_dirs(dirs)
+    log_audit_event(request, "create_program_dir", user["username"], user.get("role", "admin"), new_dir["name"])
+    return {"status": "ok", "directory": new_dir}
+
+@programs_router.put("/api/program-dirs/{dir_id}")
+async def update_program_dir(
+    dir_id: str,
+    request: Request,
+    name: str = Form(...),
+    description: str = Form(""),
+    visibility: str = Form("user")
+):
+    user = auth_routes.get_current_user(request)
+    if not _is_admin_or_owner(user):
+        raise HTTPException(status_code=403, detail="Solo administradores pueden editar directorios")
+
+    dirs = _load_dirs()
+    target = next((x for x in dirs if x["id"] == dir_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Directorio no encontrado")
+
+    target["name"] = name.strip()
+    target["description"] = description.strip()
+    if visibility in ("owner", "admin", "user"):
+        target["visibility"] = visibility
+    _save_dirs(dirs)
+    return {"status": "ok", "directory": target}
+
+@programs_router.delete("/api/program-dirs/{dir_id}")
+def delete_program_dir(dir_id: str, request: Request):
+    user = auth_routes.get_current_user(request)
+    if not _is_admin_or_owner(user):
+        raise HTTPException(status_code=403, detail="Solo administradores pueden borrar directorios")
+
+    dirs = _load_dirs()
+    target = next((x for x in dirs if x["id"] == dir_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Directorio no encontrado")
+
+    dirs = [x for x in dirs if x["id"] != dir_id]
+    _save_dirs(dirs)
+
+    items = _load_programs()
+    changed = False
+    for it in items:
+        if it.get("dir_id") == dir_id:
+            it["dir_id"] = ""
+            changed = True
+    if changed:
+        _save_programs(items)
+
+    log_audit_event(request, "delete_program_dir", user["username"], user.get("role", "admin"), target["name"])
+    return {"status": "ok"}
 
 @programs_router.post("/api/programs")
 async def create_program(
@@ -85,6 +201,7 @@ async def create_program(
     description: str = Form(""),
     url: str = Form(""),
     visibility: str = Form("user"),
+    dir_id: str = Form(""),
     file: UploadFile | None = File(None)
 ):
     user = auth_routes.get_current_user(request)
@@ -115,6 +232,7 @@ async def create_program(
         "url": saved_url,
         "file_path": saved_file_path,
         "visibility": visibility if visibility in ("owner", "admin", "user") else "user",
+        "dir_id": dir_id.strip(),
         "uploaded_by": user["username"]
     }
     items.append(new_item)
@@ -131,6 +249,7 @@ async def update_program(
     description: str = Form(""),
     url: str = Form(""),
     visibility: str = Form("user"),
+    dir_id: str = Form(""),
     file: UploadFile | None = File(None)
 ):
     user = auth_routes.get_current_user(request)
@@ -147,6 +266,7 @@ async def update_program(
     target["name"] = name.strip()
     target["tag"] = tag.strip() or "Utilidad"
     target["description"] = description.strip()
+    target["dir_id"] = dir_id.strip()
     if visibility in ("owner", "admin", "user"):
         target["visibility"] = visibility
 

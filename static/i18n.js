@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   const LANG_META = window.WPP_LANG_META || { es: { label: "ES", name: "Español" } };
   const DICT = window.WPP_DICT || {};
 
@@ -456,6 +456,15 @@ window.WPP_I18N && window.WPP_I18N.registerLanguage("fr", { label: "FR", name: "
 
 window.WPP_I18N && window.WPP_I18N.registerLanguage("en", { label: "EN", name: "English" }, {
   "+ Añadir Programa": "+ Add Program",
+  "+ Añadir Directorio": "+ Add Directory",
+  "Crear Nuevo Directorio": "Create New Directory",
+  "Opciones del Directorio": "Directory Options",
+  "Opciones": "Options",
+  "Quitar": "Remove",
+  "Quitar directorio": "Remove directory",
+  "Abrir directorio →": "Open directory →",
+  "← Volver a todos": "← Back to all",
+  "Directorio / Carpeta": "Directory / Folder",
   "Editar": "Edit",
   "Borrar": "Delete",
   "Editar Programa": "Edit Program",

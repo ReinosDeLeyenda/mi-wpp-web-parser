@@ -1,0 +1,35 @@
+[3] Name: 
+Display ID: 15298
+Quality: Uncommon (2)
+Flags: None (0)
+Buy Price: 11078
+Sell Price: 2215
+Inventory Type: Head (1)
+Allowed Classes: -1 (-1)
+Allowed Races: -1 (-1)
+Item Level: 35
+Required Level: 30
+Required Skill ID: 0
+Required Skill Level: 0
+Required Spell: 0
+Required Honor Rank: 0
+Required City Rank: 0
+Required Rep Faction: 0
+Required Rep Value: 0
+Max Count: 0
+Max Stack Size: 1
+Container Slots: 0
+Stats Count: 2
+
+================================================================================
+ServerToClient: MSG_MOVE_SET_FACING (0x00DA) Length: 34 ConnectionIndex: 0 Time: 01/03/2002 18:05:59.000 Number: 11078
+GUID: Full: 0x0028BEA9 TypeMask: Object, Unit, Player UInt64: 2670249 Guid: Tyleet
+Movement Flags: Forward (1)
+Extra Movement Flags: None (0)
+Time: 1036617058
+Position: X: -8839.526 Y: 637.8896 Z: 94.99879
+Orientation: 2.426111
+Fall Time: 279
+
+
+================================================================================
