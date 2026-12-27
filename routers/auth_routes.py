@@ -1,4 +1,4 @@
-﻿from audit_logger import log_audit_event
+from audit_logger import log_audit_event
 import os
 import re
 import hmac
@@ -6,7 +6,9 @@ import time
 import base64
 import hashlib
 import secrets
+import json, urllib.request, urllib.parse, urllib.error
 from fastapi import APIRouter, Request, Response, HTTPException
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from database import get_db, DB_WRITE_LOCK
 
@@ -32,6 +34,8 @@ def _ensure_users_table():
             cols = [r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
             if "email" not in cols:
                 conn.execute("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''")
+            if "github_id" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN github_id TEXT NOT NULL DEFAULT ''")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS app_secrets (
                     k TEXT PRIMARY KEY,
@@ -131,7 +135,8 @@ def auth_status(request: Request):
         "authenticated": bool(user),
         "username": user["username"] if user else "",
         "email": email,
-        "role": user["role"] if user else ""
+        "role": user["role"] if user else "",
+        "github_enabled": bool(_get_github_oauth_creds()[0] and _get_github_oauth_creds()[1])
     }
 
 @auth_router.post("/api/auth/setup")
@@ -270,3 +275,168 @@ def delete_user(user_id: int, request: Request):
         finally:
             conn.close()
     return {"status": "ok"}
+
+class GithubConfigReq(BaseModel):
+    client_id: str
+    client_secret: str
+
+def _get_github_oauth_creds() -> tuple[str, str]:
+    cid = os.environ.get("GITHUB_CLIENT_ID", "").strip()
+    csec = os.environ.get("GITHUB_CLIENT_SECRET", "").strip()
+    if cid and csec:
+        return cid, csec
+    conn = get_db()
+    try:
+        r1 = conn.execute("SELECT v FROM app_secrets WHERE k = 'github_client_id'").fetchone()
+        r2 = conn.execute("SELECT v FROM app_secrets WHERE k = 'github_client_secret'").fetchone()
+        return (r1["v"] if r1 else cid), (r2["v"] if r2 else csec)
+    finally:
+        conn.close()
+
+@auth_router.post("/api/auth/github/config")
+def save_github_oauth_config(req: GithubConfigReq, request: Request):
+    user = get_current_user(request)
+    if not user or user.get("role") not in ("admin", "owner"):
+        raise HTTPException(status_code=403, detail="Solo administradores.")
+    cid = req.client_id.strip()
+    csec = req.client_secret.strip()
+    with DB_WRITE_LOCK:
+        conn = get_db()
+        try:
+            conn.execute("INSERT OR REPLACE INTO app_secrets (k, v) VALUES ('github_client_id', ?)", (cid,))
+            conn.execute("INSERT OR REPLACE INTO app_secrets (k, v) VALUES ('github_client_secret', ?)", (csec,))
+            conn.commit()
+        finally:
+            conn.close()
+    return {"status": "ok", "github_enabled": bool(cid and csec)}
+
+def _build_github_callback_url(request: Request) -> str:
+    env_cb = os.environ.get("GITHUB_CALLBACK_URL", "").strip()
+    if env_cb:
+        return env_cb
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host}/api/auth/github/callback"
+
+@auth_router.get("/api/auth/github/login")
+def github_oauth_login(request: Request):
+    cid, csec = _get_github_oauth_creds()
+    if not cid or not csec:
+        raise HTTPException(status_code=400, detail="GitHub OAuth no está configurado (GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET).")
+    nonce = secrets.token_urlsafe(24)
+    sig = hmac.new(_get_session_secret(), nonce.encode("ascii"), hashlib.sha256).hexdigest()
+    state = f"{nonce}.{sig}"
+    cb_url = _build_github_callback_url(request)
+    params = urllib.parse.urlencode({
+        "client_id": cid,
+        "redirect_uri": cb_url,
+        "scope": "read:user user:email",
+        "state": state
+    })
+    resp = RedirectResponse(url=f"https://github.com?{params}", status_code=302)
+    resp.set_cookie("wpp_gh_state", state, httponly=True, samesite="lax", max_age=600)
+    return resp
+
+@auth_router.get("/api/auth/github/callback")
+def github_oauth_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    if error or not code:
+        return RedirectResponse(url="/?login=1&gh_err=access_denied", status_code=302)
+    cookie_state = request.cookies.get("wpp_gh_state", "")
+    if not state or not cookie_state or not hmac.compare_digest(state, cookie_state) or "." not in state:
+        return RedirectResponse(url="/?login=1&gh_err=invalid_state", status_code=302)
+    nonce, sig = state.rsplit(".", 1)
+    expected_sig = hmac.new(_get_session_secret(), nonce.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected_sig):
+        return RedirectResponse(url="/?login=1&gh_err=invalid_state", status_code=302)
+
+    cid, csec = _get_github_oauth_creds()
+    if not cid or not csec:
+        return RedirectResponse(url="/?login=1&gh_err=not_configured", status_code=302)
+
+    try:
+        token_req = urllib.request.Request(
+            "https://github.com",
+            data=urllib.parse.urlencode({
+                "client_id": cid,
+                "client_secret": csec,
+                "code": code,
+                "redirect_uri": _build_github_callback_url(request)
+            }).encode("utf-8"),
+            headers={"Accept": "application/json", "User-Agent": "WPP-Web-Parser"}
+        )
+        with urllib.request.urlopen(token_req, timeout=12) as r:
+            token_data = json.loads(r.read().decode("utf-8"))
+        access_token = token_data.get("access_token", "")
+        if not access_token:
+            return RedirectResponse(url="/?login=1&gh_err=token_failed", status_code=302)
+
+        gh_headers = {
+            "Authorization": f"Bearer {access_token}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "WPP-Web-Parser"
+        }
+        with urllib.request.urlopen(urllib.request.Request("https://github.com", headers=gh_headers), timeout=12) as r:
+            gh_user = json.loads(r.read().decode("utf-8"))
+
+        gh_id = str(gh_user.get("id") or "").strip()
+        gh_login = (gh_user.get("login") or "").strip()
+        gh_email = (gh_user.get("email") or "").strip()
+
+        if not gh_email:
+            try:
+                with urllib.request.urlopen(urllib.request.Request("https://github.com", headers=gh_headers), timeout=12) as r:
+                    emails = json.loads(r.read().decode("utf-8"))
+                primary = next((e["email"] for e in emails if e.get("primary") and e.get("verified")), None)
+                verified = next((e["email"] for e in emails if e.get("verified")), None)
+                gh_email = (primary or verified or "").strip()
+            except Exception:
+                pass
+
+        if not gh_id or not gh_login:
+            return RedirectResponse(url="/?login=1&gh_err=no_profile", status_code=302)
+
+        with DB_WRITE_LOCK:
+            conn = get_db()
+            try:
+                row = conn.execute("SELECT username, email, role FROM users WHERE github_id = ?", (gh_id,)).fetchone()
+                if not row and gh_email:
+                    row = conn.execute("SELECT username, email, role FROM users WHERE LOWER(email) = LOWER(?)", (gh_email,)).fetchone()
+                    if row:
+                        conn.execute("UPDATE users SET github_id = ? WHERE username = ?", (gh_id, row["username"]))
+                if not row:
+                    row = conn.execute("SELECT username, email, role FROM users WHERE LOWER(username) = LOWER(?)", (gh_login,)).fetchone()
+                    if row:
+                        conn.execute("UPDATE users SET github_id = ?, email = CASE WHEN email = '' THEN ? ELSE email END WHERE username = ?", (gh_id, gh_email, row["username"]))
+
+                if row:
+                    final_user = row["username"]
+                    final_role = row["role"]
+                else:
+                    is_first = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+                    final_role = "admin" if is_first else "user"
+                    candidate = gh_login
+                    suffix = 1
+                    while conn.execute("SELECT 1 FROM users WHERE LOWER(username) = LOWER(?)", (candidate,)).fetchone():
+                        candidate = f"{gh_login}_{suffix}"
+                        suffix += 1
+                    rand_hash, rand_salt = hash_password(secrets.token_urlsafe(32))
+                    conn.execute(
+                        "INSERT INTO users (username, email, password_hash, salt, role, github_id) VALUES (?, ?, ?, ?, ?, ?)",
+                        (candidate, gh_email, rand_hash, rand_salt, final_role, gh_id)
+                    )
+                    final_user = candidate
+                conn.commit()
+            finally:
+                conn.close()
+
+        session_token = create_session_token(final_user, final_role)
+        resp = RedirectResponse(url="/", status_code=302)
+        resp.delete_cookie("wpp_gh_state")
+        resp.set_cookie("wpp_session", session_token, httponly=True, samesite="lax", max_age=30 * 86400)
+        try:
+            log_audit_event(request, "login", final_user, final_role, "Inicio de sesión con GitHub")
+        except Exception:
+            pass
+        return resp
+    except Exception:
+        return RedirectResponse(url="/?login=1&gh_err=oauth_error", status_code=302)
