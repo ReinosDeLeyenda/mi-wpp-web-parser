@@ -1301,6 +1301,9 @@ def get_server_audit_stats(request: Request):
     logins = [dict(r) for r in conn.execute("SELECT id, username, role, ip, isp, country, created_at FROM server_audit_logs WHERE event_type = 'login' ORDER BY id DESC LIMIT 250").fetchall()]
     sniffs = [dict(r) for r in conn.execute("SELECT id, username, role, target_item, ip, isp, country, created_at FROM server_audit_logs WHERE event_type = 'upload_sniff' ORDER BY id DESC LIMIT 250").fetchall()]
     programs = [dict(r) for r in conn.execute("SELECT id, username, role, target_item, ip, isp, country, created_at FROM server_audit_logs WHERE event_type = 'upload_program' ORDER BY id DESC LIMIT 250").fetchall()]
+    sniff_downloads = [dict(r) for r in conn.execute("SELECT id, username, role, target_item, ip, isp, country, created_at FROM server_audit_logs WHERE event_type = 'download_sniff' ORDER BY id DESC LIMIT 250").fetchall()]
+    program_downloads = [dict(r) for r in conn.execute("SELECT id, username, role, target_item, ip, isp, country, created_at FROM server_audit_logs WHERE event_type = 'download_program' ORDER BY id DESC LIMIT 250").fetchall()]
     conn.close()
-    return {"status": "ok", "logins": logins, "sniffs": sniffs, "programs": programs}
+    return {"status": "ok", "logins": logins, "sniffs": sniffs, "programs": programs, "sniff_downloads": sniff_downloads, "program_downloads": program_downloads}
+
 

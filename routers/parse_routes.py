@@ -1,3 +1,5 @@
+﻿from audit_logger import log_audit_event
+from routers import auth_routes
 import re, os, time, shutil, threading
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -381,13 +383,15 @@ def parse_all_sniffs(only_new: bool = Query(True), subpath: str = Query("")):
     return parse_selected_items(BatchParseRequest(paths=cands), skip_existing=only_new)
 
 @router.get("/api/download/{file_id}")
-def download_sniff_file(file_id: int):
+def download_sniff_file(file_id: int, request: Request):
     conn = get_db()
     row = conn.execute("SELECT filename FROM sniff_files WHERE id = ?", (file_id,)).fetchone()
     conn.close()
     if not row:
         raise HTTPException(status_code=404, detail="Archivo no encontrado en BD.")
     db_filename = row["filename"]
+    _u = auth_routes.get_current_user(request)
+    log_audit_event(request, "download_sniff", (_u.get("username") if _u else "Invitado"), (_u.get("role") if _u else "guest"), db_filename)
     cfg = load_config()
     sep = " -" + chr(62) + " "
     arch_rel, inner_name = db_filename.split(sep, 1) if sep in db_filename else (db_filename, None)
@@ -470,3 +474,4 @@ def delete_sniff_files_batch(req: BatchDeleteRequest):
     conn.commit()
     conn.close()
     return {"deleted": db_deleted, "disk_deleted": disk_deleted}
+

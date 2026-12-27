@@ -1,4 +1,4 @@
-import asyncio, sys
+﻿import asyncio, sys
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
@@ -273,9 +273,18 @@ async def auth_guard_middleware(request: Request, call_next):
     if (
         path in ("/", "/upload", "/api/upload-sniffs")
         or path.startswith("/api/auth/")
-        or path.startswith("/static/")
         or path.startswith("/logos/")
+        or path.startswith("/static/")
     ):
+        if path.startswith("/static/programs/") and request.method == "GET":
+            try:
+                from audit_logger import log_audit_event
+                _pu = auth_routes.get_current_user(request)
+                _raw_fn = os.path.basename(path)
+                _clean_fn = _raw_fn.split("_", 1)[1] if "_" in _raw_fn and len(_raw_fn.split("_", 1)[0]) == 10 else _raw_fn
+                log_audit_event(request, "download_program", (_pu.get("username") if _pu else "Invitado"), (_pu.get("role") if _pu else "guest"), _clean_fn)
+            except Exception:
+                pass
         return await call_next(request)
 
     user = auth_routes.get_current_user(request)
@@ -418,3 +427,4 @@ def export_opcode_packets(
         media_type="text/plain; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{fname}"'}
     )
+

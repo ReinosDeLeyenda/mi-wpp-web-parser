@@ -513,7 +513,7 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
   }
 
   modal.innerHTML =
-    '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:960px;width:100%;padding:22px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.85);">' +
+    '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:1040px;width:100%;padding:22px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.85);">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
         '<h3 style="margin:0;font-size:17px;color:#58a6ff;">Opcodes con Skipped, Errores y Sin Estructura — Build ' + buildStr + '</h3>' +
         '<div style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap;">' +
@@ -528,7 +528,7 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
           '<button id="btn-close-build-op-modal" class="secondary" style="padding:4px 12px;">Cerrar</button>' +
         '</div>' +
       '</div>' +
-      '<div style="display:grid;grid-template-columns:1.1fr 1fr;gap:14px;align-items:start;">' +
+      '<div style="display:grid;grid-template-columns:1.25fr 1fr;gap:14px;align-items:start;">' +
         '<div id="build-op-list-col" style="max-height:460px;overflow-y:auto;background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:12px;font-size:12px;">' +
           '<div id="bop-prog-label" style="margin-bottom:6px;color:#c9d1d9;">Analizando sniffs de la build ' + buildStr + '...</div>' +
           '<div style="height:8px;background:#161b22;border-radius:4px;overflow:hidden;border:1px solid #30363d;">' +
