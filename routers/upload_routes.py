@@ -1,8 +1,6 @@
 from audit_logger import log_audit_event
-from contextlib import closing
 from pathlib import Path
 import logging
-import sqlite3
 import threading
 import anyio
 from starlette.formparsers import MultiPartException
@@ -23,6 +21,7 @@ from fastapi import APIRouter, UploadFile, File, Form
 from database import load_config
 from parsers.archives import ARCHIVE_EXTS, SNIFF_EXTS, SQLITE_EXTS, SEVEN_ZIP_EXE, extract_all_nested
 from parsers.awps_converter import awps_records
+from parsers.sqlite_handler import SIDECAR_HINT, open_capture, sidecar_owner
 from parsers.txt_pkt_handler import HEADER_REGEX
 
 upload_router = APIRouter()
@@ -113,8 +112,7 @@ def packet_count(path: Path) -> int:
     if ext == ".awps":
         return sum(1 for _ in awps_records(path))
     if ext in SQLITE_EXTS:
-        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as conn:
-            conn.execute("PRAGMA trusted_schema=OFF")
+        with open_capture(path) as conn:
             tables = {r[0].lower() for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             for table in ("packets", "packet", "sniff_data", "packet_index"):
                 if table in tables:
@@ -233,8 +231,11 @@ def upload_sniffs(request: Request, background: BackgroundTasks, files: list[Upl
     except OSError as exc:
         raise HTTPException(503, "Temporary storage is unavailable.") from exc
     results = []
+    active = {name.casefold() for up in files if (name := sidecar_owner(up.filename or ""))}
     for up in files:
         try:
+            if sidecar_owner(up.filename or "") or (up.filename or "").casefold() in active:
+                raise HTTPException(409, SIDECAR_HINT)
             with tempfile.TemporaryDirectory(dir=cfg["temp_dir"]) as work:
                 results.append(_process_upload(up, work, sdir, target_subdir))
         except HTTPException as exc:

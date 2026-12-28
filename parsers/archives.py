@@ -1,13 +1,13 @@
 import stat
 from pathlib import Path
 from fastapi import HTTPException
+from parsers.sqlite_handler import SIDECAR_HINT, SQLITE_EXTS, sidecar_owner
 from paths import within_root
 import zipfile
 import gzip
 import shutil
 import os
 
-SQLITE_EXTS = (".db", ".sqlite", ".sqlite3")
 RAW_SNIFF_EXTS = (".pkt", ".awps", ".bin")
 SNIFF_EXTS = RAW_SNIFF_EXTS + SQLITE_EXTS + (".txt",)
 ARCHIVE_EXTS = (".zip", ".7z", ".rar", ".gz")
@@ -71,6 +71,8 @@ def extract_all_nested(archive_path: str, work_dir: str) -> list[str]:
             target = Path(within_root(str(directory), name.rstrip("/\\") if is_dir else name))
             if is_dir:
                 return
+            if sidecar_owner(target.name):
+                raise HTTPException(409, SIDECAR_HINT)
             if target in outputs or " -> " in name:
                 raise HTTPException(422, "Ambiguous archive member name.")
             outputs[target] = size
@@ -93,7 +95,7 @@ def extract_all_nested(archive_path: str, work_dir: str) -> list[str]:
         suffix = source.suffix.lower()
         if suffix == ".gz":
             name = source.stem
-            if not name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+            if not sidecar_owner(name) and not name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
                 name += ".pkt"
             target = reserve(name, 0)
             copy(gzip.open(source, "rb"), target)

@@ -108,5 +108,12 @@ assert parser_engine.index_txt_to_db(path, "text.txt") == 134
         pkt = next(engine.iter_packets_on_demand(self.files()[source.name]))
         self.assertEqual(pkt["payload"], "SpellID: 123")
         self.assertEqual(pkt["opcode"], "SMSG_TEST")
-        with patch.object(sqlite_handler, "MAX_PAYLOAD", 8), self.assertRaises(HTTPException):
+        with patch.object(sqlite_handler, "MAX_PAYLOAD", 8), self.assertRaises(HTTPException) as failure:
             self.parse(source.name)
+        self.assertIn("size limit", failure.exception.detail)
+        with closing(sqlite3.connect(source)) as conn:
+            conn.execute("UPDATE packets SET payload_z=?", (zlib.compress(b"x" * 1024),))
+            conn.commit()
+        with patch.object(sqlite_handler, "MAX_PAYLOAD", 64), self.assertRaises(HTTPException) as failure:
+            self.parse(source.name)
+        self.assertIn("decompression limit", failure.exception.detail)

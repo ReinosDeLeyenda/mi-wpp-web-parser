@@ -16,6 +16,7 @@ from paths import within_root
 from parsers.versions import detect_expansion_and_patch, detect_expansion_from_header
 from parsers.archives import MAX_EXPANDED, SQLITE_EXTS, RAW_SNIFF_EXTS, SNIFF_EXTS, ARCHIVE_EXTS, inspect_archive_contents, extract_all_nested
 from parsers.sqlite_handler import is_valid_sqlite_sniff, is_raw_binary_sqlite, convert_raw_sqlite_to_pkt, iter_sqlite_sniff_rows, sqlite_build_hint
+from parsers.sqlite_handler import has_sqlite_sidecars as _has_sidecars, require_closed_sqlite
 from parsers.txt_pkt_handler import IGNORED_OPCODES, ENTITY_REGEX, is_valid_wpp_txt, run_wpp_decodifier, iter_packets_from_txt
 
 ON_DEMAND_CACHE = {}
@@ -26,6 +27,8 @@ PARSE_PROGRESS = {"active": False, "current": 0, "total": 0, "sub_pct": 0.0, "cu
 def _commit_parsed_data(conn, db_filename, version, counts, entities, first, last, full_text, source, before):
     with DB_WRITE_LOCK, conn:
         conn.execute("BEGIN IMMEDIATE")
+        if source and source.suffix.lower() in SQLITE_EXTS:
+            require_closed_sqlite(source)
         if source and not _same_source(source, before):
             raise HTTPException(409, "Capture changed while building its index. Please retry.")
         if full_text and load_config().get("full_text_index") is not True:
@@ -65,7 +68,10 @@ def _commit_parsed_data(conn, db_filename, version, counts, entities, first, las
 
 
 def _same_source(path: Path, before) -> bool:
-    now = path.lstat()
+    try:
+        now = path.lstat()
+    except OSError:
+        return False
     return (os.path.samestat(before, now) and now.st_size == before.st_size
             and now.st_mtime_ns == before.st_mtime_ns and now.st_ctime_ns == before.st_ctime_ns)
 
@@ -91,7 +97,7 @@ def _archive_verified_sqlite(source: Path, original, pkt: Path, txt: str, db_fil
                             raise HTTPException(409, "Archive verification failed. Source retained.")
                         if not chunk:
                             break
-        if not _same_source(source, original) or _has_sidecars(source):
+        if _has_sidecars(source) or not _same_source(source, original):
             raise HTTPException(409, "Source changed during conversion. Retry after capture stops.")
         # Publish without overwriting another archive. Unsupported filesystems keep the source.
         try:
@@ -117,15 +123,11 @@ def _archive_verified_sqlite(source: Path, original, pkt: Path, txt: str, db_fil
             expected = db.execute("SELECT COUNT(*) FROM packets").fetchone()[0]
             if os.name == "nt":
                 db.close()  # Windows will refuse unlink if any other SQLite handle is open.
-            if (count and count == expected and _same_source(source, original)
-                    and _same_source(dest, archived) and not _has_sidecars(source)):
+            if (count and count == expected and not _has_sidecars(source)
+                    and _same_source(source, original) and _same_source(dest, archived)):
                 source.unlink()
                 _remove_stale_rows(db_filename, set())
         return count
-
-
-def _has_sidecars(source: Path) -> bool:
-    return any(Path(str(source) + suffix).exists() for suffix in ("-wal", "-shm", "-journal"))
 
 
 def index_sqlite_to_db(sqlite_path: str, db_filename: str) -> int:
@@ -148,6 +150,10 @@ def index_sqlite_to_db(sqlite_path: str, db_filename: str) -> int:
             else:
                 inp = pkt
             txt = run_wpp_decodifier(str(inp), db_filename, cfg["wpp_path"], strict=archive)
+            if standalone:
+                require_closed_sqlite(source)
+                if not _same_source(source, original):
+                    raise HTTPException(409, "Capture changed during conversion. Please retry.")
             if archive and original.st_size + pkt.stat().st_size <= MAX_EXPANDED and is_valid_wpp_txt(txt):
                 return _archive_verified_sqlite(source, original, pkt, txt, db_filename)
             return index_txt_to_db(txt, db_filename)
@@ -357,6 +363,9 @@ def iter_packets_on_demand(file_id: int):
     name = row["filename"]
     archive, _, member = name.partition(" -> ")
     source = within_root(cfg["sniffs_dir"], archive)
+    sqlite = archive.lower().endswith(SQLITE_EXTS)
+    if sqlite:
+        require_closed_sqlite(source)
     try:
         info = os.stat(source)
     except FileNotFoundError:
@@ -368,6 +377,10 @@ def iter_packets_on_demand(file_id: int):
     if cached and cached[0] == key:
         for packet in cached[1]:
             yield packet.copy()
+        if sqlite:
+            require_closed_sqlite(source)
+        if not _same_source(Path(source), info):
+            raise HTTPException(409, "Capture changed while reading. Please retry.")
         return
 
     packets = []
@@ -380,7 +393,11 @@ def iter_packets_on_demand(file_id: int):
             else:
                 packets = None
         yield packet
-    if packets and _same_source(Path(source), info):
+    if sqlite:
+        require_closed_sqlite(source)
+    if not _same_source(Path(source), info):
+        raise HTTPException(409, "Capture changed while reading. Please retry.")
+    if packets:
         with _CACHE_LOCK:
             ON_DEMAND_CACHE.pop(file_id, None)
             for old_id in tuple(ON_DEMAND_CACHE):

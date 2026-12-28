@@ -63,6 +63,58 @@ class IndexFixture(unittest.TestCase):
 
 
 class SourceTests(IndexFixture):
+    def test_open_sqlite_is_not_indexed_or_served_from_cache(self):
+        source = self.root / "open.sqlite"
+        with closing(sqlite3.connect(source)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE packets (id INTEGER PRIMARY KEY, opcode TEXT, payload TEXT)")
+            db.execute("INSERT INTO packets(opcode, payload) VALUES ('SMSG_TEST', 'original')")
+            db.commit()
+        self.assertEqual(self.parse(source.name), 1)
+        fid = self.files()[source.name]
+        self.assertEqual(len(engine.load_packets_list_on_demand(fid)), 1)
+        self.assertFalse(engine._has_sidecars(source))
+        with closing(sqlite3.connect(source)) as db:
+            db.execute("INSERT INTO packets(opcode, payload) VALUES ('SMSG_TEST', 'pending')")
+            db.commit()
+            with self.assertRaises(HTTPException) as failure:
+                self.parse(source.name)
+            self.assertEqual(failure.exception.status_code, 409)
+            with self.assertRaises(HTTPException):
+                engine.load_packets_list_on_demand(fid)
+        self.assertEqual(self.parse(source.name), 2)
+        self.assertEqual(len(engine.load_packets_list_on_demand(fid)), 2)
+        stream = engine.iter_packets_on_demand(fid)
+        next(stream)
+        Path(str(source) + "-journal").touch()
+        with self.assertRaises(HTTPException):
+            list(stream)
+
+    def test_linked_sqlite_alias_is_not_treated_as_a_closed_snapshot(self):
+        source = self.raw_db()
+        alias = source.with_name("alias.db")
+        try:
+            os.link(source, alias)
+        except OSError:
+            self.skipTest("Hard links unavailable")
+        with self.assertRaises(HTTPException) as failure:
+            self.parse(alias.name)
+        self.assertEqual(failure.exception.status_code, 409)
+
+    def test_archive_with_sqlite_sidecars_is_rejected_before_indexing(self):
+        source = self.raw_db()
+        archive = self.root / "live.zip"
+        for suffix in ("-WAL", "-shm", "-journal"):
+            with self.subTest(suffix=suffix):
+                with zipfile.ZipFile(archive, "w") as zf:
+                    zf.writestr("a.txt", packet_text("one"))
+                    zf.write(source, "inner/input.sqlite")
+                    zf.writestr("inner/input.sqlite" + suffix, b"active")
+                with self.assertRaises(HTTPException) as failure:
+                    self.parse(archive.name)
+                self.assertEqual(failure.exception.status_code, 409)
+                self.assertEqual(self.files(), {})
+
     def test_index_directory_marks_owner_and_cleans_up_on_error(self):
         (self.root / "example.txt").write_text(packet_text("one"), encoding="utf8")
 

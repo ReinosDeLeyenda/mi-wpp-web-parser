@@ -51,6 +51,26 @@ with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) a
     db.executemany("INSERT INTO packets(opcode, payload) VALUES ('SMSG_TEST',?)", [(str(i),) for i in range(100)])
     db.commit(); db.close()
     assert upload("test.sqlite", Path("sample.db").read_bytes())["packets"] == 100
+    db = sqlite3.connect("sample.db")
+    assert db.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+    db.execute("INSERT INTO packets(opcode, payload) VALUES ('SMSG_TEST','pending')")
+    db.commit()
+    snapshot = Path("sample.db").read_bytes()
+    wal = Path("sample.db-wal").read_bytes()
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w") as bundle:
+        bundle.writestr("nested/test.sqlite", snapshot)
+        bundle.writestr("nested/test.sqlite-wal", wal)
+        bundle.writestr("valid.txt", data * 100)
+    before = list(library.rglob("*.7z"))
+    blocked = upload("live.zip", z.getvalue())
+    assert blocked["status"] == "rejected" and "sidecar" in blocked["reason"], blocked
+    files = [("files", ("test.sqlite", snapshot)), ("files", ("test.sqlite-wal", wal))]
+    blocked = client.post("/api/upload-sniffs", files=files).json()["results"]
+    assert all(r["status"] == "rejected" and "sidecar" in r["reason"] for r in blocked), blocked
+    assert list(library.rglob("*.7z")) == before
+    db.close()
+    assert upload("closed.sqlite", Path("sample.db").read_bytes())["packets"] == 101
     z = io.BytesIO()
     with zipfile.ZipFile(z, "w") as bundle:
         bundle.writestr("one/valid.txt", data * 100)

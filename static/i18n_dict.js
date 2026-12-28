@@ -581,4 +581,5 @@ window.WPP_LABELS = [
   ["• Uncompressed files:", "• Archivos sin comprimir:", "• Fichiers non compressés :"],
   ["• Uncompressed:", "• Sin comprimir:", "• Non compressés :"],
   ["← Back to all", "← Volver a todos", "← Retour à la liste"],
+  ["SQLite sidecar found. Close the capture tool, then export a complete SQLite backup and retry.", "Se encontró un archivo auxiliar de SQLite. Cierra la herramienta de captura, exporta una copia de seguridad completa de SQLite y vuelve a intentarlo.", "Un fichier auxiliaire SQLite a été détecté. Fermez l’outil de capture, exportez une sauvegarde SQLite complète et réessayez."],
 ];
