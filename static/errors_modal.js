@@ -400,7 +400,7 @@ async function applyErrorTwoColumnLayout() {
         '<strong style="color:#e6edf3;font-size:13.5px;">Tipos de Fallo Más Comunes</strong>' +
         '<span style="font-family:monospace;font-size:11.5px;color:#8b949e;">Total: ' + (d.total || 0) + '</span>' +
       '</div>' +
-      (rowsHtml || '<div style="color:#8b949e;font-size:12px;">Sin errores registrados.</div>');
+      (rowsHtml || '<div style="color:#8b949e;font-size:12px;">' + (window._t ? _t('Sin errores registrados.') : 'Sin errores registrados.') + '</div>');
   } catch (e) {}
 }
 
@@ -449,15 +449,15 @@ function renderBuildOpcodesTable() {
 
   listCol.innerHTML =
     '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
-      '<span style="font-size:11px;color:#8b949e;">Clic en cabecera para ordenar (sniffs: ' + window._currentBuildScanned + ')</span>' +
-      '<button id="btn-copy-bop-table" class="secondary" style="padding:2px 8px;font-size:11px;border-color:#58a6ff;color:#58a6ff;">Copiar Tabla</button>' +
+      '<span style="font-size:11px;color:#8b949e;">' + (window._t ? _t('Clic en cabecera para ordenar') : 'Clic en cabecera para ordenar') + ' (sniffs: ' + window._currentBuildScanned + ')</span>' +
+      '<button id="btn-copy-bop-table" class="secondary" style="padding:2px 8px;font-size:11px;border-color:#58a6ff;color:#58a6ff;">' + (window._t ? _t('Copiar Tabla') : 'Copiar Tabla') + '</button>' +
     '</div>' +
     '<table style="width:100%;border-collapse:collapse;">' +
       '<thead><tr style="border-bottom:1px solid #30363d;color:#8b949e;font-size:11px;user-select:none;">' +
         '<th class="bop-sort-th" data-key="opcode" style="text-align:left;padding:5px;cursor:pointer;">Opcode' + arrow('opcode') + '</th>' +
         '<th class="bop-sort-th" data-key="skipped" style="text-align:right;padding:5px;cursor:pointer;color:#d29922;">Skipped' + arrow('skipped') + '</th>' +
-        '<th class="bop-sort-th" data-key="errors" style="text-align:right;padding:5px;cursor:pointer;color:#f85149;">Errores' + arrow('errors') + '</th>' +
-        '<th class="bop-sort-th" data-key="no_struct" style="text-align:right;padding:5px;cursor:pointer;color:#a371f7;">Sin Est.' + arrow('no_struct') + '</th>' +
+        '<th class="bop-sort-th" data-key="errors" style="text-align:right;padding:5px;cursor:pointer;color:#f85149;">' + (window._t ? _t('Errores') : 'Errores') + ' + arrow('errors') + '</th>' +
+        '<th class="bop-sort-th" data-key="no_struct" style="text-align:right;padding:5px;cursor:pointer;color:#a371f7;">' + (window._t ? _t('Sin Est.') : 'Sin Est.') + ' + arrow('no_struct') + '</th>' +
       '</tr></thead>' +
       '<tbody>' + rowsHtml + '</tbody>' +
     '</table>';
@@ -481,7 +481,7 @@ function renderBuildOpcodesTable() {
       const txt = 'Build ' + window._currentBuildOpStr + '\nOpcode\tHex\tSkipped\tErrores\tSinEst\n' +
         ops.map(o => `${o.opcode}\t${o.hex}\t${o.skipped}\t${o.errors}\t${o.no_struct}`).join('\n');
       await navigator.clipboard.writeText(txt);
-      copyTblBtn.textContent = '¡Copiado!';
+      copyTblBtn.textContent = (window._t ? _t('¡Copiado!') : '¡Copiado!');
       setTimeout(() => { copyTblBtn.textContent = 'Copiar Tabla'; }, 1500);
     };
   }
@@ -491,7 +491,7 @@ function renderBuildOpcodesTable() {
       const exEl = document.getElementById('build-op-example-col');
       if (!exEl) return;
       await navigator.clipboard.writeText(exEl.textContent || '');
-      copyExBtn.textContent = '¡Copiado!';
+      copyExBtn.textContent = (window._t ? _t('¡Copiado!') : '¡Copiado!');
       setTimeout(() => { copyExBtn.textContent = 'Copiar Ejemplo'; }, 1500);
     };
   }
@@ -515,22 +515,22 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
   modal.innerHTML =
     '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:1120px;width:100%;padding:22px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.85);">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
-        '<h3 style="margin:0;font-size:17px;color:#58a6ff;">Opcodes con Skipped, Errores y Sin Estructura — Build ' + buildStr + '</h3>' +
+        '<h3 style="margin:0;font-size:17px;color:#58a6ff;">' + (window._t ? _t('Opcodes con Skipped, Errores y Sin Estructura') : 'Opcodes con Skipped, Errores y Sin Estructura') + ' — Build ' + buildStr + '</h3>' +
         '<div style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap;">' +
-            '<button id="btn-toggle-hide-aiguess" class="secondary" style="padding:4px 9px;font-size:12px;border-color:#8b949e;color:#c9d1d9;white-space:nowrap;" title="Ocultar opcodes que ya tienen archivo en AI Guess">👁️ Ocultar AI Guess</button>' +
+            '<button id="btn-toggle-hide-aiguess" class="secondary" style="padding:4px 9px;font-size:12px;border-color:#8b949e;color:#c9d1d9;white-space:nowrap;" title="' + (window._t ? _t('Ocultar opcodes que ya tienen archivo en AI Guess') : 'Ocultar opcodes que ya tienen archivo en AI Guess') + '">👁️ ' + (window._t ? _t('Ocultar AI Guess') : 'Ocultar AI Guess') + '</button>' +
             '<select id="sel-export-build-examples" style="padding:4px 8px;font-size:12px;width:auto;max-width:128px;background:#161b22;border:1px solid #3fb950;color:#3fb950;font-weight:bold;border-radius:6px;cursor:pointer;outline:none;">' +
                 '<option value="">📥 Exportar ▾</option>' +
                 '<option value="5">5 ejemplos por opcode (.txt)</option>' +
                 '<option value="10">10 ejemplos por opcode (.txt)</option>' +
                 '<option value="25">25 ejemplos por opcode (.txt)</option>' +
               '</select>' +
-          '<button id="btn-refresh-build-op-modal" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#d29922;color:#d29922;">Reanalizar</button>' +
+          '<button id="btn-refresh-build-op-modal" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#d29922;color:#d29922;">' + (window._t ? _t('Reanalizar') : 'Reanalizar') + '</button>' +
           '<button id="btn-close-build-op-modal" class="secondary" style="padding:4px 12px;">Cerrar</button>' +
         '</div>' +
       '</div>' +
       '<div style="display:grid;grid-template-columns:1.38fr 1fr;gap:14px;align-items:start;">' +
         '<div id="build-op-list-col" style="max-height:460px;overflow-y:auto;background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:12px;font-size:12px;">' +
-          '<div id="bop-prog-label" style="margin-bottom:6px;color:#c9d1d9;">Analizando sniffs de la build ' + buildStr + '...</div>' +
+          '<div id="bop-prog-label" style="margin-bottom:6px;color:#c9d1d9;">' + (window._t ? _t('Analizando sniffs de la build') : 'Analizando sniffs de la build') + ' ' + buildStr + '...</div>' +
           '<div style="height:8px;background:#161b22;border-radius:4px;overflow:hidden;border:1px solid #30363d;">' +
             '<div id="bop-prog-bar" style="height:100%;width:8%;background:linear-gradient(90deg,#1f6feb,#58a6ff);transition:width 0.3s;"></div>' +
           '</div>' +
@@ -538,7 +538,7 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
         '<div style="background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:10px;display:flex;flex-direction:column;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
             '<span style="font-size:11px;color:#8b949e;">Ejemplo de paquete</span>' +
-            '<button id="btn-copy-bop-example" class="secondary" style="padding:2px 8px;font-size:11px;border-color:#58a6ff;color:#58a6ff;">Copiar Ejemplo</button>' +
+            '<button id="btn-copy-bop-example" class="secondary" style="padding:2px 8px;font-size:11px;border-color:#58a6ff;color:#58a6ff;">' + (window._t ? _t('Copiar Ejemplo') : 'Copiar Ejemplo') + '</button>' +
           '</div>' +
           '<div id="build-op-example-col" style="max-height:425px;overflow-y:auto;font-family:monospace;font-size:11.5px;color:#c9d1d9;white-space:pre-wrap;word-break:break-all;">Haz clic en cualquier opcode de la izquierda para ver un ejemplo real del paquete.</div>' +
         '</div>' +

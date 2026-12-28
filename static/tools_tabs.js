@@ -21,7 +21,7 @@
 
     bar.innerHTML = TOOLS.map(t => `
       <button type="button" id="btn-tooltab-${t.key}" onclick="openHambSection('${t.key}')" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 12px;border-radius:8px;border:1px solid #30363d;background:#12151c;color:#8b949e;font-size:13.5px;font-weight:bold;cursor:pointer;transition:all 0.15s;">
-        <span>${t.icon} ${t.label}</span>
+        <span>${t.icon} ${window._t ? _t(t.label) : t.label}</span>
       </button>
     `).join('');
 

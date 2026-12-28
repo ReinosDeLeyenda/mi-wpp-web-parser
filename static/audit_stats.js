@@ -14,7 +14,7 @@
     const r = String(role || 'user').toLowerCase();
     if (r === 'owner') return '<span style="background:rgba(248,81,73,0.18);color:#f85149;border:1px solid #f85149;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;">OWNER</span>';
     if (r === 'admin') return '<span style="background:rgba(210,153,34,0.18);color:#d29922;border:1px solid #d29922;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;">ADMIN</span>';
-    if (r === 'guest') return '<span style="background:rgba(139,148,158,0.18);color:#8b949e;border:1px solid #8b949e;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;">INVITADO</span>';
+    if (r === 'guest') return '<span style="background:rgba(139,148,158,0.18);color:#8b949e;border:1px solid #8b949e;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;">${window._t ? _t('INVITADO') : 'INVITADO'}</span>';
     return '<span style="background:rgba(63,185,80,0.18);color:#3fb950;border:1px solid #3fb950;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;">USER</span>';
   }
 
@@ -32,24 +32,24 @@
     panel.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">' +
         '<div>' +
-          '<h3 style="margin:0;color:#58a6ff;">🛡️ Auditoría de Conexiones, Subidas y Descargas</h3>' +
-          '<div style="font-size:12px;color:#8b949e;margin-top:3px;">Acceso exclusivo para Propietario y Administradores · Registro de IP, ISP y País</div>' +
+          '<h3 style="margin:0;color:#58a6ff;">🛡️ ${window._t ? _t('Auditoría de Conexiones, Subidas y Descargas') : 'Auditoría de Conexiones, Subidas y Descargas'}</h3>' +
+          '<div style="font-size:12px;color:#8b949e;margin-top:3px;">${window._t ? _t('Acceso exclusivo para Propietario y Administradores · Registro de IP, ISP y País') : 'Acceso exclusivo para Propietario y Administradores · Registro de IP, ISP y País'}</div>' +
         '</div>' +
         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
-          '<input id="audit-filter-input" type="text" placeholder="Filtrar usuario, IP, ISP, país o archivo..." style="background:#161b22;border:1px solid #30363d;color:#e6edf3;border-radius:6px;padding:6px 10px;font-size:12.5px;min-width:230px;">' +
-          '<button id="audit-refresh-btn" type="button" class="secondary" style="padding:6px 12px;font-size:12.5px;">Refrescar</button>' +
-          '<button type="button" class="secondary" onclick="document.getElementById(\'audit-panel\').classList.add(\'hidden\');if(typeof syncPanelsVisibility===\'function\')syncPanelsVisibility();">Cerrar</button>' +
+          '<input id="audit-filter-input" type="text" placeholder="${window._t ? _t('Filtrar usuario, IP, ISP, país o archivo...') : 'Filter...'}" style="background:#161b22;border:1px solid #30363d;color:#e6edf3;border-radius:6px;padding:6px 10px;font-size:12.5px;min-width:230px;">' +
+          '<button id="audit-refresh-btn" type="button" class="secondary" style="padding:6px 12px;font-size:12.5px;">${window._t ? _t('Refrescar') : 'Refrescar'}</button>' +
+          '<button type="button" class="secondary" onclick="document.getElementById(\'audit-panel\').classList.add(\'hidden\');if(typeof syncPanelsVisibility===\'function\')syncPanelsVisibility();">${window._t ? _t('Cerrar') : 'Cerrar'}</button>' +
         '</div>' +
       '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
-        '<button id="audit-tab-logins" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">🔌 Conexiones (<span id="audit-cnt-logins">0</span>)</button>' +
-        '<button id="audit-tab-failed_logins" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">🚫 Conexiones Fallidas (<span id="audit-cnt-failed_logins">0</span>)</button>' +
-        '<button id="audit-tab-sniffs" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">⬆️ Sniffs Subidos (<span id="audit-cnt-sniffs">0</span>)</button>' +
-        '<button id="audit-tab-sniff_downloads" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">⬇️ Sniffs Bajados (<span id="audit-cnt-sniff_downloads">0</span>)</button>' +
-        '<button id="audit-tab-programs" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">💻 Programas Subidos (<span id="audit-cnt-programs">0</span>)</button>' +
-        '<button id="audit-tab-program_downloads" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">💾 Programas Bajados (<span id="audit-cnt-program_downloads">0</span>)</button>' +
-        '<button id="audit-tab-download_stats" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">📊 Estadísticas Descargas</button>' +
-        '<button id="audit-tab-bans" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">⛔ Bans IP / ASN (<span id="audit-cnt-bans">0</span>)</button>' +
+        '<button id="audit-tab-logins" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">🔌 ${window._t ? _t('Conexiones') : 'Conexiones'} (<span id="audit-cnt-logins">0</span>)</button>' +
+        '<button id="audit-tab-failed_logins" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">🚫 ${window._t ? _t('Conexiones Fallidas') : 'Conexiones Fallidas'} (<span id="audit-cnt-failed_logins">0</span>)</button>' +
+        '<button id="audit-tab-sniffs" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">⬆️ ${window._t ? _t('Sniffs Subidos') : 'Sniffs Subidos'} (<span id="audit-cnt-sniffs">0</span>)</button>' +
+        '<button id="audit-tab-sniff_downloads" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">⬇️ ${window._t ? _t('Sniffs Bajados') : 'Sniffs Bajados'} (<span id="audit-cnt-sniff_downloads">0</span>)</button>' +
+        '<button id="audit-tab-programs" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">💻 ${window._t ? _t('Programas Subidos') : 'Programas Subidos'} (<span id="audit-cnt-programs">0</span>)</button>' +
+        '<button id="audit-tab-program_downloads" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">💾 ${window._t ? _t('Programas Bajados') : 'Programas Bajados'} (<span id="audit-cnt-program_downloads">0</span>)</button>' +
+        '<button id="audit-tab-download_stats" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">📊 ${window._t ? _t('Estadísticas Descargas') : 'Estadísticas Descargas'}</button>' +
+        '<button id="audit-tab-bans" type="button" style="border:1px solid #30363d;border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;">⛔ ${window._t ? _t('Bans IP / ASN') : 'Bans IP / ASN'} (<span id="audit-cnt-bans">0</span>)</button>' +
       '</div>' +
       '<div style="overflow-x:auto;max-height:480px;overflow-y:auto;border:1px solid #21262d;border-radius:8px;background:#0d1117;">' +
         '<table style="width:100%;border-collapse:collapse;">' +
@@ -120,7 +120,7 @@
 
     head.innerHTML = '';
     if (!filtered.length) {
-      body.innerHTML = '<tr><td colspan="6" style="padding:16px;color:#8b949e;text-align:center;">No hay estadísticas de descargas registradas todavía.</td></tr>';
+      body.innerHTML = '<tr><td colspan="6" style="padding:16px;color:#8b949e;text-align:center;">${window._t ? _t('No hay estadísticas de descargas registradas todavía.') : 'No download statistics recorded yet.'}</td></tr>';
       return;
     }
 
@@ -128,19 +128,19 @@
       <tr><td colspan="6" style="padding:12px;background:#0d1117;border-bottom:1px solid #30363d;">
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;">
           <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px 12px;">
-            <div style="font-size:11px;color:#8b949e;">Descargas de Programas</div>
+            <div style="font-size:11px;color:#8b949e;">${window._t ? _t('Descargas de Programas') : 'Descargas de Programas'}</div>
             <div style="font-size:18px;font-weight:700;color:#58a6ff;margin-top:2px;">${pLogs.length}</div>
           </div>
           <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px 12px;">
-            <div style="font-size:11px;color:#8b949e;">Descargas de Sniffs</div>
+            <div style="font-size:11px;color:#8b949e;">${window._t ? _t('Descargas de Sniffs') : 'Descargas de Sniffs'}</div>
             <div style="font-size:18px;font-weight:700;color:#3fb950;margin-top:2px;">${sLogs.length}</div>
           </div>
           <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px 12px;">
-            <div style="font-size:11px;color:#8b949e;">Archivo más descargado</div>
+            <div style="font-size:11px;color:#8b949e;">${window._t ? _t('Archivo más descargado') : 'Archivo más descargado'}</div>
             <div style="font-size:13px;font-weight:700;color:#79c0ff;margin-top:4px;word-break:break-all;">${topFile}</div>
           </div>
           <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px 12px;">
-            <div style="font-size:11px;color:#8b949e;">Usuario más activo</div>
+            <div style="font-size:11px;color:#8b949e;">${window._t ? _t('Usuario más activo') : 'Usuario más activo'}</div>
             <div style="font-size:13px;font-weight:700;color:#d2a8ff;margin-top:4px;">${topUser}</div>
           </div>
         </div>
@@ -148,11 +148,11 @@
 
     const fileHeader = `
       <tr style="background:#161b22;">
-        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#58a6ff;font-size:12px;">📦 Archivo Descargado</th>
-        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Tipo</th>
-        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Descargas</th>
-        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Descargado por (usuario y veces)</th>
-        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;" colspan="2">Última descarga</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#58a6ff;font-size:12px;">📦 ${window._t ? _t('Archivo Descargado') : 'Archivo Descargado'}</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">${window._t ? _t('Tipo') : 'Tipo'}</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">${window._t ? _t('Descargas') : 'Descargas'}</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">${window._t ? _t('Descargado por (usuario y veces)') : 'Descargado por (usuario y veces)'}</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;" colspan="2">${window._t ? _t('Última descarga') : 'Última descarga'}</th>
       </tr>`;
 
     const fileHtml = fileRows.map(f => {
@@ -174,11 +174,11 @@
 
     const userHeader = `
       <tr style="background:#161b22;">
-        <th style="text-align:left;padding:9px 10px;border-top:2px solid #30363d;border-bottom:1px solid #30363d;color:#d2a8ff;font-size:12px;">👤 Usuario</th>
-        <th style="text-align:left;padding:9px 10px;border-top:2px solid #30363d;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Programas</th>
+        <th style="text-align:left;padding:9px 10px;border-top:2px solid #30363d;border-bottom:1px solid #30363d;color:#d2a8ff;font-size:12px;">👤 ${window._t ? _t('Usuario') : 'Usuario'}</th>
+        <th style="text-align:left;padding:9px 10px;border-top:2px solid #30363d;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">${window._t ? _t('Programas') : 'Programas'}</th>
         <th style="text-align:left;padding:9px 10px;border-top:2px solid #30363d;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Sniffs</th>
         <th style="text-align:left;padding:9px 10px;border-top:2px solid #30363d;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Total</th>
-        <th style="text-align:left;padding:9px 10px;border-top:2px solid #30363d;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;" colspan="2">Detalle de archivos descargados</th>
+        <th style="text-align:left;padding:9px 10px;border-top:2px solid #30363d;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;" colspan="2">${window._t ? _t('Detalle de archivos descargados') : 'Detalle de archivos descargados'}</th>
       </tr>`;
 
     const userHtml = userRows.map(u => {
@@ -250,22 +250,22 @@
             <option value="ip">IP o CIDR (ej: 1.2.3.4 o 1.2.3.0/24)</option>
             <option value="asn">ASN (ej: AS14061)</option>
           </select>
-          <input id="audit-ban-target" type="text" placeholder="IP, CIDR o ASN..." style="min-width:210px;padding:6px 10px;font-size:12.5px;">
-          <input id="audit-ban-reason" type="text" placeholder="Motivo (opcional)..." style="min-width:220px;padding:6px 10px;font-size:12.5px;">
-          <button type="button" class="danger" style="padding:6px 14px;font-size:12.5px;font-weight:600;" onclick="window.submitManualAuditBan()">⛔ Banear</button>
+          <input id="audit-ban-target" type="text" placeholder="${window._t ? _t('IP, CIDR o ASN...') : 'IP, CIDR or ASN...'}" style="min-width:210px;padding:6px 10px;font-size:12.5px;">
+          <input id="audit-ban-reason" type="text" placeholder="${window._t ? _t('Motivo (opcional)...') : 'Reason (optional)...'}" style="min-width:220px;padding:6px 10px;font-size:12.5px;">
+          <button type="button" class="danger" style="padding:6px 14px;font-size:12.5px;font-weight:600;" onclick="window.submitManualAuditBan()">⛔ ${window._t ? _t('Banear') : 'Banear'}</button>
         </div>
       </td></tr>
       <tr style="background:#161b22;">
-        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Tipo</th>
-        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#f85149;font-size:12px;">IP / Rango / ASN Baneado</th>
-        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Motivo</th>
-        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Por</th>
-        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">Fecha</th>
-        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;" colspan="2">Acción</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">${window._t ? _t('Tipo') : 'Tipo'}</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#f85149;font-size:12px;">${window._t ? _t('IP / Rango / ASN Baneado') : 'IP / Rango / ASN Baneado'}</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">${window._t ? _t('Motivo') : 'Motivo'}</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">${window._t ? _t('Por') : 'Por'}</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">${window._t ? _t('Fecha') : 'Fecha'}</th>
+        <th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;" colspan="2">${window._t ? _t('Acción') : 'Acción'}</th>
       </tr>`;
 
     if (!bans.length) {
-      body.innerHTML = formRow + '<tr><td colspan="7" style="padding:16px;color:#8b949e;text-align:center;">No hay IPs ni ASNs baneados actualmente.</td></tr>';
+      body.innerHTML = formRow + '<tr><td colspan="7" style="padding:16px;color:#8b949e;text-align:center;">${window._t ? _t('No hay IPs ni ASNs baneados actualmente.') : 'No IPs or ASNs currently banned.'}</td></tr>';
       return;
     }
 
@@ -279,7 +279,7 @@
         <td style="padding:8px 10px;color:#c9d1d9;font-size:12.5px;">${esc(b.reason)}</td>
         <td style="padding:8px 10px;color:#8b949e;font-size:12px;">${esc(b.created_by)}</td>
         <td style="padding:8px 10px;color:#8b949e;font-size:12px;white-space:nowrap;">${esc(b.created_at)}</td>
-        <td style="padding:8px 10px;" colspan="2"><button type="button" class="secondary" style="padding:4px 10px;font-size:11.5px;border-color:#3fb950;color:#3fb950;" onclick="window.unbanAuditTarget(${b.id}, '${esc(b.target)}')">Desbanear</button></td>
+        <td style="padding:8px 10px;" colspan="2"><button type="button" class="secondary" style="padding:4px 10px;font-size:11.5px;border-color:#3fb950;color:#3fb950;" onclick="window.unbanAuditTarget(${b.id}, '${esc(b.target)}')">${window._t ? _t('Desbanear') : 'Desbanear'}</button></td>
       </tr>`;
     }).join('');
 
@@ -307,18 +307,18 @@
 
     const col3Map = {
       logins: 'Rol',
-      failed_logins: 'Motivo del Fallo',
-      sniffs: 'Sniff Subido',
-      sniff_downloads: 'Sniff Descargado',
-      programs: 'Programa Subido',
-      program_downloads: 'Programa Descargado'
+      failed_logins: (window._t ? _t('Motivo del Fallo') : 'Motivo del Fallo'),
+      sniffs: (window._t ? _t('Sniff Subido') : 'Sniff Subido'),
+      sniff_downloads: (window._t ? _t('Sniff Descargado') : 'Sniff Descargado'),
+      programs: (window._t ? _t('Programa Subido') : 'Programa Subido'),
+      program_downloads: (window._t ? _t('Programa Descargado') : 'Programa Descargado')
     };
-    head.innerHTML = '<tr>' + ['Fecha / Hora', 'Usuario', col3Map[_activeTab] || 'Detalle', 'IP', 'ISP / ASN', 'País', 'Acciones'].map(h =>
+    head.innerHTML = '<tr>' + [window._t ? _t('Fecha / Hora') : 'Fecha / Hora', window._t ? _t('Usuario') : 'Usuario', col3Map[_activeTab] || (window._t ? _t('Detalle') : 'Detalle'), 'IP', 'ISP / ASN', window._t ? _t('País') : 'País', window._t ? _t('Acciones') : 'Acciones'].map(h =>
       `<th style="text-align:left;padding:9px 10px;border-bottom:1px solid #30363d;color:#8b949e;font-size:12px;">${h}</th>`
     ).join('') + '</tr>';
 
     if (!rows.length) {
-      body.innerHTML = '<tr><td colspan="7" style="padding:16px;color:#8b949e;text-align:center;">No hay registros en esta categoría todavía.</td></tr>';
+      body.innerHTML = '<tr><td colspan="7" style="padding:16px;color:#8b949e;text-align:center;">${window._t ? _t('No hay registros en esta categoría todavía.') : 'No records in this category yet.'}</td></tr>';
       return;
     }
 
