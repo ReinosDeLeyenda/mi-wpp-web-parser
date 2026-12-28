@@ -1,6 +1,7 @@
 LAST_PROCESSED_FORMAT = {}
 from parsers.awps_converter import convert_awps_to_pkt
 import sqlite3
+import sys
 import tempfile
 import zipfile
 from contextlib import closing
@@ -14,23 +15,26 @@ from fastapi import HTTPException
 from database import get_db, load_config, DB_WRITE_LOCK
 from paths import within_root
 from parsers.versions import detect_expansion_and_patch, detect_expansion_from_header
-from parsers.archives import SQLITE_EXTS, RAW_SNIFF_EXTS, SNIFF_EXTS, ARCHIVE_EXTS, inspect_archive_contents, extract_all_nested
-from parsers.sqlite_handler import is_valid_sqlite_sniff, is_raw_binary_sqlite, convert_raw_sqlite_to_pkt, read_sqlite_sniff_rows
-from parsers.txt_pkt_handler import IGNORED_OPCODES, HEADER_REGEX, ENTITY_REGEX, is_valid_wpp_txt, run_wpp_decodifier, read_packets_from_txt
+from parsers.archives import MAX_EXPANDED, SQLITE_EXTS, RAW_SNIFF_EXTS, SNIFF_EXTS, ARCHIVE_EXTS, inspect_archive_contents, extract_all_nested
+from parsers.sqlite_handler import is_valid_sqlite_sniff, is_raw_binary_sqlite, convert_raw_sqlite_to_pkt, iter_sqlite_sniff_rows, sqlite_build_hint
+from parsers.txt_pkt_handler import IGNORED_OPCODES, ENTITY_REGEX, is_valid_wpp_txt, run_wpp_decodifier, iter_packets_from_txt
 
 ON_DEMAND_CACHE = {}
+_CACHE_LOCK = threading.Lock()
+_CACHE_BYTES = 64 * 1024 * 1024
 PARSE_PROGRESS = {"active": False, "current": 0, "total": 0, "sub_pct": 0.0, "current_file": "", "packets": 0}
 
-def _commit_parsed_data(db_filename: str, exp_code: str, patch_code: str, raw_op_counts: dict, entities_set: set):
+def _commit_parsed_data(db_filename, exp_code, patch_code, raw_op_counts, entities_set, first, last):
     """Abre SQLite unicamente unos milisegundos bajo DB_WRITE_LOCK para guardar todo el archivo."""
     with DB_WRITE_LOCK:
         conn = get_db()
         try:
             c = conn.cursor()
+            c.execute("BEGIN IMMEDIATE")
             c.execute("SELECT id FROM sniff_files WHERE filename = ?", (db_filename,))
             row = c.fetchone()
             if row:
-                c.execute("UPDATE sniff_files SET expansion = ?, patch = ? WHERE id = ?", (exp_code, patch_code, row[0]))
+                c.execute("UPDATE sniff_files SET expansion = ?, patch = ?, parsed_at=CURRENT_TIMESTAMP WHERE id = ?", (exp_code, patch_code, row[0]))
                 file_id = row[0]
             else:
                 c.execute("INSERT OR IGNORE INTO sniff_files (filename, expansion, patch) VALUES (?, ?, ?)", (db_filename, exp_code, patch_code))
@@ -53,7 +57,15 @@ def _commit_parsed_data(db_filename: str, exp_code: str, patch_code: str, raw_op
                 c.executemany("INSERT INTO file_opcodes (file_id, opcode_id, pkt_count) VALUES (?, ?, ?)", [(file_id, oid, cnt) for oid, cnt in op_counts_by_id.items()])
             if entities_set:
                 c.executemany("INSERT INTO file_entities (file_id, entity) VALUES (?, ?)", [(file_id, ent) for ent in entities_set])
+            c.execute("""
+                INSERT INTO index_metadata(file_id, revision, first_time, last_time)
+                VALUES (?, 1, ?, ?)
+                ON CONFLICT(file_id) DO UPDATE SET revision=revision+1,
+                    first_time=excluded.first_time, last_time=excluded.last_time
+            """, (file_id, first, last))
             conn.commit()
+            with _CACHE_LOCK:
+                ON_DEMAND_CACHE.pop(file_id, None)
         finally:
             conn.close()
 
@@ -141,54 +153,50 @@ def index_sqlite_to_db(sqlite_path: str, db_filename: str) -> int:
             else:
                 inp = pkt
             txt = run_wpp_decodifier(str(inp), db_filename, cfg["wpp_path"], strict=archive)
-            if archive and is_valid_wpp_txt(txt):
+            if archive and original.st_size + pkt.stat().st_size <= MAX_EXPANDED and is_valid_wpp_txt(txt):
                 return _archive_verified_sqlite(source, original, pkt, txt, db_filename)
             return index_txt_to_db(txt, db_filename)
 
-    rows, build_hint = read_sqlite_sniff_rows(sqlite_path)
-    exp_code, patch_code = detect_expansion_and_patch(f"{db_filename} {build_hint}")
-    raw_op_counts, entities_set, total = {}, set(), 0
-    for _, direction, opcode, opcode_hex, _, payload in rows:
-        if opcode in IGNORED_OPCODES:
-            continue
-        k_op = (direction, opcode, opcode_hex)
-        raw_op_counts[k_op] = raw_op_counts.get(k_op, 0) + 1
-        for k, v in ENTITY_REGEX.findall(payload):
-            entities_set.add(f"{k}:{v}")
-        total += 1
+    version = detect_expansion_and_patch(f"{db_filename} {sqlite_build_hint(sqlite_path)}")
+    return _index_packets(db_filename, version, _sqlite_packets(sqlite_path))
 
-    _commit_parsed_data(db_filename, exp_code, patch_code, raw_op_counts, entities_set)
-    return total
 
-_FAST_KEYWORDS = (b"Spell", b"spell", b"Entry", b"entry", b"Quest", b"quest", b"Item", b"item", b"Map", b"map", b"Area", b"area", b"Creature", b"GameObject")
+def _sqlite_packets(path):
+    for number, direction, opcode, ophex, timestamp, payload in iter_sqlite_sniff_rows(path):
+        if opcode not in IGNORED_OPCODES:
+            yield {"id": number, "packet_number": number, "direction": direction, "opcode": opcode,
+                   "opcode_hex": ophex, "timestamp": timestamp, "payload": payload}
+
 
 def index_txt_to_db(txt_path: str, db_filename: str) -> int:
-    exp_code, patch_code = detect_expansion_from_header(txt_path, db_filename)
-    raw_op_counts, entities_set, active, total = {}, set(), False, 0
-    file_size = max(1, os.path.getsize(txt_path))
-    line_idx = 0
-    with open(txt_path, "rb", buffering=16 * 1024 * 1024) as f:
-        for bline in f:
-            line_idx += 1
-            if line_idx & 65535 == 0:
-                PARSE_PROGRESS["sub_pct"] = min(0.95, 0.50 + 0.45 * (f.tell() / file_size))
-            if bline.startswith((b"ServerToClient:", b"ClientToServer:")):
-                match = HEADER_REGEX.match(bline.decode("utf-8", errors="replace"))
-                if match:
-                    direction, opcode, opcode_hex, _, _ = match.groups()
-                    if opcode in IGNORED_OPCODES:
-                        active = False
-                        continue
-                    k_op = (direction, opcode, opcode_hex)
-                    raw_op_counts[k_op] = raw_op_counts.get(k_op, 0) + 1
-                    active = True
-                    total += 1
-            elif active and file_size < 262144000 and any(kw in bline for kw in _FAST_KEYWORDS):
-                for k, v in ENTITY_REGEX.findall(bline.decode("utf-8", errors="replace")):
-                    entities_set.add(f"{k}:{v}")
+    version = detect_expansion_from_header(txt_path, db_filename)
+    return _index_packets(db_filename, version, iter_packets_from_txt(txt_path))
 
-    _commit_parsed_data(db_filename, exp_code, patch_code, raw_op_counts, entities_set)
+
+def _index_packets(filename, version, packets):
+    root = load_config()["sniffs_dir"]
+    source = Path(within_root(root, filename.partition(" -> ")[0])) if root else None
+    before = source.stat() if source else None
+    counts, entities = {}, set()
+    total, first, last = 0, "", ""
+    for packet in packets:
+        key = (packet["direction"], packet["opcode"], packet["opcode_hex"])
+        counts[key] = counts.get(key, 0) + 1
+        if total == 0:
+            first = packet["timestamp"]
+        last = packet["timestamp"]
+        payload = packet["payload"]
+        if version[0] == "all" and "Build:" in payload:
+            version = detect_expansion_and_patch(payload[:200])
+        for kind, value in ENTITY_REGEX.findall(payload):
+            entities.add(f"{kind}:{value}")
+        total += 1
+    if source and not _same_source(source, before):
+        raise HTTPException(409, "Capture changed while building its index. Please retry.")
+    if total:
+        _commit_parsed_data(filename, *version, counts, entities, first, last)
     return total
+
 
 def archive_member_name(path: str, work_dir: str) -> str:
     relative = Path(path).absolute().relative_to(Path(work_dir).absolute())
@@ -301,62 +309,83 @@ def _raw_process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, tem
             PARSE_PROGRESS["active"] = False
         shutil.rmtree(work_dir, ignore_errors=True)
 
-def load_packets_list_on_demand(file_id: int) -> list:
-    if file_id in ON_DEMAND_CACHE and len(ON_DEMAND_CACHE[file_id]) > 0:
-        return ON_DEMAND_CACHE[file_id]
-    conn = get_db()
-    row = conn.execute("SELECT filename FROM sniff_files WHERE id = ?", (file_id,)).fetchone()
-    conn.close()
-    if not row:
-        raise HTTPException(status_code=404, detail="Archivo no encontrado en BD.")
-    db_filename = row["filename"]
-    cfg = load_config()
-    arch_rel, inner_name = db_filename.split(" -> ", 1) if " -> " in db_filename else (db_filename, None)
-    src_path = within_root(cfg["sniffs_dir"], arch_rel)
-    if not os.path.isfile(src_path):
-        raise HTTPException(status_code=404, detail=f"Archivo origen no encontrado: {src_path}")
-
+def _iter_source(src_path, inner_name, db_filename, cfg):
+    if src_path.lower().endswith(".txt"):
+        yield from iter_packets_from_txt(src_path)
+        return
     os.makedirs(cfg["temp_dir"], exist_ok=True)
-    work_dir = tempfile.mkdtemp(prefix=f"view_{file_id}_", dir=cfg["temp_dir"])
-    packets_list = []
-    try:
-        target_txt, target_sqlite = "", ""
+    with tempfile.TemporaryDirectory(prefix="view_", dir=cfg["temp_dir"]) as work:
         if src_path.lower().endswith(ARCHIVE_EXTS):
-            all_files = extract_sniffs_from_archive(src_path, work_dir)
-            src_path = choose_archive_member(all_files, work_dir, inner_name)
+            files = extract_sniffs_from_archive(src_path, work)
+            src_path = choose_archive_member(files, work, inner_name)
+        if src_path.lower().endswith(".txt"):
+            yield from iter_packets_from_txt(src_path)
+            return
+        temp_pkt = os.path.join(work, "input.pkt")
         if src_path.lower().endswith(SQLITE_EXTS):
-            target_sqlite = src_path
-        elif src_path.lower().endswith(".txt"):
-            target_txt = src_path
+            if not is_raw_binary_sqlite(src_path):
+                yield from _sqlite_packets(src_path)
+                return
+            convert_raw_sqlite_to_pkt(src_path, temp_pkt)
+        elif src_path.lower().endswith(".awps"):
+            if not convert_awps_to_pkt(src_path, temp_pkt, db_filename):
+                raise HTTPException(422, "AWPS conversion produced no packets.")
         else:
-            temp_pkt = os.path.join(work_dir, "input.pkt")
-            if src_path.lower().endswith(".awps"):
-                if not convert_awps_to_pkt(src_path, temp_pkt, db_filename):
-                    raise HTTPException(422, "AWPS conversion produced no packets.")
+            temp_pkt = os.path.join(work, "input" + os.path.splitext(src_path)[1].lower())
+            shutil.copy2(src_path, temp_pkt)
+        txt = run_wpp_decodifier(temp_pkt, db_filename, cfg["wpp_path"])
+        yield from iter_packets_from_txt(txt)
+
+
+def iter_packets_on_demand(file_id: int):
+    with closing(get_db()) as conn:
+        row = conn.execute("""
+            SELECT filename, revision FROM sniff_files f
+            LEFT JOIN index_metadata m ON m.file_id=f.id WHERE f.id=?
+        """, (file_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Indexed capture not found.")
+    cfg = load_config()
+    name = row["filename"]
+    archive, _, member = name.partition(" -> ")
+    source = within_root(cfg["sniffs_dir"], archive)
+    try:
+        info = os.stat(source)
+    except FileNotFoundError:
+        raise HTTPException(404, "Capture source not found.")
+    # The revision changes in the worker process. File timestamps alone miss re-decoding.
+    key = (source, member, row["revision"], info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    with _CACHE_LOCK:
+        cached = ON_DEMAND_CACHE.get(file_id)
+    if cached and cached[0] == key:
+        for packet in cached[1]:
+            yield packet.copy()
+        return
+
+    packets = []
+    used = 0
+    for packet in _iter_source(source, member, name, cfg):
+        if packets is not None:
+            used += sys.getsizeof(packet) + sum(map(sys.getsizeof, packet.values())) + 16
+            if used <= _CACHE_BYTES:
+                packets.append(packet.copy())
             else:
-                temp_pkt = os.path.join(work_dir, "input" + os.path.splitext(src_path)[1].lower())
-                shutil.copy2(src_path, temp_pkt)
-            target_txt = run_wpp_decodifier(temp_pkt, db_filename, cfg["wpp_path"])
+                packets = None
+        yield packet
+    if packets and _same_source(Path(source), info):
+        with _CACHE_LOCK:
+            ON_DEMAND_CACHE.pop(file_id, None)
+            for old_id in tuple(ON_DEMAND_CACHE):
+                if (len(ON_DEMAND_CACHE) < 3
+                        and sum(v[2] for v in tuple(ON_DEMAND_CACHE.values())) + used <= _CACHE_BYTES):
+                    break
+                ON_DEMAND_CACHE.pop(old_id, None)
+            ON_DEMAND_CACHE[file_id] = (key, packets, used)
 
-        if target_sqlite:
-            if is_raw_binary_sqlite(target_sqlite):
-                temp_pkt = os.path.join(work_dir, "input.pkt")
-                convert_raw_sqlite_to_pkt(target_sqlite, temp_pkt)
-                target_txt = run_wpp_decodifier(temp_pkt, db_filename, cfg["wpp_path"])
-            else:
-                s_rows, _ = read_sqlite_sniff_rows(target_sqlite)
-                packets_list = [{"id": r[0], "packet_number": r[0], "direction": r[1], "opcode": r[2], "opcode_hex": r[3], "timestamp": r[4], "payload": r[5]} for r in s_rows if r[2] not in IGNORED_OPCODES]
 
-        if target_txt and os.path.isfile(target_txt):
-            packets_list = read_packets_from_txt(target_txt)
+def load_packets_list_on_demand(file_id: int) -> list:
+    return list(iter_packets_on_demand(file_id))
 
-        if packets_list:
-            if len(ON_DEMAND_CACHE) >= 3:
-                ON_DEMAND_CACHE.pop(next(iter(ON_DEMAND_CACHE)))
-            ON_DEMAND_CACHE[file_id] = packets_list
-        return packets_list
-    finally:
-        shutil.rmtree(work_dir, ignore_errors=True)
 
 def mp_worker_process_entry(args):
     rp, wpp_path, sniffs_dir, temp_dir = args
@@ -372,16 +401,15 @@ def mp_worker_process_entry(args):
 
 def _calc_sniff_game_duration(rel_path: str) -> str:
     try:
-        conn = get_db()
-        row = conn.execute("SELECT id FROM sniff_files WHERE filename = ? OR filename LIKE ?", (rel_path, rel_path + " -> %")).fetchone()
-        conn.close()
+        prefix = rel_path + " -> "
+        with closing(get_db()) as conn:
+            row = conn.execute("""
+                SELECT first_time, last_time FROM index_metadata m JOIN sniff_files f ON f.id=m.file_id
+                WHERE filename=? OR substr(filename, 1, ?)=? LIMIT 1
+            """, (rel_path, len(prefix), prefix)).fetchone()
         if not row:
             return "N/D"
-        pkts = load_packets_list_on_demand(row[0])
-        if not pkts or len(pkts) < 2:
-            return "00:00:00"
-        t_first = str(pkts[0].get("time") or pkts[0].get("timestamp") or "")
-        t_last = str(pkts[-1].get("time") or pkts[-1].get("timestamp") or "")
+        t_first, t_last = row
         import datetime as _dt
         fmt_list = ["%m/%d/%Y %H:%M:%S.%f", "%m/%d/%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%H:%M:%S.%f", "%H:%M:%S"]
         d1 = d2 = None

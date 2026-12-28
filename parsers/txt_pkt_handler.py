@@ -17,7 +17,8 @@ HEADER_REGEX = re.compile(
     r"^(ServerToClient|ClientToServer):\s+(\S+)\s+\((0x[0-9A-Fa-f]+)\).*?Time:\s+([\d/:\.\s]+)\s+Number:\s+(\d+)"
 )
 ENTITY_REGEX = re.compile(
-    r"\b(SpellID|Spell|Entry|QuestID|Quest|ItemID|Item|MapID|Map|AreaID|Area|Creature|GameObject)\b[:\s=]+(\d{1,8})\b",
+    r"\b(Spell|Entry|Quest|Item|Map|Area|Creature|GameObject|LFGDungeon|Battleground|"
+    r"PageText|NpcText|Gossip|Zone|Phase|Player|Achievement)(?:ID)?\b[:\s=]+(\d{1,20})\b",
     re.IGNORECASE
 )
 WPP_SUMMARY_REGEX = re.compile(
@@ -138,21 +139,27 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str, force_no_
     record_wpp_stat(db_filename, "ok", "", out_log)
     return expected_txt
 
-def read_packets_from_txt(txt_path: str) -> list:
-    packets_list, cur, lines = [], None, []
-    with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
-        for line in f:
+def iter_packets_from_txt(txt_path: str):
+    cur, lines, length = None, [], 0
+    max_chars = 32 * 1024 ** 2
+    with open(txt_path, "r", encoding="utf-8-sig", errors="replace") as f:
+        while line := f.readline(max_chars + 1):
+            if len(line) > max_chars:
+                raise HTTPException(413, "Decoded line exceeds the packet limit.")
             m = HEADER_REGEX.match(line)
             if m:
+                length = 0
                 if cur:
-                    packets_list.append({**cur, "payload": "\n".join(lines).strip()})
+                    yield {**cur, "payload": "\n".join(lines).strip()}
                 pdir, pop, phex, pts, pnum = m.groups()
                 if pop in IGNORED_OPCODES:
                     cur, lines = None, []
                 else:
                     cur, lines = {"id": int(pnum), "packet_number": int(pnum), "direction": pdir, "opcode": pop, "opcode_hex": phex, "timestamp": pts.strip()}, []
             elif cur is not None:
+                length += len(line)
+                if length > max_chars:
+                    raise HTTPException(413, "Decoded text packet exceeds the size limit.")
                 lines.append(line.rstrip())
         if cur:
-            packets_list.append({**cur, "payload": "\n".join(lines).strip()})
-    return packets_list
+            yield {**cur, "payload": "\n".join(lines).strip()}

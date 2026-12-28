@@ -9,7 +9,7 @@ from fastapi.responses import PlainTextResponse
 import re
 import os
 from database import get_db, load_config
-from parser_engine import SQLITE_EXTS, _has_sidecars, _same_source, load_packets_list_on_demand
+from parser_engine import SQLITE_EXTS, _has_sidecars, _same_source, iter_packets_on_demand, load_packets_list_on_demand
 
 router = APIRouter()
 
@@ -173,20 +173,21 @@ def search_files_with_matches(expansion: str = Query(""), patch: str = Query("")
     return {"files": res, "filtered": has_filter}
 
 @router.get("/api/packets")
-def search_packets(file_id: str = Query(""), opcode: str = Query(""), search: str = Query(""), direction: str = Query(""), limit: int = Query(50, le=500), offset: int = Query(0)):
-    if not file_id:
-        return {"packets": list()}
-    fid = int(file_id)
-    print(f">>> Abriendo sniff ID={fid} bajo demanda...", flush=True)
-    all_pkts = load_packets_list_on_demand(fid)
-    print(f"<<< Sniff ID={fid} cargado: {len(all_pkts):,} paquetes.", flush=True)
-    matched = [
-        pkt for pkt in all_pkts
-        if match_boolean_text(opcode, f"{pkt['opcode']} {pkt['opcode_hex']}")
-        and (not direction or pkt["direction"] == direction)
-        and match_boolean_text(search, pkt["payload"])
-    ]
-    return {"packets": matched[offset : offset + limit], "total_in_file": len(all_pkts), "total_matched": len(matched)}
+def search_packets(file_id: int | None = Query(None, gt=0), opcode: str = Query(""), search: str = Query(""),
+                   direction: str = Query(""), limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)):
+    packets = []
+    total = matched = 0
+    if file_id:
+        for pkt in iter_packets_on_demand(int(file_id)):
+            total += 1
+            if ((not direction or pkt["direction"] == direction)
+                    and match_boolean_text(opcode, f"{pkt['opcode']} {pkt['opcode_hex']}")
+                    and match_boolean_text(search, pkt["payload"])):
+                if offset <= matched < offset + limit:
+                    packets.append(pkt)
+                matched += 1
+    return {"packets": packets, "total_in_file": total, "total_matched": matched}
+
 
 def _source_groups(files, selected=None):
     root = load_config()["sniffs_dir"]

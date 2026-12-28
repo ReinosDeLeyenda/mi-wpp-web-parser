@@ -23,6 +23,17 @@ def get_db():
             patch TEXT DEFAULT '',
             parsed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS index_metadata (
+            file_id INTEGER PRIMARY KEY,
+            revision INTEGER NOT NULL,
+            full_text INTEGER NOT NULL DEFAULT 0,
+            first_time TEXT,
+            last_time TEXT
+        );
+        CREATE TRIGGER IF NOT EXISTS remove_index_metadata AFTER DELETE ON sniff_files
+        BEGIN
+            DELETE FROM index_metadata WHERE file_id=old.id;
+        END;
         CREATE TABLE IF NOT EXISTS opcodes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             direction TEXT,
