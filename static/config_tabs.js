@@ -219,14 +219,20 @@ async function importCaptures(button, url, body) {
     try {
         const data = body ? await postJSON(url, body) : await api(url, {method:'POST'});
         byId('parse-summary-box').classList.remove('hidden');
-        byId('parse-summary-stats').textContent = [
+        const summary = [
             translate(data.cancelled ? 'Import interrupted' : 'Import complete'),
-            translate('{count} files', {count:data.files_processed}),
+            translate(data.files_processed === 1 ? '1 file' : '{count} files', {count:data.files_processed}),
             translate('Packets: {count}', {count:data.packets_imported?.toLocaleString()}),
             translate('Skipped: {count}', {count:data.skipped_existing || 0}),
             translate('Errors: {count}', {count:data.errors?.length || 0}),
             data.elapsed_seconds + ' s'
-        ].join(' · ');
+        ];
+        const stats = byId('parse-summary-stats');
+        stats.replaceChildren();
+        summary.forEach((item, index) => {
+            if (index) stats.append(' · ');
+            stats.append(item);
+        });
         byId('parse-summary-details').textContent = [...(data.errors || []), ...(data.processed_files || [])].join('\n');
         await loadLocalSniffs();
     } catch (err) { showToast(err.message, 'error'); }

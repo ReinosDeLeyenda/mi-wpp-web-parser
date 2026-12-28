@@ -271,15 +271,17 @@
     },
     async exportGuessedHtml() {
       const btn = document.getElementById("btn-export-guessed-html");
+      const t = window.WPP_I18N?.t || (text => text);
+      const lang = window.WPP_I18N?.current || 'en';
       const origLabel = btn ? btn.textContent : "";
-      if (btn) { btn.disabled = true; btn.textContent = "⏳ Exporting..."; }
+      if (btn) { btn.disabled = true; btn.textContent = t("Exporting…"); }
 
       let overlay = document.getElementById("wpp-ai-export-spinner");
       if (!overlay) {
         overlay = document.createElement("div");
         overlay.id = "wpp-ai-export-spinner";
         overlay.style.cssText = "position:fixed;inset:0;background:rgba(13,17,23,0.82);z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#d2a8ff;font-family:sans-serif;";
-        overlay.innerHTML = `<div style="width:46px;height:46px;border:4px solid rgba(163,113,247,0.25);border-top-color:#a371f7;border-radius:50%;animation:wppSpin 0.85s linear infinite;margin-bottom:14px;"></div><div id="wpp-ai-spinner-txt" style="font-size:15px;font-weight:600;">Extrayendo y decodificando todos los opcodes adivinados...</div><style>@keyframes wppSpin{to{transform:rotate(360deg)}}</style>`;
+        overlay.innerHTML = `<div style="width:46px;height:46px;border:4px solid rgba(163,113,247,0.25);border-top-color:#a371f7;border-radius:50%;animation:wppSpin 0.85s linear infinite;margin-bottom:14px;"></div><div id="wpp-ai-spinner-txt" style="font-size:15px;font-weight:600;">Decoding opcode examples…</div><style>@keyframes wppSpin{to{transform:rotate(360deg)}}</style>`;
         document.body.appendChild(overlay);
       }
       overlay.style.display = "flex";
@@ -301,6 +303,7 @@
           .replace(/</g, "&lt;")
           .replace(/>/g, "&gt;");
 
+        const label = text => escHtml(t(text));
         let rowsHtml = "";
         for (const item of items) {
           const isNum = /^\d+$/.test(item.opcode);
@@ -315,33 +318,33 @@
             ).join("");
             guessedBlockHtml = `
               <div class="g-title">${escHtml(parsed.title)}</div>
-              <div class="g-sub">Consumed: ${escHtml(parsed.consumed || "")}</div>
+              <div class="g-sub">${label('Consumed')} ${escHtml(parsed.consumed || "")}</div>
               <table class="inner-tbl"><tbody>${fieldRows}</tbody></table>`;
           } else {
             guessedBlockHtml = `
               <div class="g-title">${escHtml(item.guessed_name)} [${escHtml(rawHeader)}]</div>
-              <div class="g-sub">Matched signature in catalog (${escHtml(item.build)})</div>`;
+              <div class="g-sub">${label('Catalog match')} (${escHtml(item.build)})</div>`;
           }
 
           rowsHtml += `
           <tr>
             <td class="col-left">
-              <div class="op-badge-raw">Sin adivinar: ${escHtml(rawHeader)} <span class="bld-tag">${escHtml(item.build)}</span></div>
+              <div class="op-badge-raw">${label('Original')} ${escHtml(rawHeader)} <span class="bld-tag">${escHtml(item.build)}</span></div>
               ${item.file ? `<div class="file-tag">${escHtml(item.file)}</div>` : ""}
               <pre class="pkt-pre">${escHtml(item.packet_text)}</pre>
             </td>
             <td class="col-right">
-              <div class="op-badge-ai">&#129302; Adivinado: ${escHtml(item.guessed_name)}</div>
+              <div class="op-badge-ai">&#129302; ${label('Guessed')} ${escHtml(item.guessed_name)}</div>
               ${guessedBlockHtml}
             </td>
           </tr>`;
         }
 
         const docHtml = `<!DOCTYPE html>
-<html lang="es">
+<html lang="${lang}">
 <head>
 <meta charset="UTF-8">
-<title>WPP AI Guessed Opcodes - Side by Side Comparison</title>
+<title>${label('Opcode comparison')}</title>
 <style>
   body { background:#0d1117; color:#c9d1d9; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; margin:0; padding:24px; }
   .wrap { max-width:1440px; margin:0 auto; }
@@ -371,14 +374,14 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>&#129302; WPP AI Guessed Opcodes &mdash; Comparativa Sin Adivinar vs. Adivinado</h1>
-    <div class="meta">Total paquetes comparados: <strong>${items.length}</strong> | ${new Date().toLocaleString()}</div>
+    <h1>&#129302; ${label('Opcode comparison')}</h1>
+    <div class="meta">${label('Compared packets')}: <strong>${items.length}</strong> | ${new Date().toLocaleString(lang)}</div>
   </header>
   <table class="main-tbl">
     <thead>
       <tr>
-        <th class="th-left">Contenido sin adivinar (Dump Original WPP)</th>
-        <th class="th-right">Contenido adivinado (AI Guess Decodificado)</th>
+        <th class="th-left">${label('Original WPP dump')}</th>
+        <th class="th-right">${label('Estimated decoding')}</th>
       </tr>
     </thead>
     <tbody>
@@ -399,7 +402,7 @@
         a.remove();
         URL.revokeObjectURL(url);
       } catch (e) {
-        alert("Error exportando HTML comparado: " + e);
+        alert(t("Could not export opcode comparison.") + " " + e.message);
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = origLabel; }
         const ov = document.getElementById("wpp-ai-export-spinner");

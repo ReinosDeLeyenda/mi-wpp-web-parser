@@ -9,6 +9,19 @@
   let current = languages.includes(saved) ? saved : 'en';
   document.documentElement.lang = current;
 
+  // Reuse numeric templates when switching languages with existing results on screen.
+  // Ignore arbitrary substitutions such as usernames, filenames and diagnostic details.
+  function numericLabel(text) {
+    const numbers = /\d+(?:[,.\u00a0\u202f]\d+)*/g;
+    const values = text.match(numbers);
+    if (!values || values.length > 2) return text;
+    const names = values.length === 2 ? ['done', 'count'] : ['count'];
+    let index = 0;
+    const key = text.replace(numbers, () => '{' + names[index++] + '}');
+    if (!labels.has(key)) return text;
+    return t(key, {done:values[0], count:values.at(-1)});
+  }
+
   function t(text, params = {}) {
     if (!text || typeof text !== 'string') return text;
     const value = labels.get(text)?.[languages.indexOf(current)] || text;
@@ -22,9 +35,9 @@
       const value = node.data.trim();
       if (!value || node.parentElement?.closest(skip)) return;
       const prefix = value.match(/^[^\p{L}\d]+\s+/u)?.[0] || '';
-      const translated = labels.has(value) ? t(value) : prefix + t(value.slice(prefix.length));
+      const translated = labels.has(value) ? t(value) : prefix + numericLabel(t(value.slice(prefix.length)));
       if (translated !== value) node.data = node.data.replace(value, () => translated);
-    } else if (node.nodeType === Node.ELEMENT_NODE && !node.matches(skip)) {
+    } else if (node.nodeType === Node.ELEMENT_NODE && !node.closest(skip)) {
       for (const name of attributes) {
         const value = node.getAttribute(name);
         if (value && value !== t(value)) node.setAttribute(name, t(value));

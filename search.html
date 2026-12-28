@@ -163,7 +163,7 @@
         <fieldset disabled class="fields">
           <legend>Custom webhook</legend>
           <label class="check"><input name="custom.enabled" id="notif-cu-enabled" type="checkbox">Enabled</label>
-          <label>Method<select name="custom.method" id="notif-cu-method"><option>POST</option><option>PUT</option><option>GET</option></select></label>
+          <label>Method<select name="custom.method" id="notif-cu-method"><option value="POST">POST</option><option value="PUT">PUT</option><option value="GET">GET</option></select></label>
           <label>HTTPS endpoint<input name="custom.url" id="notif-cu-url" type="password" autocomplete="new-password" pattern="https://.+|[*]{8}"></label>
           <p>Changing the endpoint resets masked headers and payload to their defaults.</p>
           <label>Headers (JSON)<input name="custom.headers_json" id="notif-cu-headers" type="password" autocomplete="new-password"></label>
@@ -207,7 +207,7 @@
       </div>
 <div id="parse-progress-box" class="hidden" style="background:#12151c; border:1px solid #2e7d32; border-radius:8px; padding:12px; margin-bottom:12px;">
 <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:6px;">
-<span id="progress-text" style="color:#81c784; font-weight:bold;">Preparando archivos...</span>
+<span id="progress-text" style="color:#81c784; font-weight:bold;">Preparing import…</span>
 <div style="display:flex; align-items:center; gap:12px;">
 <span id="progress-counter" style="color:#f8b700; font-family:monospace;">0 / 0 (0%)</span>
 <button id="btn-cancel-parse" class="danger" style="padding:3px 10px; font-size:12px;" onclick="cancelParse(this)">Cancelar</button>
@@ -217,7 +217,7 @@
 <div id="progress-fill" style="width:0%; height:100%; background:linear-gradient(90deg, #2e7d32, #66bb6a); transition:width 0.3s ease;"></div>
 </div>
 </div>
-<div id="local-sniffs-list">Cargando...</div>
+<div id="local-sniffs-list">Loading…</div>
     </section>
 <div id="stats-panel" class="panel hidden" style="border-color: #4fc3f7; overflow:hidden;">
 <div id="live-telemetry-bar" data-require="admin" style="margin-bottom:16px;background:#0d1117;border-bottom:1px solid #30363d;padding:10px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;font-size:12.5px;position:sticky;top:0;z-index:999;">
@@ -254,7 +254,7 @@
   <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
     <div style="display:flex;justify-content:space-between;gap:8px;color:#8b949e;margin-bottom:5px;flex-wrap:wrap;">
       <span>Parseados: <strong id="g-sniffs-parsed" style="color:#3fb950;">--</strong></span>
-      <button id="g-partial-wrap" title="Haz clic para ver los sniffs con errores parciales o incompletos" style="cursor:pointer;" onclick="showPartialErrorsModal()">Errores parciales: <strong id="g-sniffs-partial" style="color:#8b949e;">0</strong></button>
+      <button id="g-partial-wrap" title="View captures with partial errors" style="cursor:pointer;" onclick="showPartialErrorsModal()">Errores parciales: <strong id="g-sniffs-partial" style="color:#8b949e;">0</strong></button>
       <span>Sin parsear: <strong id="g-sniffs-unparsed" style="color:#d29922;">--</strong></span>
     </div>
     <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
@@ -264,7 +264,7 @@
 </div>
 
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-<h3 style="margin:0; color:#4fc3f7;">Estadisticas Globales de Parseo (WPP)</h3>
+<h3 style="margin:0; color:#4fc3f7;">Packet statistics</h3>
 <div class="actions-group">
 
         <button class="secondary" data-require="admin" onclick="window.location.href='/api/export-stats-html'">Exportar Estadísticas (.html)</button>
@@ -272,7 +272,7 @@
 
 </div>
 </div>
-<div id="stats-content" style="font-size:13px; color:#ccc;">Cargando estadisticas...</div>
+<div id="stats-content" style="font-size:13px; color:#ccc;">Loading…</div>
 </div>
 
 <div id="duplicates-panel" class="panel hidden" style="border-color: #ff9800;">
@@ -283,7 +283,7 @@
 
 </div>
 </div>
-<div id="duplicates-list">Analizando base de datos...</div>
+<div id="duplicates-list">Loading…</div>
 </div>
 
 <div id="programs-panel" class="panel hidden">
@@ -308,7 +308,7 @@
       <button type="button" class="secondary" onclick="loadAnalyzeSniffsPanel()">Refrescar</button>
     </div>
   </div>
-  <div id="analyze-sniffs-list" class="sniff-list" style="max-height:560px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Cargando sniffs dañados...</div>
+  <div id="analyze-sniffs-list" class="sniff-list" style="max-height:560px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Loading…</div>
 </div>
 <div id="junk-panel" class="panel hidden">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
@@ -322,7 +322,7 @@
     </div>
   </div>
   <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:14px; align-items:start;">
-    <div id="junk-files-list" style="max-height:520px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Cargando archivos...</div>
+    <div id="junk-files-list" style="max-height:520px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Loading…</div>
     <div style="background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
         <strong style="color:#58a6ff; font-size:13px;">Vista Previa del Contenido</strong>
@@ -342,6 +342,7 @@
     </div>
   </div>
   <script src="/static/i18n_dict.js"></script>
+  <script src="/static/tools_i18n.js"></script>
   <script src="/static/i18n.js"></script>
   <script src="/static/portal.js"></script>
   <script src="/static/ai_guess/core.js?v=14"></script>
