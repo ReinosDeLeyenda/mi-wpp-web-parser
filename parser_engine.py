@@ -211,7 +211,7 @@ def _index_packets(filename, version, packets):
 
 
 def archive_member_name(path: str, work_dir: str) -> str:
-    relative = Path(path).absolute().relative_to(Path(work_dir).absolute())
+    relative = Path(path).resolve().relative_to(Path(work_dir).resolve())
     if relative.parts[0] == "step_0":
         relative = relative.relative_to("step_0")
     return relative.as_posix()

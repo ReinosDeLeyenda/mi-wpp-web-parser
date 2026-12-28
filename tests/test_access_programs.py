@@ -114,7 +114,7 @@ with client() as owner, client() as member, client() as guest, client() as admin
     asset=legacy/'old_sample.txt'
     asset.write_bytes(b'legacy')
     p.save_json(p.DATA_FILE,[dict(id='old',name='Old',visibility='owner',file_path=str(asset),url='/static/programs/'+asset.name)])
-    assert guest.get('/'+str(asset)).status_code==404
+    assert guest.get('/'+asset.as_posix()).status_code==404
     assert member.get('/api/programs/old/download').status_code==404
     assert owner.get('/api/programs/old/download').content==b'legacy'
 """)

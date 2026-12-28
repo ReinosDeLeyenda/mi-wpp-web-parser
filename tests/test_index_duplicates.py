@@ -23,7 +23,7 @@ class DuplicateTests(fixtures.IndexFixture):
 
         a, b, c = (self.files()[name + ".txt"] for name in "abc")
         candidate = search_routes.verify_duplicate_deletion([b])[b]
-        self.assertEqual(search_routes.recheck_duplicate(str(self.root), candidate), str(self.root / "b.txt"))
+        self.assertEqual(search_routes.recheck_duplicate(str(self.root), candidate), str((self.root / "b.txt").resolve()))
         for selection in ([a, b], [b, c], [c], [999], []):
             with self.assertRaises(HTTPException):
                 search_routes.verify_duplicate_deletion(selection)
