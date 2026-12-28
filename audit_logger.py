@@ -1,4 +1,7 @@
 import ipaddress
+import os
+import logging
+import urllib.parse
 import json
 import threading
 import time
@@ -63,18 +66,24 @@ def ensure_audit_tables():
     conn.commit()
     conn.close()
 
+def trusted_proxy(address: str) -> bool:
+    networks = os.getenv("WPP_TRUSTED_PROXIES", "").split(",")
+    return any(ipaddress.ip_address(address) in ipaddress.ip_network(net.strip(), strict=False)
+               for net in networks if net.strip())
+
+
 def extract_client_ip(request) -> str:
-    if not request:
-        return "0.0.0.0"
-    headers = getattr(request, "headers", {}) or {}
-    for h in ("cf-connecting-ip", "x-real-ip", "x-forwarded-for"):
-        val = headers.get(h)
-        if val:
-            first_ip = val.split(",")[0].strip()
-            if first_ip:
-                return first_ip
-    client = getattr(request, "client", None)
-    return (client.host if client and getattr(client, "host", None) else "0.0.0.0")
+    peer = request.client.host if request and request.client else "0.0.0.0"
+    if trusted_proxy(peer):
+        chain = request.headers.get("x-forwarded-for", "")
+        if not chain:
+            raise ValueError("Trusted proxy must supply X-Forwarded-For")
+        for address in reversed(chain.split(",")):
+            peer = str(ipaddress.ip_address(address.strip()))
+            if not trusted_proxy(peer):
+                break
+    return peer
+
 
 def _is_private_ip(ip_str: str) -> bool:
     try:
@@ -86,6 +95,9 @@ def _is_private_ip(ip_str: str) -> bool:
 def _lookup_ip_geo(ip_str: str):
     if not ip_str or ip_str == "0.0.0.0" or _is_private_ip(ip_str):
         return ("Red Local (LAN)", "Local", "")
+    api_key = os.getenv("WPP_GEO_API_KEY")
+    if not api_key:
+        return ("Disabled", "", "")
     if ip_str in _GEO_MEM_CACHE and len(_GEO_MEM_CACHE[ip_str]) == 3:
         return _GEO_MEM_CACHE[ip_str]
     try:
@@ -100,7 +112,9 @@ def _lookup_ip_geo(ip_str: str):
         pass
     isp, country, asn = "Desconocido", "Desconocido", ""
     try:
-        url = "http://ip-api.com" + ip_str + "?fields=status,country,isp,org,as"
+        url = f"https://pro.ip-api.com/json/{ip_str}?" + urllib.parse.urlencode({
+            "fields": "status,country,isp,org,as", "key": api_key,
+        })
         req = urllib.request.Request(url, headers={"User-Agent": "WPP-WebParser-Audit/1.0"})
         with urllib.request.urlopen(req, timeout=2.5) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
@@ -128,7 +142,10 @@ def log_audit_event(request, event_type: str, username: str, role: str = "user",
         ensure_audit_tables()
         ip_str = extract_client_ip(request)
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        cached = ("Red Local (LAN)", "Local", "") if _is_private_ip(ip_str) else _GEO_MEM_CACHE.get(ip_str, ("Consultando...", "Consultando...", ""))
+        if _is_private_ip(ip_str) or not os.getenv("WPP_GEO_API_KEY"):
+            cached = _lookup_ip_geo(ip_str)
+        else:
+            cached = _GEO_MEM_CACHE.get(ip_str, ("Consultando...", "Consultando...", ""))
         init_isp, init_country, init_asn = cached[0], cached[1], (cached[2] if len(cached) > 2 else "")
         conn = get_db()
         cur = conn.cursor()
@@ -151,7 +168,7 @@ def log_audit_event(request, event_type: str, username: str, role: str = "user",
                     pass
             threading.Thread(target=_bg_resolve, args=(row_id, ip_str), daemon=True).start()
     except Exception:
-        pass
+        logging.warning("Failed to record audit event %s", event_type)
 
 def invalidate_bans_cache():
     _BANS_CACHE["ts"] = 0.0
@@ -183,7 +200,8 @@ def _get_active_bans():
             else:
                 ips.add(tg)
     except Exception:
-        pass
+        logging.exception("Unable to load active bans")
+        raise
     _BANS_CACHE.update({"ts": now, "ips": ips, "cidrs": cidrs, "asns": asns})
     return _BANS_CACHE
 

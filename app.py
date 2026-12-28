@@ -21,7 +21,7 @@ from database import load_config, save_config
 from parsers.versions import load_wow_versions
 from routers import parse_routes, search_routes, upload_routes, auth_routes
 from fastapi import Request
-from fastapi.responses import RedirectResponse, JSONResponse
+from access import access_guard
 
 _orig_print = builtins.print
 def ts_print(*args, **kwargs):
@@ -74,12 +74,8 @@ os.makedirs("static", exist_ok=True)
 app.mount("/logos", StaticFiles(directory="logos"), name="logos")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-@app.middleware("http")
-async def add_no_cache_header(request, call_next):
-    response = await call_next(request)
-    if request.url.path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
-    return response
+app.middleware("http")(access_guard)
+
 
 class SettingsModel(BaseModel):
     wpp_path: str
@@ -266,43 +262,6 @@ app.include_router(upload_routes.upload_router)
 app.include_router(auth_routes.auth_router)
 app.include_router(programs_router)
 app.include_router(notifications_router)
-
-@app.middleware("http")
-async def auth_guard_middleware(request: Request, call_next):
-    try:
-        from audit_logger import is_request_banned
-        banned, ban_msg = is_request_banned(request)
-        if banned:
-            return JSONResponse(status_code=403, content={"detail": f"Access denied: {ban_msg}"})
-    except Exception:
-        pass
-    path = request.url.path
-    # Rutas publicas: portada (/), subida (/upload, /api/upload-sniffs), auth (/api/auth/*) y estaticos
-    if (
-        path in ("/", "/upload", "/api/upload-sniffs")
-        or path.startswith("/api/auth/")
-        or path.startswith("/logos/")
-        or path.startswith("/static/")
-    ):
-        if path.startswith("/static/programs/") and request.method == "GET":
-            try:
-                from audit_logger import log_audit_event
-                _pu = auth_routes.get_current_user(request)
-                _raw_fn = os.path.basename(path)
-                _clean_fn = _raw_fn.split("_", 1)[1] if "_" in _raw_fn and len(_raw_fn.split("_", 1)[0]) == 10 else _raw_fn
-                log_audit_event(request, "download_program", (_pu.get("username") if _pu else "Invitado"), (_pu.get("role") if _pu else "guest"), _clean_fn)
-            except Exception:
-                pass
-        return await call_next(request)
-
-    user = auth_routes.get_current_user(request)
-    if not user:
-        if path.startswith("/api/"):
-            return JSONResponse(status_code=401, content={"detail": "Debes iniciar sesion para acceder."})
-        return RedirectResponse(url="/?login=1", status_code=302)
-
-    return await call_next(request)
-
 
 @app.get("/", response_class=HTMLResponse)
 def index():
