@@ -70,5 +70,5 @@ with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) a
         assert c.get(path).status_code == 404
     assert c.post("/api/auth/logout", headers={"Origin":"https://example.org"}).status_code == 403
 """], check=True, timeout=20, cwd=work,
-                           env=dict(os.environ, PYTHONPATH=str(root), WPP_MODE="local",
+                           env=dict(os.environ, WPP_STATE_DIR="", PYTHONPATH=str(root), WPP_MODE="local",
                                     WPP_ORIGIN="", WPP_TRUSTED_PROXIES=""))

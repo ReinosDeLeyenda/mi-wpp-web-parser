@@ -963,7 +963,7 @@ def get_build_opcode_example(build: str, opcode: str, kind: str = ""):
 
 @telemetry_router.post("/api/export-guessed-examples")
 async def export_guessed_examples(request: Request):
-    import json, re, sqlite3
+    import json, re
     from parser_engine import load_packets_list_on_demand
 
     try:
@@ -1012,7 +1012,7 @@ async def export_guessed_examples(request: Request):
         missing_ops = {op for op in target_map.keys() if op not in found_ops}
         if missing_ops:
             try:
-                conn = sqlite3.connect("sniffs.db")
+                conn = get_db()
                 srows = conn.execute(
                     "SELECT id, filename FROM sniff_files WHERE filename LIKE ? OR patch LIKE ? ORDER BY id ASC LIMIT 3",
                     (f"%{short_b}%", f"%{short_b}%")
@@ -1055,7 +1055,7 @@ async def export_guessed_examples(request: Request):
 
 @telemetry_router.get("/api/export-build-examples/{build}")
 def export_build_category_examples(build: str, per_opcode: int = 5, exclude_opcodes: str = "", opcodes: str = ""):
-    import sqlite3, re, json
+    import re, json
     from fastapi.responses import PlainTextResponse
     from parser_engine import load_packets_list_on_demand
 
@@ -1101,7 +1101,7 @@ def export_build_category_examples(build: str, per_opcode: int = 5, exclude_opco
 
     # 2. Completar hasta 5 ejemplos por opcode desde los primeros 2 sniffs de esa build (maximo 15k paquetes)
     if target_set:
-        conn = sqlite3.connect("sniffs.db")
+        conn = get_db()
         rows = conn.execute(
             "SELECT id, filename FROM sniff_files WHERE filename LIKE ? OR patch LIKE ? ORDER BY id ASC LIMIT 2",
             (f"%{build}%", f"%{build}%")
@@ -1162,11 +1162,11 @@ def export_build_category_examples(build: str, per_opcode: int = 5, exclude_opco
 
 @telemetry_router.get("/api/build-opcode-examples")
 def export_single_build_opcode_examples(build: str, opcode: str, limit: int = 5):
-    import sqlite3, re
+    import re
     from fastapi.responses import PlainTextResponse
     from parser_engine import load_packets_list_on_demand
 
-    conn = sqlite3.connect("sniffs.db")
+    conn = get_db()
     rows = conn.execute(
         """
         SELECT DISTINCT sf.id, sf.filename

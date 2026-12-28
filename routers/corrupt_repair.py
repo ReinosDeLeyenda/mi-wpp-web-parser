@@ -1,7 +1,7 @@
 from routers.library import library_change
 import os, struct, shutil, tempfile
 from pathlib import Path
-from paths import within_root
+from paths import STATE_DIR, within_root
 from routers.private_data import read_json, save_json
 from routers.junk_cleaner import CLEANUP_LOCK, quarantine
 from fastapi import APIRouter, HTTPException
@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from database import load_config
 
 repair_router = APIRouter()
-CORRUPT_DB_PATH = "corrupt_sniffs.json"
+CORRUPT_DB_PATH = STATE_DIR / "corrupt_sniffs.json"
 
 def load_corrupt_list() -> list[dict]:
     return read_json(CORRUPT_DB_PATH, [])

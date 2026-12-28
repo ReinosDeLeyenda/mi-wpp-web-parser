@@ -15,11 +15,12 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from paths import STATE_DIR
 from routers.private_data import WRITE_LOCK, read_json, save_json
 
 notifications_router = APIRouter()
-CFG_FILE = os.path.join("data", "notifications.json")
-UPLOADERS_FILE = os.path.join("data", "sniff_uploaders.json")
+CFG_FILE = STATE_DIR / "data/notifications.json"
+UPLOADERS_FILE = STATE_DIR / "data/sniff_uploaders.json"
 
 DEFAULT_CFG = {
     "events": {

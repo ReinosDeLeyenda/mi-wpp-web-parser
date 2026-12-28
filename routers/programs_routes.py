@@ -12,13 +12,14 @@ from fastapi.responses import FileResponse
 from access import ADMIN, ROLES
 from audit_logger import ensure_audit_tables, log_audit_event
 from database import get_db
+from paths import STATE_DIR
 from routers.auth_routes import get_current_user
 from routers.private_data import WRITE_LOCK, read_json, save_json
 
 programs_router = APIRouter()
-DATA_FILE = Path("data/programs.json")
-DIRS_FILE = Path("data/program_dirs.json")
-UPLOAD_DIR = Path("data/programs")
+DATA_FILE = STATE_DIR / "data/programs.json"
+DIRS_FILE = STATE_DIR / "data/program_dirs.json"
+UPLOAD_DIR = STATE_DIR / "data/programs"
 LEGACY_DIR = Path("static/programs")
 
 

@@ -5,6 +5,9 @@ from pathlib import Path
 from fastapi import HTTPException
 
 
+STATE_DIR = Path(os.environ.get("WPP_STATE_DIR") or ".")
+
+
 def within_root(root: str, relative: str, *, allow_root: bool = False) -> str:
     if not root:
         raise HTTPException(400, "Configure the capture directory first.")

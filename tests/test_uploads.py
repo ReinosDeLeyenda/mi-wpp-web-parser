@@ -114,5 +114,5 @@ with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) a
           patch.object(upload_routes.log, "exception")):
         assert upload("failed.zip", z.getvalue())["status"] == "rejected"
 """], check=True, timeout=45, cwd=work,
-                           env=dict(os.environ, PYTHONPATH=str(root), WPP_MODE="local",
+                           env=dict(os.environ, WPP_STATE_DIR="", PYTHONPATH=str(root), WPP_MODE="local",
                                     WPP_ORIGIN="", WPP_TRUSTED_PROXIES=""))

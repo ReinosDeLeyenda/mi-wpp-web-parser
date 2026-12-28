@@ -6,8 +6,10 @@ import json
 import tempfile
 import os
 
-DB_PATH = "sniffs.db"
-CONFIG_PATH = "config.json"
+from paths import STATE_DIR
+
+DB_PATH = STATE_DIR / "sniffs.db"
+CONFIG_PATH = STATE_DIR / "config.json"
 DB_WRITE_LOCK = threading.Lock()
 
 def get_db():

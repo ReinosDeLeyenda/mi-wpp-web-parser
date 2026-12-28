@@ -161,11 +161,11 @@ async def open_sniffs_folder(request: Request):
 
 @app.get("/api/packet-raw-hex")
 def get_packet_raw_hex(file_id: int = 0, packet_number: int = 0, opcode_hex: str = "", filename: str = ""):
-    import sqlite3, tempfile, shutil, struct, mmap
+    import tempfile, shutil, struct, mmap
     from parser_engine import ARCHIVE_EXTS, RAW_SNIFF_EXTS, extract_sniffs_from_archive, choose_archive_member
     db_filename = filename.strip()
     if not db_filename and file_id:
-        conn = sqlite3.connect("sniffs.db")
+        conn = get_db()
         row = conn.execute("SELECT filename FROM sniff_files WHERE id = ?", (file_id,)).fetchone()
         conn.close()
         if row:

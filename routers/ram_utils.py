@@ -7,9 +7,10 @@ from pathlib import Path
 
 import psutil
 
+from paths import STATE_DIR
 from routers.private_data import read_json, save_json
 
-RAM_HISTORY_FILE = "ram_stats_history.json"
+RAM_HISTORY_FILE = STATE_DIR / "ram_stats_history.json"
 RAM_HISTORY_LOCK = threading.Lock()
 try:
     RAM_HISTORY = [float(n) for n in read_json(RAM_HISTORY_FILE, [])[-10000:] if isinstance(n, (float, int))]

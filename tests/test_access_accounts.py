@@ -11,7 +11,7 @@ def run_in_app(checks):
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as work:
         shutil.copy(root / "wow_versions.json", work)
-        env = dict(os.environ, PYTHONPATH=str(root), WPP_MODE="local", WPP_TRUSTED_PROXIES="",
+        env = dict(os.environ, WPP_STATE_DIR="", PYTHONPATH=str(root), WPP_MODE="local", WPP_TRUSTED_PROXIES="",
                    WPP_ORIGIN="", WPP_SETUP_TOKEN="", GITHUB_CLIENT_ID="", GITHUB_CLIENT_SECRET="",
                    GITHUB_CALLBACK_URL="", WPP_GITHUB_SIGNUP="")
         subprocess.run([sys.executable, "-c", """
