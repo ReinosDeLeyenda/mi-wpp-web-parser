@@ -664,7 +664,7 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
       overlay.innerHTML =
         '<div style="background:#161b22;border:1px solid #30363d;border-radius:14px;padding:28px 36px;display:flex;flex-direction:column;align-items:center;gap:14px;box-shadow:0 16px 40px rgba(0,0,0,0.85);">' +
           '<div class="wpp-center-spinner"></div>' +
-          '<div id="wpp-search-spinner-text" style="color:#e6edf3;font-size:14.5px;font-weight:600;">Buscando en sniffs...</div>' +
+          '<div id="wpp-search-spinner-text" style="color:#e6edf3;font-size:14.5px;font-weight:600;">' + (window._t ? _t((window._t ? _t('Buscando en sniffs...') : 'Buscando en sniffs...')) : (window._t ? _t('Buscando en sniffs...') : 'Buscando en sniffs...')) + '</div>' +
         '</div>';
       document.body.appendChild(overlay);
     }
@@ -679,7 +679,7 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
       const origRunSearch = window.runSearch;
       const wrapped = async function() {
         activeSearchRequests++;
-        window.setCenterSearchOverlay(true, 'Buscando en sniffs...');
+        window.setCenterSearchOverlay(true, (window._t ? _t('Buscando en sniffs...') : 'Buscando en sniffs...'));
         try {
           return await origRunSearch.apply(this, arguments);
         } finally {
@@ -706,7 +706,7 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
 
     if (isSearchOrPacket) {
       activeSearchRequests++;
-      window.setCenterSearchOverlay(true, url.includes('/api/packets') ? 'Extrayendo paquetes del sniff...' : 'Buscando en sniffs...');
+      window.setCenterSearchOverlay(true, url.includes('/api/packets') ? (window._t ? _t('Extrayendo paquetes del sniff...') : 'Extrayendo paquetes del sniff...') : (window._t ? _t('Buscando en sniffs...') : 'Buscando en sniffs...'));
     }
     return origFetch.apply(this, arguments).finally(() => {
       if (isSearchOrPacket) {

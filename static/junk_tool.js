@@ -4,7 +4,7 @@ async function loadJunkManager() {
   const delBtn = document.getElementById('btn-delete-all-junk');
   if (!listEl) return;
 
-  listEl.innerHTML = '<div style="color:#8b949e;padding:8px;">Buscando archivos no-sniff en el disco...</div>';
+  listEl.innerHTML = '<div style="color:#8b949e;padding:8px;">' + (window._t ? _t('Buscando archivos no-sniff en el disco...') : 'Buscando archivos no-sniff en el disco...') + '</div>';
   if (delBtn) delBtn.disabled = true;
 
   try {

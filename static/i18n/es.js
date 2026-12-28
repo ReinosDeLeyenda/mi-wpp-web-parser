@@ -1,6 +1,4 @@
-(function () {
-  window.WPP_DICT = window.WPP_DICT || {};
-  window.WPP_DICT.es = Object.assign(window.WPP_DICT.es || {}, {
+window.WPP_LANG_ES = {
   "ui.t0001": "WPP Sniff Explorer",
   "ui.t0002": "Menú",
   "ui.t0003": "Usuario administrador (ej: admin)",
@@ -154,5 +152,4 @@
   "ui.g_partial": "Errores parciales:",
   "ui.g_unparsed": "Sin parsear:",
   "ui.programs_title": "Programas y Herramientas"
-});
-})();
+};

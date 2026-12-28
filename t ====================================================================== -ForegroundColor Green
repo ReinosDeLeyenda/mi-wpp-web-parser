@@ -1,0 +1,91 @@
+[1mdiff --git a/index.html b/index.html[m
+[1mindex 0cfbc22..a3d4953 100644[m
+[1m--- a/index.html[m
+[1m+++ b/index.html[m
+[36m@@ -399,10 +399,7 @@[m [mfetch("/api/auth/status").then(r => r.json()).then(d => {[m
+     }[m
+   }[m
+ });[m
+[31m-</script>  <script src="/static/i18n_dict.js?v=10"></script>[m
+[31m-  <script src="/static/i18n_es.js?v=10"></script>[m
+[31m-  <script src="/static/i18n.js?v=12"></script>[m
+[31m-  <script src="/static/i18n_extra.js?v=15"></script>[m
+[32m+[m[32m</script>[m
+   <script src="/static/nav_menu.js"></script>[m
+   <script src="/static/guest_guard.js?v=10"></script>[m
+ [m
+[36m@@ -432,5 +429,9 @@[m [mwindow.addEventListener('DOMContentLoaded', async () => {[m
+ });[m
+ </script>[m
+ [m
+[32m+[m[32m  <script src="/static/i18n/es.js?v=1"></script>[m
+[32m+[m[32m  <script src="/static/i18n/en.js?v=2"></script>[m
+[32m+[m[32m  <script src="/static/i18n/fr.js?v=2"></script>[m
+[32m+[m[32m  <script src="/static/i18n/core.js?v=3"></script>[m
+ </body>[m
+ </html>[m
+\ No newline at end of file[m
+[1mdiff --git a/search.html b/search.html[m
+[1mindex c2ca10e..f35ec51 100644[m
+[1m--- a/search.html[m
+[1m+++ b/search.html[m
+[36m@@ -1330,7 +1330,10 @@[m
+   <script src="/static/ai_guess/V5/16057/SMSG/SMSG_SPELL_START.js?v=24"></script>[m
+   <script src="/static/ai_guess/V5/16057/SMSG/SMSG_UPDATE_OBJECT.js?v=24"></script>[m
+   <script src="/static/ai_guess/V5/16357/SMSG/SMSG_PLAY_SPELL_VISUAL_KIT.js?v=24"></script>[m
+[31m-  <script src="/static/app.js?v=26"></script>[m
+[32m+[m[32m    <script src="/static/modules/utils.js?v=1"></script>[m
+[32m+[m[32m  <script src="/static/modules/explorer.js?v=1"></script>[m
+[32m+[m[32m  <script src="/static/modules/config_import.js?v=1"></script>[m
+[32m+[m[32m  <script src="/static/modules/stats_dups.js?v=1"></script>[m
+   <script src="/static/duplicates_ui.js?v=2"></script>[m
+   <script src="/static/errors_modal.js?v=47"></script>[m
+ <script id="owner-role-check">[m
+[36m@@ -1590,11 +1593,6 @@[m [mwindow.addEventListener('DOMContentLoaded', () => {[m
+   }[m
+ });[m
+ </script>[m
+[31m-[m
+[31m-  <script src="/static/i18n_dict.js?v=10"></script>[m
+[31m-  <script src="/static/i18n_es.js?v=10"></script>[m
+[31m-  <script src="/static/i18n.js?v=12"></script>[m
+[31m-  <script src="/static/i18n_extra.js?v=16"></script>[m
+   <script src="/static/junk_tool.js"></script>[m
+   <script src="/static/analyze_tool.js"></script>[m
+   <script src="/static/nav_menu.js"></script>[m
+[36m@@ -1691,6 +1689,10 @@[m [masync function openCurrentSniffFolder() {[m
+     }[m
+   });[m
+   </script>[m
+[32m+[m[32m  <script src="/static/i18n/es.js?v=1"></script>[m
+[32m+[m[32m  <script src="/static/i18n/en.js?v=2"></script>[m
+[32m+[m[32m  <script src="/static/i18n/fr.js?v=2"></script>[m
+[32m+[m[32m  <script src="/static/i18n/core.js?v=3"></script>[m
+ </body>[m
+ </html>[m
+ [m
+[1mdiff --git a/upload.html b/upload.html[m
+[1mindex 39bd5c7..25ad080 100644[m
+[1m--- a/upload.html[m
+[1m+++ b/upload.html[m
+[36m@@ -235,15 +235,16 @@[m [mfetch("/api/auth/status").then(r => r.json()).then(d => {[m
+     });[m
+   }[m
+ });[m
+[31m-</script>  <script src="/static/i18n_dict.js?v=10"></script>[m
+[31m-  <script src="/static/i18n_es.js?v=10"></script>[m
+[31m-  <script src="/static/i18n.js?v=12"></script>[m
+[31m-  <script src="/static/i18n_extra.js?v=15"></script>[m
+[32m+[m[32m</script>[m
+   <script src="/static/nav_menu.js"></script>[m
+   <script src="/static/guest_guard.js?v=10"></script>[m
+ [m
+ [m
+ [m
+[32m+[m[32m  <script src="/static/i18n/es.js?v=1"></script>[m
+[32m+[m[32m  <script src="/static/i18n/en.js?v=2"></script>[m
+[32m+[m[32m  <script src="/static/i18n/fr.js?v=2"></script>[m
+[32m+[m[32m  <script src="/static/i18n/core.js?v=3"></script>[m
+ </body>[m
+ </html>[m
+ [m

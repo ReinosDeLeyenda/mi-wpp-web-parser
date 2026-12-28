@@ -287,7 +287,7 @@
         overlay = document.createElement("div");
         overlay.id = "wpp-ai-export-spinner";
         overlay.style.cssText = "position:fixed;inset:0;background:rgba(13,17,23,0.82);z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#d2a8ff;font-family:sans-serif;";
-        overlay.innerHTML = `<div style="width:46px;height:46px;border:4px solid rgba(163,113,247,0.25);border-top-color:#a371f7;border-radius:50%;animation:wppSpin 0.85s linear infinite;margin-bottom:14px;"></div><div id="wpp-ai-spinner-txt" style="font-size:15px;font-weight:600;">Extrayendo y decodificando todos los opcodes adivinados...</div><style>@keyframes wppSpin{to{transform:rotate(360deg)}}</style>`;
+        overlay.innerHTML = `<div style="width:46px;height:46px;border:4px solid rgba(163,113,247,0.25);border-top-color:#a371f7;border-radius:50%;animation:wppSpin 0.85s linear infinite;margin-bottom:14px;"></div><div id="wpp-ai-spinner-txt" style="font-size:15px;font-weight:600;">${window._t ? _t('Extrayendo y decodificando todos los opcodes adivinados...') : 'Extrayendo y decodificando todos los opcodes adivinados...'}</div><style>@keyframes wppSpin{to{transform:rotate(360deg)}}</style>`;
         document.body.appendChild(overlay);
       }
       overlay.style.display = "flex";

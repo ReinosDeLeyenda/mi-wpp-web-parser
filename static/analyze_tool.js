@@ -3,7 +3,7 @@ async function loadAnalyzeSniffsPanel() {
   const subEl = document.getElementById('analyze-summary-sub');
   if (!listEl) return;
 
-  listEl.innerHTML = '<div style="color:#8b949e;padding:10px;">Buscando sniffs dañados, corruptos y con errores...</div>';
+  listEl.innerHTML = '<div style="color:#8b949e;padding:10px;">' + (window._t ? _t('Buscando sniffs dañados, corruptos y con errores...') : 'Buscando sniffs dañados, corruptos y con errores...') + '</div>';
 
   try {
     const [statsRes, corrRes] = await Promise.all([

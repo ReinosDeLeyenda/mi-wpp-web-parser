@@ -1,4 +1,49 @@
 (function () {
+
+  function getCfgTabTexts() {
+    const lang = (window.WPP_I18N && window.WPP_I18N.current) || localStorage.getItem('wpp_lang') || 'es';
+    const dict = {
+      es: {
+        routes: '📁 Rutas y Rendimiento',
+        notifs: '🔔 Notificaciones',
+        openPath: '📂 Abrir Ruta',
+        openPathTitle: 'Abrir la carpeta de sniffs configurada en el explorador'
+      },
+      en: {
+        routes: '📁 Paths & Performance',
+        notifs: '🔔 Notifications',
+        openPath: '📂 Open Path',
+        openPathTitle: 'Open the configured sniffs folder in file explorer'
+      },
+      fr: {
+        routes: '📁 Chemins et Performances',
+        notifs: '🔔 Notifications',
+        openPath: '📂 Ouvrir le dossier',
+        openPathTitle: 'Ouvrir le dossier des sniffs configuré dans l’explorateur'
+      }
+    };
+    return dict[lang] || dict.es;
+  }
+
+  function syncCfgSubtabsLanguage() {
+    const t = getCfgTabTexts();
+    const bRoutes = document.getElementById('btn-subtab-routes');
+    if (bRoutes) {
+      const sp = bRoutes.querySelector('span');
+      if (sp) sp.textContent = t.routes;
+    }
+    const bNotifs = document.getElementById('btn-subtab-notifs');
+    if (bNotifs) {
+      const sp = bNotifs.querySelector('span');
+      if (sp) sp.textContent = t.notifs;
+    }
+    const bOpen = document.getElementById('btn-open-sniff-path');
+    if (bOpen) {
+      bOpen.textContent = t.openPath;
+      bOpen.title = t.openPathTitle;
+    }
+  }
+
   function setupConfigSubTabs() {
     if (typeof window.injectNotificationsPanel === 'function') window.injectNotificationsPanel();
     const cfgPanel = document.getElementById('config-panel');
@@ -35,10 +80,10 @@
     bar.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #30363d;';
     bar.innerHTML = `
       <button type="button" id="btn-subtab-routes" onclick="switchConfigSubTab('routes')" style="display:flex;align-items:center;justify-content:center;gap:10px;padding:12px 16px;border-radius:10px;border:1px solid #58a6ff;background:rgba(88,166,255,0.14);color:#e6edf3;font-size:14px;font-weight:bold;cursor:pointer;">
-        <span>📁 Rutas y Rendimiento</span>
+        <span>${getCfgTabTexts().routes}</span>
       </button>
       <button type="button" id="btn-subtab-notifs" onclick="switchConfigSubTab('notifs')" style="display:flex;align-items:center;justify-content:center;gap:10px;padding:12px 16px;border-radius:10px;border:1px solid #30363d;background:#12151c;color:#8b949e;font-size:14px;font-weight:bold;cursor:pointer;">
-        <span>🔔 Notificaciones</span>
+        <span>${getCfgTabTexts().notifs}</span>
       </button>
     `;
 
@@ -169,3 +214,5 @@
     }
   });
 })();
+
+setInterval(syncCfgSubtabsLanguage, 500);
