@@ -4,22 +4,22 @@
     const lang = (window.WPP_I18N && window.WPP_I18N.current) || localStorage.getItem('wpp_lang') || 'es';
     const dict = {
       es: {
-        routes: '📁 Rutas y Rendimiento',
-        notifs: '🔔 Notificaciones',
-        openPath: '📂 Abrir Ruta',
+        routes: '\u{1F4C1} Rutas y Rendimiento',
+        notifs: '\u{1F514} Notificaciones',
+        openPath: '\u{1F4C2} Abrir Ruta',
         openPathTitle: 'Abrir la carpeta de sniffs configurada en el explorador'
       },
       en: {
-        routes: '📁 Paths & Performance',
-        notifs: '🔔 Notifications',
-        openPath: '📂 Open Path',
+        routes: '\u{1F4C1} Paths & Performance',
+        notifs: '\u{1F514} Notifications',
+        openPath: '\u{1F4C2} Open Path',
         openPathTitle: 'Open the configured sniffs folder in file explorer'
       },
       fr: {
-        routes: '📁 Chemins et Performances',
-        notifs: '🔔 Notifications',
-        openPath: '📂 Ouvrir le dossier',
-        openPathTitle: 'Ouvrir le dossier des sniffs configuré dans l’explorateur'
+        routes: '\u{1F4C1} Chemins et Performances',
+        notifs: '\u{1F514} Notifications',
+        openPath: '\u{1F4C2} Ouvrir le dossier',
+        openPathTitle: 'Ouvrir le dossier des sniffs configur\u00E9 dans l\u2019explorateur'
       }
     };
     return dict[lang] || dict.es;

@@ -120,7 +120,7 @@ function esc(t) {
 
 
 function formatPayloadWithWowhead(raw) {
-    const wh = "https://" + "https://wowhead.com";
+    const wh = "https://wowhead.com";
     let safe = esc(raw);
     safe = safe.replace(/\b(SpellID|Spell)\b([:\s=]+)(\d{1,8})\b/gi, `$1$2<a href="${wh}/spell=$3" target="_blank" style="color:#ffab00; text-decoration:underline;">$3</a>`);
     safe = safe.replace(/\b(Entry|Creature)\b([:\s=]+)(\d{1,8})\b/gi, `$1$2<a href="${wh}/npc=$3" target="_blank" style="color:#64b5f6; text-decoration:underline;">$3</a>`);
