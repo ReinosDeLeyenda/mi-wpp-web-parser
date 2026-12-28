@@ -65,30 +65,3 @@ async function loadAnalyzeSniffsPanel() {
     listEl.innerHTML = '<div style="color:#f85149;padding:10px;">Error cargando sniffs dañados: ' + e + '</div>';
   }
 }
-
-window.addEventListener('DOMContentLoaded', () => {
-  if (typeof window.openHambSection === 'function' && !window.openHambSection._wrappedAnalyze) {
-    const _origOpenHamb = window.openHambSection;
-    window.openHambSection = function(section) {
-      const anz = document.getElementById('analyze-panel');
-      if (section === 'analyze') {
-        ['config-panel', 'stats-panel', 'duplicates-panel', 'programs-panel', 'junk-panel'].forEach(id => {
-          const el = document.getElementById(id);
-          if (el) el.classList.add('hidden');
-        });
-        if (anz) { anz.classList.remove('hidden'); anz.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-        loadAnalyzeSniffsPanel();
-        if (typeof syncPanelsVisibility === 'function') syncPanelsVisibility();
-        return;
-      }
-      if (anz) anz.classList.add('hidden');
-      return _origOpenHamb.apply(this, arguments);
-    };
-    window.openHambSection._wrappedAnalyze = true;
-  }
-
-  const p = new URLSearchParams(window.location.search);
-  if (p.get('view') === 'analyze') {
-    setTimeout(() => { if (typeof openHambSection === 'function') openHambSection('analyze'); }, 150);
-  }
-});

@@ -88,30 +88,3 @@ async function deleteAllJunkFromPanel(btn) {
     await loadJunkManager();
   }
 }
-
-window.addEventListener('DOMContentLoaded', () => {
-  if (typeof window.openHambSection === 'function' && !window.openHambSection._wrappedJunk) {
-    const _origOpenHamb = window.openHambSection;
-    window.openHambSection = function(section) {
-      const jnk = document.getElementById('junk-panel');
-      if (section === 'junk') {
-        ['config-panel', 'stats-panel', 'duplicates-panel', 'programs-panel'].forEach(id => {
-          const el = document.getElementById(id);
-          if (el) el.classList.add('hidden');
-        });
-        if (jnk) { jnk.classList.remove('hidden'); jnk.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-        loadJunkManager();
-        if (typeof syncPanelsVisibility === 'function') syncPanelsVisibility();
-        return;
-      }
-      if (jnk) jnk.classList.add('hidden');
-      return _origOpenHamb.apply(this, arguments);
-    };
-    window.openHambSection._wrappedJunk = true;
-  }
-
-  const p = new URLSearchParams(window.location.search);
-  if (p.get('view') === 'junk') {
-    setTimeout(() => { if (typeof openHambSection === 'function') openHambSection('junk'); }, 150);
-  }
-});

@@ -2,7 +2,6 @@
   let _auditData = { logins: [], failed_logins: [], sniffs: [], programs: [], sniff_downloads: [], program_downloads: [], bans: [] };
   let _activeTab = 'logins';
   let _filterText = '';
-  let _canViewAudit = false;
 
   const TAB_KEYS = ['logins', 'failed_logins', 'sniffs', 'programs', 'sniff_downloads', 'program_downloads', 'download_stats', 'bans'];
 
@@ -384,62 +383,6 @@
     } catch (_) {}
   };
 
-  async function initAuditPermissionsAndRouting() {
-    ensureAuditPanel();
-    try {
-      const res = await fetch('/api/auth/status?t=' + Date.now(), { cache: 'no-store' });
-      if (res.ok) {
-        const d = await res.json();
-        const u = (d && d.user) ? d.user : d;
-        const role = (u && u.role) ? String(u.role).toLowerCase() : '';
-        _canViewAudit = (role === 'owner' || role === 'admin');
-      }
-    } catch (_) {}
-
-    const auditTabBtn = document.getElementById('btn-tooltab-audit');
-    if (auditTabBtn && !_canViewAudit) auditTabBtn.style.display = 'none';
-
-    if (typeof window.openHambSection === 'function' && !window.openHambSection._auditWrapped) {
-      const _prevOpen = window.openHambSection;
-      window.openHambSection = function (section) {
-        document.documentElement.classList.remove('wpp-direct-view');
-        const dvStyle = document.getElementById('wpp-direct-view-style');
-        if (dvStyle) dvStyle.remove();
-
-        const ap = document.getElementById('audit-panel');
-        if (section === 'audit') {
-          if (!_canViewAudit) return;
-          ['config-panel', 'stats-panel', 'duplicates-panel', 'programs-panel', 'junk-panel', 'analyze-panel', 'notifications-panel'].forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.classList.add('hidden');
-          });
-          if (ap) { ap.classList.remove('hidden'); ap.style.display = ''; }
-          document.querySelectorAll('#tools-quick-tabs button').forEach(b => {
-            const isAud = b.id === 'btn-tooltab-audit';
-            b.style.borderColor = isAud ? '#58a6ff' : '#30363d';
-            b.style.background = isAud ? 'rgba(88,166,255,0.14)' : '#12151c';
-            b.style.color = isAud ? '#58a6ff' : '#8b949e';
-          });
-          if (typeof window.syncPanelsVisibility === 'function') window.syncPanelsVisibility();
-          window.loadServerAuditStats();
-          window.history.replaceState(null, '', '/search?view=audit');
-          return;
-        }
-        if (ap) { ap.classList.add('hidden'); ap.style.display = 'none'; }
-        const res = _prevOpen.apply(this, arguments);
-        if (typeof window.syncPanelsVisibility === 'function') window.syncPanelsVisibility();
-        return res;
-      };
-      window.openHambSection._auditWrapped = true;
-    }
-
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('view') === 'audit' && _canViewAudit) {
-      setTimeout(() => window.openHambSection('audit'), 120);
-    }
-  }
-
-  window.addEventListener('DOMContentLoaded', () => {
-    setTimeout(initAuditPermissionsAndRouting, 100);
-  });
+  window.loadAuditStats = window.loadServerAuditStats;
+  window.addEventListener('DOMContentLoaded', ensureAuditPanel);
 })();

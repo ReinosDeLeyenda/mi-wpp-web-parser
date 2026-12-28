@@ -623,6 +623,7 @@ async function loadBuildOpcodeExample(buildStr, opcodeName, kind) {
         'Opcode:  ' + d.example.opcode + ' (' + d.example.hex + ') [' + d.example.kind + ']\n' +
         '--------------------------------------------------\n' +
         d.example.packet_text;
+      window.WPP_AI_GUESS?.renderExample(exCol, buildStr, d.example);
     } else {
       exCol.textContent = 'No se pudo extraer un ejemplo de texto para ' + opcodeName + '.';
     }
