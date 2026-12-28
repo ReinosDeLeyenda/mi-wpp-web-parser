@@ -1,171 +1,250 @@
-(function () {
-  function setupConfigSubTabs() {
-    if (typeof window.injectNotificationsPanel === 'function') window.injectNotificationsPanel();
-    const cfgPanel = document.getElementById('config-panel');
-    const notifPanel = document.getElementById('notifications-panel');
-    if (!cfgPanel) return;
+let currentSubpath = '', activeImport, folderRequest;
+const configKeys = {wpp_path: 'cfg_wpp', sniffs_dir: 'cfg_sniffs', temp_dir: 'cfg_temp', workers: 'cfg_workers', max_ram_gb: 'cfg_ram'};
+const flags = ['full_text_index', 'auto_delete_verified'];
+let replaceEnabled = false;
 
-    const existingNotifs = document.getElementById('cfg-tab-notifs');
-    if (existingNotifs) {
-      if (notifPanel && !existingNotifs.contains(notifPanel)) {
-        notifPanel.classList.remove('hidden', 'panel');
-        notifPanel.style.cssText = 'margin:0;padding:0;border:none;background:transparent;box-shadow:none;';
-        existingNotifs.appendChild(notifPanel);
-      }
-      return;
+async function loadSettings() {
+    const settings = await api('/api/settings');
+    for (const [key, id] of Object.entries(configKeys)) byId(id).value = settings[key] ?? '';
+    for (const flag of flags) byId(flag).checked = Boolean(settings[flag]);
+    replaceEnabled = byId('auto_delete_verified').checked;
+    byId('save-settings').disabled = false;
+    byId('settings-result').textContent = settings.config_error || '';
+}
+
+function togglePrivacy() {
+    const visible = byId('cfg_wpp').type === 'password';
+    for (const id of ['cfg_wpp', 'cfg_sniffs', 'cfg_temp']) byId(id).type = visible ? 'text' : 'password';
+    byId('privacy-btn').textContent = visible ? 'Hide paths' : 'Show paths';
+}
+
+async function pickPath(id) {
+    try {
+        const result = await api(id === 'cfg_wpp' ? '/api/browse-file' : '/api/browse-folder');
+        if (result.path) byId(id).value = result.path;
+    } catch (err) { showToast(err.message, 'error'); }
+}
+
+function postJSON(url, data) {
+    return api(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+}
+
+byId('server-config').onsubmit = async event => {
+    event.preventDefault();
+    const settings = {};
+    for (const [key, id] of Object.entries(configKeys)) {
+        settings[key] = byId(id).type === 'number' ? byId(id).valueAsNumber : byId(id).value;
     }
-
-    const routesWrapper = document.createElement('div');
-    routesWrapper.id = 'cfg-tab-routes';
-    while (cfgPanel.firstChild) {
-      routesWrapper.appendChild(cfgPanel.firstChild);
+    for (const flag of flags) settings[flag] = byId(flag).checked;
+    if (settings.auto_delete_verified && !replaceEnabled &&
+        !confirm(translate('Allow replacement of standalone SQLite files after verified archival?'))) {
+        byId('auto_delete_verified').checked = false;
+        return;
     }
+    byId('save-settings').disabled = true;
+    try {
+        await postJSON('/api/settings', settings);
+        replaceEnabled = settings.auto_delete_verified;
+        byId('settings-result').textContent = 'Settings saved. Open Import to index your captures.';
+    } catch (err) {
+        byId('settings-result').textContent = err.message;
+    } finally { byId('save-settings').disabled = false; }
+};
 
-    const notifsWrapper = document.createElement('div');
-    notifsWrapper.id = 'cfg-tab-notifs';
-    notifsWrapper.style.display = 'none';
-    if (notifPanel) {
-      notifPanel.classList.remove('hidden', 'panel');
-      notifPanel.style.cssText = 'margin:0;padding:0;border:none;background:transparent;box-shadow:none;';
-      notifsWrapper.appendChild(notifPanel);
+function confirmShutdown() {
+    if (confirm(translate('Shut down the server after active imports finish?'))) triggerSafeShutdown();
+}
+
+function configureGitHub(auth) {
+    const form = byId('github-form');
+    byId('callback-url').textContent = location.origin + '/api/auth/github/callback';
+    function showStatus(state) {
+        byId('github-status').textContent = state.github_enabled ? 'GitHub sign-in enabled' : 'GitHub sign-in disabled';
     }
-
-    const bar = document.createElement('div');
-    bar.id = 'cfg-subtabs-bar';
-    bar.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #30363d;';
-    bar.innerHTML = `
-      <button type="button" id="btn-subtab-routes" onclick="switchConfigSubTab('routes')" style="display:flex;align-items:center;justify-content:center;gap:10px;padding:12px 16px;border-radius:10px;border:1px solid #58a6ff;background:rgba(88,166,255,0.14);color:#e6edf3;font-size:14px;font-weight:bold;cursor:pointer;">
-        <span>📁 Rutas y Rendimiento</span>
-      </button>
-      <button type="button" id="btn-subtab-notifs" onclick="switchConfigSubTab('notifs')" style="display:flex;align-items:center;justify-content:center;gap:10px;padding:12px 16px;border-radius:10px;border:1px solid #30363d;background:#12151c;color:#8b949e;font-size:14px;font-weight:bold;cursor:pointer;">
-        <span>🔔 Notificaciones</span>
-      </button>
-    `;
-
-    cfgPanel.appendChild(bar);
-    cfgPanel.appendChild(routesWrapper);
-    cfgPanel.appendChild(notifsWrapper);
-  }
-
-  window.switchConfigSubTab = function (tab) {
-    setupConfigSubTabs();
-    const tBar = document.getElementById('tools-quick-tabs');
-    if (tBar) { tBar.classList.add('hidden'); tBar.style.setProperty('display', 'none', 'important'); }
-    const rWrap = document.getElementById('cfg-tab-routes');
-    const nWrap = document.getElementById('cfg-tab-notifs');
-    const bRoutes = document.getElementById('btn-subtab-routes');
-    const bNotifs = document.getElementById('btn-subtab-notifs');
-    if (!rWrap || !nWrap) return;
-
-    if (tab === 'notifs') {
-      rWrap.style.display = 'none';
-      nWrap.style.display = 'block';
-      if (bRoutes) { bRoutes.style.borderColor = '#30363d'; bRoutes.style.background = '#12151c'; bRoutes.style.color = '#8b949e'; }
-      if (bNotifs) { bNotifs.style.borderColor = '#58a6ff'; bNotifs.style.background = 'rgba(88,166,255,0.14)'; bNotifs.style.color = '#e6edf3'; }
-      if (typeof window.loadNotificationsConfig === 'function') window.loadNotificationsConfig();
-      window.history.replaceState(null, '', '/search?view=notifications');
-    } else {
-      nWrap.style.display = 'none';
-      rWrap.style.display = 'block';
-      if (bNotifs) { bNotifs.style.borderColor = '#30363d'; bNotifs.style.background = '#12151c'; bNotifs.style.color = '#8b949e'; }
-      if (bRoutes) { bRoutes.style.borderColor = '#58a6ff'; bRoutes.style.background = 'rgba(88,166,255,0.14)'; bRoutes.style.color = '#e6edf3'; }
-      window.history.replaceState(null, '', '/search?view=config');
+    showStatus(auth);
+    async function save(values) {
+        try {
+            const state = await postJSON('/api/auth/github/config', values);
+            form.reset();
+            showStatus(state);
+        } catch (err) {
+            byId('github-status').textContent = err.message;
+        }
     }
-  };
+    form.onsubmit = event => {
+        event.preventDefault();
+        save(Object.fromEntries(new FormData(form)));
+    };
+    byId('github-disable').onclick = () => {
+        if (confirm(translate('Remove the stored GitHub credentials?'))) save({client_id: '', client_secret: ''});
+    };
+}
 
-  function openNotificationsDirect() {
-    setupConfigSubTabs();
-    ['stats-panel', 'duplicates-panel', 'programs-panel', 'junk-panel', 'analyze-panel'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.classList.add('hidden');
-    });
-    const cfgPanel = document.getElementById('config-panel');
-    if (cfgPanel) {
-      cfgPanel.classList.remove('hidden');
-      cfgPanel.style.display = 'block';
-    }
-    switchConfigSubTab('notifs');
-    if (typeof syncPanelsVisibility === 'function') syncPanelsVisibility();
-  }
+async function openCurrentSniffFolder() {
+    try { await postJSON('/api/open-sniffs-folder', {subpath: currentSubpath}); }
+    catch (err) { showToast(err.message, 'error'); }
+}
 
-  window.addEventListener('DOMContentLoaded', () => {
-    setupConfigSubTabs();
-    const p = new URLSearchParams(window.location.search);
-    const v = p.get('view');
-    if (v === 'notifications') {
-      openNotificationsDirect();
-    }
+function updateSelectionUI() {
+    const selected = document.querySelectorAll('.item-chk:checked').length;
+    const button = byId('btn-parse-selected');
+    button.disabled = !selected;
+    button.textContent = translate('Import selected ({count})', {count: selected});
+}
 
-    setTimeout(() => {
-      setupConfigSubTabs();
-      if (typeof window.openHambSection === 'function' && !window.openHambSection._wrappedCfgTabs) {
-        const _orig = window.openHambSection;
-        window.openHambSection = function (section) {
-          if (section === 'notifications') {
-            openNotificationsDirect();
+async function loadLocalSniffs(subpath = currentSubpath) {
+    folderRequest?.abort();
+    const {signal} = folderRequest = new AbortController();
+    currentSubpath = subpath;
+    const list = byId('local-sniffs-list');
+    list.textContent = 'Loading…';
+    try {
+        const [data, meta] = await Promise.all([api('/api/local-sniffs?subpath=' + encodeURIComponent(subpath), {signal}), getVersions()]);
+        if (signal.aborted) return;
+        if (data.error) {
+            list.textContent = 'Capture folder unavailable. Check the server settings.';
             return;
-          }
-          if (section === 'config' || section === 'import') {
-            _orig.call(this, section);
-            switchConfigSubTab('routes');
-            return;
-          }
-          return _orig.apply(this, arguments);
+        }
+        list.innerHTML = `<div class="heading">
+            <label class="check"><input type="checkbox">Select all</label>
+            <strong data-raw></strong><button id="btn-parse-selected" disabled onclick="parseSelected(this)">Import selected</button></div>`;
+        const toolbar = list.firstElementChild;
+        toolbar.querySelector('strong').textContent = subpath || translate('Library root');
+        toolbar.querySelector('input').onchange = event => {
+            list.querySelectorAll('.item-chk').forEach(box => box.checked = event.target.checked);
+            updateSelectionUI();
         };
-        window.openHambSection._wrappedCfgTabs = true;
-      }
-    }, 50);
-  });
+        if (subpath) {
+            const up = document.createElement('button');
+            up.textContent = 'Parent folder';
+            up.onclick = () => loadLocalSniffs(subpath.split(/[\\/]/).slice(0, -1).join('/'));
+            toolbar.prepend(up);
+        }
+        function makeRow(file, path) {
+            const row = document.createElement('div');
+            row.className = 'sniff-item';
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.className = 'item-chk';
+            box.value = path;
+            box.ariaLabel = file.name;
+            box.dataset.raw = '';
+            box.onchange = updateSelectionUI;
+            row.append(box);
+            list.append(row);
+            return row;
+        }
+        for (const folder of data.folders) {
+            const row = makeRow(folder, folder.rel_path);
+            const link = document.createElement('button');
+            link.dataset.raw = '';
+            link.textContent = '▸ ' + folder.name;
+            link.onclick = () => loadLocalSniffs(folder.rel_path);
+            row.append(link, translate('{done} of {count} indexed', {done: folder.imported_count, count: folder.items_count}));
+            if (folder.extra_in_archives) row.append(translate('Additional archive entries: {count}', {count: folder.extra_in_archives}));
+        }
+        for (const file of data.files) {
+            const row = makeRow(file, file.filename);
+            const name = document.createElement('span');
+            name.dataset.raw = '';
+            name.textContent = [file.name, file.size_mb + ' MB', file.archive_summary].filter(Boolean).join(' · ');
+            row.append(name);
+            if (file.file_id) {
+                const expansion = document.createElement('select');
+                expansion.ariaLabel = translate('Expansion');
+                for (const exp of meta.expansions) expansion.add(new Option(translate(exp.name), exp.id));
+                expansion.value = file.expansion;
+                expansion.onchange = async () => {
+                    try {
+                        await api('/api/files/' + file.file_id + '/expansion?expansion=' + encodeURIComponent(expansion.value), {method:'PATCH'});
+                        file.expansion = expansion.value;
+                    } catch (err) {
+                        expansion.value = file.expansion;
+                        showToast(err.message, 'error');
+                    }
+                };
+                const remove = document.createElement('button');
+                remove.className = 'danger';
+                remove.textContent = 'Remove from index';
+                remove.onclick = async () => {
+                    if (!confirm(translate('Remove {name} from the index? The file will stay on disk.', {name: file.filename}))) return;
+                    try {
+                        await api('/api/files/' + file.file_id, {method: 'DELETE'});
+                        loadLocalSniffs();
+                    } catch (err) { showToast(err.message, 'error'); }
+                };
+                row.append(expansion, remove);
+            }
+            const parse = document.createElement('button');
+            parse.textContent = file.imported ? 'Reimport' : 'Import';
+            parse.onclick = () => importCaptures(parse, '/api/parse?filename=' + encodeURIComponent(file.filename));
+            row.append(parse);
+        }
+        if (!data.files.length && !data.folders.length) list.append(translate('No supported captures in this folder.'));
+    } catch (err) { if (!signal.aborted) list.textContent = err.message; }
+}
 
-  function syncConfigCleanState() {
-    const cfg = document.getElementById('config-panel');
-    if (!cfg || cfg.classList.contains('hidden')) return;
+async function cancelParse(button) {
+    button.disabled = true;
+    try { await api('/api/cancel-parse', {method:'POST'}); }
+    catch (err) { button.disabled = false; showToast(err.message, 'error'); }
+}
 
-    // 1. Ocultar siempre la barra de herramientas si Configuracion/Importacion esta visible
-    const tBar = document.getElementById('tools-quick-tabs');
-    if (tBar) {
-      tBar.classList.add('hidden');
-      tBar.style.setProperty('display', 'none', 'important');
+async function refreshProgress(signal) {
+    try {
+        const state = await api('/api/progress', {signal});
+        if (signal.aborted || !state.total) return;
+        const percent = Math.min(99, Math.max(0, Math.round((state.current - 1 + (state.sub_pct || 0)) * 100 / state.total)));
+        byId('progress-text').textContent = state.current_file;
+        byId('progress-counter').textContent = `${state.current} / ${state.total} (${percent}%)`;
+        byId('progress-fill').style.width = percent + '%';
+    } catch (err) {
+        if (!signal.aborted) byId('progress-text').textContent = err.message;
+    } finally {
+        if (!signal.aborted) activeImport.timer = setTimeout(() => refreshProgress(signal), 1000);
     }
+}
 
-    // 2. Asegurar boton Open Path / Abrir Ruta junto a Parse Selected
-    if (!document.getElementById('btn-open-sniff-path')) {
-      const parseSelBtn = Array.from(cfg.querySelectorAll('button')).find(b =>
-        /Parsear Seleccionados|Parse Selected|Analyser la sélection/i.test(b.textContent || '')
-      );
-      if (parseSelBtn && parseSelBtn.parentElement) {
-        const btn = document.createElement('button');
-        btn.id = 'btn-open-sniff-path';
-        btn.type = 'button';
-        btn.className = 'secondary';
-        btn.style.cssText = 'border-color:#58a6ff;color:#58a6ff;font-weight:bold;';
-        const lang = (window.WPP_I18N && window.WPP_I18N.current) || 'es';
-        btn.textContent = lang === 'en' ? '📂 Open Path' : (lang === 'fr' ? '📂 Ouvrir le Chemin' : '📂 Abrir Ruta');
-        btn.onclick = () => {
-          const pathText = (document.getElementById('local-sniffs-path')?.textContent || '');
-          let sub = '';
-          const m = pathText.match(/(?:Raiz|Root|Racine)[^\\\/]*[\\\/](.+)$/i);
-          if (m && m[1]) {
-            sub = m[1].split(/[\\\/]/).map(s => s.trim()).filter(Boolean).join('/');
-          } else if (window._currentLocalSubdir) {
-            sub = window._currentLocalSubdir;
-          }
-          fetch('/api/open-sniffs-folder', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ subpath: sub })
-          });
-        };
-        parseSelBtn.parentElement.insertBefore(btn, parseSelBtn.nextSibling);
-      }
+async function importCaptures(button, url, body) {
+    if (activeImport) return;
+    const {signal} = activeImport = new AbortController();
+    button.disabled = true;
+    byId('parse-summary-box').classList.add('hidden');
+    byId('parse-progress-box').classList.remove('hidden');
+    byId('progress-text').textContent = 'Preparing import…';
+    byId('btn-cancel-parse').disabled = false;
+    byId('progress-fill').style.width = '0%';
+    byId('progress-counter').textContent = '';
+    activeImport.timer = setTimeout(() => refreshProgress(signal), 1000);
+    try {
+        const data = body ? await postJSON(url, body) : await api(url, {method:'POST'});
+        byId('parse-summary-box').classList.remove('hidden');
+        byId('parse-summary-stats').textContent = [
+            translate(data.cancelled ? 'Import interrupted' : 'Import complete'),
+            translate('{count} files', {count:data.files_processed}),
+            translate('Packets: {count}', {count:data.packets_imported?.toLocaleString()}),
+            translate('Skipped: {count}', {count:data.skipped_existing || 0}),
+            translate('Errors: {count}', {count:data.errors?.length || 0}),
+            data.elapsed_seconds + ' s'
+        ].join(' · ');
+        byId('parse-summary-details').textContent = [...(data.errors || []), ...(data.processed_files || [])].join('\n');
+        await loadLocalSniffs();
+    } catch (err) { showToast(err.message, 'error'); }
+    finally {
+        clearTimeout(activeImport.timer);
+        activeImport.abort();
+        activeImport = null;
+        byId('parse-progress-box').classList.add('hidden');
+        button.disabled = false;
     }
-  }
+}
 
-  window.addEventListener('DOMContentLoaded', () => {
-    const cfg = document.getElementById('config-panel');
-    if (cfg) {
-      new MutationObserver(syncConfigCleanState).observe(cfg, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
-      syncConfigCleanState();
-    }
-  });
-})();
+function parseSelected(button) {
+    const paths = Array.from(document.querySelectorAll('.item-chk:checked'), box => box.value);
+    if (paths.length) importCaptures(button, '/api/parse-selected', {paths});
+}
+
+function parseAll(onlyNew, button) {
+    if (!onlyNew && !confirm(translate('Reimport all captures in this folder?'))) return;
+    importCaptures(button, '/api/parse-all?' + new URLSearchParams({only_new: onlyNew, subpath: currentSubpath}));
+}
