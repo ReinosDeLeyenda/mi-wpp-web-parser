@@ -441,7 +441,10 @@ function formatPayloadWithWowhead(raw) {
 function prevPage() { if (currentOffset >= limit) loadPackets(currentOffset - limit); }
 function nextPage() { loadPackets(currentOffset + limit); }
 async function shutdownServer() { if (!confirm('Cerrar el servidor web?')) return; try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) {} document.body.innerHTML = 'Servidor cerrado. Ya puedes cerrar esta pestana.'; }
-renderExpansions();
+const _initView = new URLSearchParams(window.location.search).get('view');
+if (!_initView || _initView === 'search') {
+  renderExpansions();
+}
 
 
 
@@ -673,14 +676,14 @@ async function loadGlobalStats() {
         }
         box.innerHTML = `
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:14px;">
-                <div style="background:#12151c; padding:10px; border-radius:6px; border:1px solid #2c303a;"><div style="color:#888; font-size:11px;">Sniffs en Disco</div><strong style="font-size:18px; color:#fff;">${d.total_disk_files.toLocaleString()}</strong></div>
-                <div style="background:#12151c; padding:10px; border-radius:6px; border:1px solid #2e7d32;"><div style="color:#81c784; font-size:11px;">Parseados OK</div><strong style="font-size:18px; color:#81c784;">${d.parsed_files.toLocaleString()}</strong></div>
+                <div style="background:#12151c; padding:10px; border-radius:6px; border:1px solid #2c303a;"><div style="color:#888; font-size:11px;">${window._t ? _t('Sniffs en Disco') : 'Sniffs en Disco'}</div><strong style="font-size:18px; color:#fff;">${d.total_disk_files.toLocaleString()}</strong></div>
+                <div style="background:#12151c; padding:10px; border-radius:6px; border:1px solid #2e7d32;"><div style="color:#81c784; font-size:11px;">${window._t ? _t('Parseados OK') : 'Parseados OK'}</div><strong style="font-size:18px; color:#81c784;">${d.parsed_files.toLocaleString()}</strong></div>
                 <div style="background:#12151c; padding:10px; border-radius:6px; border:1px solid #ef5350;"><div style="color:#ff8a80; font-size:11px;">${window._t ? _t('Con Errores') : 'Con Errores'}</div><strong style="font-size:18px; color:#ff8a80;">${d.error_files.toLocaleString()}</strong></div>
             </div>
             <div style="background:#12151c; padding:12px; border-radius:6px; border:1px solid #2c303a;">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-                    <span style="color:#f8b700; font-weight:bold;">Desglose de Paquetes Procesados por WPP (Total: ${pk.total.toLocaleString()})</span>
-                    <button type="button" class="secondary" style="padding:4px 10px; font-size:12px; border-color:#f8b700; color:#f8b700;" onclick="window.location.href='/api/export-unparsed'">Exportar Opcodes No Parseados (.txt)</button>
+                    <span style="color:#f8b700; font-weight:bold;">${window._t ? _t('Desglose de Paquetes Procesados por WPP') : 'Desglose de Paquetes Procesados por WPP'} (Total: ${pk.total.toLocaleString()})</span>
+                    <button type="button" class="secondary" style="padding:4px 10px; font-size:12px; border-color:#f8b700; color:#f8b700;" onclick="window.location.href='/api/export-unparsed'">${window._t ? _t('Exportar Opcodes No Parseados (.txt)') : 'Exportar Opcodes No Parseados (.txt)'}</button>
                 </div>
                 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:8px; font-family:monospace; font-size:12px;">
                     <div style="color:#81c784;">${window._t ? _t('Correctos:') : 'Correctos:'} <strong>${pk.ok.toLocaleString()}</strong> (${pk.ok_pct}%)</div>

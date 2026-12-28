@@ -147,6 +147,11 @@
   "ui.upload_formats": "Acepta .pkt, .txt (parseado por WPP), .awps, .sqlite, .7z, .zip, .gz, .rar • Mínimo 100 paquetes • Rechaza SQL, imágenes, vídeos y links",
   "ui.upload_rule1": "• Comprimidos con .7z se conservan en su formato original",
   "ui.upload_rule2": "• Comprimidos con .zip / .rar / .gz se extraen y recomprimen a .7z",
-  "ui.upload_rule3": "• Archivos .pkt, .txt, .awps o .sqlite sueltos se comprimen automáticamente a .7z"
+  "ui.upload_rule3": "• Archivos .pkt, .txt, .awps o .sqlite sueltos se comprimen automáticamente a .7z",
+  "ui.g_threads": "Hilos activos:",
+  "ui.g_max": "Máximo:",
+  "ui.g_parsed": "Parseados:",
+  "ui.g_partial": "Errores parciales:",
+  "ui.g_unparsed": "Sin parsear:"
 });
 })();

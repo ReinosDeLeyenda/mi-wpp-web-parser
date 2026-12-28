@@ -456,8 +456,8 @@ function renderBuildOpcodesTable() {
       '<thead><tr style="border-bottom:1px solid #30363d;color:#8b949e;font-size:11px;user-select:none;">' +
         '<th class="bop-sort-th" data-key="opcode" style="text-align:left;padding:5px;cursor:pointer;">Opcode' + arrow('opcode') + '</th>' +
         '<th class="bop-sort-th" data-key="skipped" style="text-align:right;padding:5px;cursor:pointer;color:#d29922;">Skipped' + arrow('skipped') + '</th>' +
-        '<th class="bop-sort-th" data-key="errors" style="text-align:right;padding:5px;cursor:pointer;color:#f85149;">' + (window._t ? _t('Errores') : 'Errores') + ' + arrow('errors') + '</th>' +
-        '<th class="bop-sort-th" data-key="no_struct" style="text-align:right;padding:5px;cursor:pointer;color:#a371f7;">' + (window._t ? _t('Sin Est.') : 'Sin Est.') + ' + arrow('no_struct') + '</th>' +
+        '<th class="bop-sort-th" data-key="errors" style="text-align:right;padding:5px;cursor:pointer;color:#f85149;">' + (window._t ? _t('Errores') : 'Errores') + arrow('errors') + '</th>' +
+        '<th class="bop-sort-th" data-key="no_struct" style="text-align:right;padding:5px;cursor:pointer;color:#a371f7;">' + (window._t ? _t('Sin Est.') : 'Sin Est.') + arrow('no_struct') + '</th>' +
       '</tr></thead>' +
       '<tbody>' + rowsHtml + '</tbody>' +
     '</table>';
@@ -517,7 +517,7 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
         '<h3 style="margin:0;font-size:17px;color:#58a6ff;">' + (window._t ? _t('Opcodes con Skipped, Errores y Sin Estructura') : 'Opcodes con Skipped, Errores y Sin Estructura') + ' — Build ' + buildStr + '</h3>' +
         '<div style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap;">' +
-            '<button id="btn-toggle-hide-aiguess" class="secondary" style="padding:4px 9px;font-size:12px;border-color:#8b949e;color:#c9d1d9;white-space:nowrap;" title="' + (window._t ? _t('Ocultar opcodes que ya tienen archivo en AI Guess') : 'Ocultar opcodes que ya tienen archivo en AI Guess') + '">👁️ ' + (window._t ? _t('Ocultar AI Guess') : 'Ocultar AI Guess') + '</button>' +
+            '<button id="btn-toggle-hide-aiguess" class="secondary" style="padding:4px 9px;font-size:12px;border-color:#8b949e;color:#c9d1d9;white-space:nowrap;" title="\' + (window._t ? _t(\'Ocultar opcodes que ya tienen archivo en AI Guess\') : \'Ocultar opcodes que ya tienen archivo en AI Guess\') + \'">👁️ ' + (window._t ? _t('Ocultar AI Guess') : 'Ocultar AI Guess') + '</button>' +
             '<select id="sel-export-build-examples" style="padding:4px 8px;font-size:12px;width:auto;max-width:128px;background:#161b22;border:1px solid #3fb950;color:#3fb950;font-weight:bold;border-radius:6px;cursor:pointer;outline:none;">' +
                 '<option value="">📥 Exportar ▾</option>' +
                 '<option value="5">5 ejemplos por opcode (.txt)</option>' +

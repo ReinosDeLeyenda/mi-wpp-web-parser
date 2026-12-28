@@ -139,3 +139,165 @@
 
 
 
+
+
+  
+  // Enrutador unificado para URL (?view=...) y Menu Hamburguesa
+  (function () {
+    const PANEL_MAP = {
+      stats: 'stats-panel',
+      dups: 'duplicates-panel',
+      duplicates: 'duplicates-panel',
+      junk: 'junk-panel',
+      analyze: 'analyze-panel',
+      audit: 'audit-panel',
+      config: 'config-panel',
+      import: 'config-panel',
+      programs: 'programs-panel'
+    };
+    const ALL_PANELS = ['stats-panel', 'duplicates-panel', 'junk-panel', 'analyze-panel', 'audit-panel', 'config-panel', 'programs-panel', 'notifications-panel'];
+    const TOOL_KEYS = ['stats', 'dups', 'junk', 'analyze', 'audit'];
+
+    function clearDirectViewLock() {
+      document.documentElement.classList.remove('wpp-direct-view');
+      const st = document.getElementById('wpp-direct-view-style');
+      if (st) st.remove();
+    }
+
+    function findSearchBox() {
+      const hv = document.getElementById('home-view');
+      const sInp = document.getElementById('search');
+      if (!hv || !sInp) return null;
+      let box = sInp;
+      while (box.parentElement && !box.parentElement.contains(hv)) {
+        box = box.parentElement;
+      }
+      return (box !== hv && !box.contains(hv)) ? box : null;
+    }
+
+    function hideSearchViews() {
+      ['home-view', 'explorer-view'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) { el.classList.add('hidden'); el.style.setProperty('display', 'none', 'important'); }
+      });
+      const sb = findSearchBox();
+      if (sb) { sb.classList.add('hidden'); sb.style.setProperty('display', 'none', 'important'); }
+    }
+
+    function showSearchViews() {
+      const sb = findSearchBox();
+      if (sb) { sb.classList.remove('hidden'); sb.style.removeProperty('display'); }
+      const home = document.getElementById('home-view');
+      if (home) { home.classList.remove('hidden'); home.style.removeProperty('display'); }
+    }
+
+    window.switchWppSection = function (section) {
+      clearDirectViewLock();
+
+      if (!section || section === 'search') {
+        ALL_PANELS.forEach(pid => {
+          const el = document.getElementById(pid);
+          if (el) { el.classList.add('hidden'); el.style.setProperty('display', 'none', 'important'); }
+        });
+        const bar = document.getElementById('tools-quick-tabs');
+        if (bar) bar.style.setProperty('display', 'none', 'important');
+        showSearchViews();
+        try { window.history.replaceState(null, '', '/search'); } catch (e) {}
+        return;
+      }
+
+      if (section === 'audit') {
+        if (!document.getElementById('audit-panel') && typeof window.loadServerAuditStats === 'function') {
+          try { window.loadServerAuditStats(); } catch (e) {}
+        }
+      }
+
+      const targetId = PANEL_MAP[section];
+      if (!targetId) return;
+
+      hideSearchViews();
+
+      ALL_PANELS.forEach(pid => {
+        const el = document.getElementById(pid);
+        if (!el) return;
+        if (pid === targetId) {
+          el.classList.remove('hidden');
+          el.style.setProperty('display', 'block', 'important');
+        } else {
+          el.classList.add('hidden');
+          el.style.setProperty('display', 'none', 'important');
+        }
+      });
+
+      const normKey = (section === 'duplicates') ? 'dups' : (section === 'import' ? 'config' : section);
+      const isTool = TOOL_KEYS.includes(normKey);
+      const bar = document.getElementById('tools-quick-tabs');
+      if (bar) {
+        bar.classList.toggle('hidden', !isTool);
+        bar.style.setProperty('display', isTool ? 'grid' : 'none', 'important');
+      }
+
+      document.querySelectorAll('#tools-quick-tabs button').forEach(b => {
+        const active = b.id === 'btn-tooltab-' + normKey;
+        b.style.background = active ? 'rgba(88,166,255,0.16)' : '#12151c';
+        b.style.borderColor = active ? '#58a6ff' : '#30363d';
+        b.style.color = active ? '#ffffff' : '#8b949e';
+      });
+
+      const urlView = (normKey === 'dups') ? 'duplicates' : normKey;
+      try { window.history.replaceState(null, '', '/search?view=' + urlView); } catch (e) {}
+
+      if (normKey === 'stats' && typeof window.toggleStatsModal === 'function') {
+        const sp = document.getElementById('stats-panel');
+        if (sp) { sp.classList.remove('hidden'); sp.style.setProperty('display', 'block', 'important'); }
+        const sc = document.getElementById('stats-content');
+        if (sc && (!sc.innerHTML.trim() || sc.innerHTML.includes('Calculando') || sc.innerHTML.includes('Calculating'))) {
+          window.toggleStatsModal();
+          setTimeout(() => {
+            if (sp) { sp.classList.remove('hidden'); sp.style.setProperty('display', 'block', 'important'); }
+            hideSearchViews();
+          }, 50);
+        }
+      } else if (normKey === 'dups' && typeof window.checkDuplicates === 'function') {
+        window.checkDuplicates();
+      } else if (normKey === 'junk' && typeof window.scanJunkFiles === 'function') {
+        window.scanJunkFiles();
+      } else if (normKey === 'analyze' && typeof window.scanAnalyzeSniffs === 'function') {
+        window.scanAnalyzeSniffs();
+      } else if (normKey === 'audit' && typeof window.loadServerAuditStats === 'function') {
+        window.loadServerAuditStats();
+      } else if (normKey === 'config' && typeof window.loadSettings === 'function') {
+        window.loadSettings();
+      }
+    };
+
+    window.openHambSection = function (section) {
+      window.switchWppSection(section);
+    };
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('#tools-quick-tabs button');
+      if (!btn || !btn.id.startsWith('btn-tooltab-')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const key = btn.id.replace('btn-tooltab-', '');
+      window.switchWppSection(key);
+    }, true);
+
+    function initFromUrl() {
+      const v = new URLSearchParams(window.location.search).get('view');
+      if (v && PANEL_MAP[v]) {
+        window.switchWppSection(v);
+        if (v === 'audit') {
+          setTimeout(() => window.switchWppSection('audit'), 250);
+          setTimeout(() => window.switchWppSection('audit'), 650);
+        }
+      }
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initFromUrl);
+    } else {
+      initFromUrl();
+    }
+  })();
