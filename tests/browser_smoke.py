@@ -20,11 +20,15 @@ def exercise(browser, url, work, screenshots):
     page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(url + "/") else r.abort())
     errors, guesses = [], []
     page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("requestfailed", lambda r: errors.append((r.url, r.failure))
+            if r.url == url + "/api/auth/status" else None)
     page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
     page.on("request", lambda r: guesses.append(r.url) if "/ai_guess/" in r.url else None)
 
     def check(label):
+        page.wait_for_selector("body[data-role]")
         page.wait_for_timeout(300)
+        assert not page.inner_text("#site-error").strip(), (label, page.inner_text("#site-error"))
         for width, height in [(1366, 768), (390, 844)]:
             page.set_viewport_size({"width": width, "height": height})
             page.wait_for_timeout(120)
@@ -93,6 +97,7 @@ def exercise(browser, url, work, screenshots):
     assert page.is_visible("#btn-export-all-opcodes")
     for view in ["stats", "duplicates", "junk", "analyze", "audit", "programs", "notifications", "github"]:
         page.goto(url + "/search?view=" + view)
+        page.wait_for_selector(f"#{view}-panel")
         check(view)
     page.goto(url + "/search?view=dups")
     page.wait_for_selector("#duplicates-panel")
