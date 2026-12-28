@@ -48,11 +48,15 @@
         .replace(/^Subdirectorios\s*\((\d+)\)/i, "Subdirectories ($1)")
         .replace(/^Sniffs y Comprimidos\s*\((\d+)\)/i, "Sniffs & Archives ($1)")
         .replace(/\(\+(\d+)\s+en comprimidos\)/gi, "(+$1 in archives)")
-        .replace(/Estad[ií]sticas de Uso de RAM/gi, "RAM Usage Statistics").replace(/\b(\d[\d.,]*)\s+muestras\b/gi, "$1 samples").replace(/\barchivos con paquetes\b/gi, "files with packets").replace(/^Errores(\s*[▼▲])?$/i, "Errors$1").replace(/Sniffs Corruptos \/ Truncados:\s*(\d+)\s*detectados/gi, "Corrupt / Truncated Sniffs: $1 detected").replace(/Sniffs con Timeout:\s*(\d+)\s*detectados/gi, "Timed-out Sniffs: $1 detected")
-        .replace(/\(([^)]+)\s+archivos con paquetes\)/gi, "($1 files with packets)")
+        .replace(/Estad[ií]sticas de Uso de RAM/gi, "RAM Usage Statistics")
+        .replace(/\b(\d[\d.,]*)\s+muestras\b/gi, "$1 samples")
+        .replace(/\barchivos con paquetes\b/gi, "files with packets")
         .replace(/Estad[ií]sticas Globales de Parseo \(WPP\)/gi, "Global Parsing Statistics (WPP)")
         .replace(/Sniffs con paquetes erroneos o sin estructura\s*\(Top\s*(\d+)\)/gi, "Sniffs with erroneous or unstructured packets (Top $1)")
         .replace(/Ultimos archivos con error\s*\((\d+)\)/gi, "Latest failed files ($1)")
+        .replace(/Sniffs Corruptos \/ Truncados:\s*(\d+)\s*detectados/gi, "Corrupt / Truncated Sniffs: $1 detected")
+        .replace(/Sniffs con Timeout:\s*(\d+)\s*detectados/gi, "Timed-out Sniffs: $1 detected")
+        .replace(/^Errores(\s*[▼▲])?$/i, "Errors$1")
         .replace(/Mostrando\s+(\d+)\s+archivos coincidentes[^:]*:/gi, "Showing $1 matching files (click to view packets):")
         .replace(/Archivos parseados disponibles\s*\((\d+)\):/gi, "Available parsed files ($1):")
         .replace(/Mostrando\s+(\d+)\s*-\s*(\d+)/gi, "Showing $1 - $2")
@@ -66,11 +70,15 @@
         .replace(/^Subdirectorios\s*\((\d+)\)/i, "Sous-répertoires ($1)")
         .replace(/^Sniffs y Comprimidos\s*\((\d+)\)/i, "Sniffs et Archives ($1)")
         .replace(/\(\+(\d+)\s+en comprimidos\)/gi, "(+$1 dans les archives)")
-        .replace(/Estad[ií]sticas de Uso de RAM/gi, "Statistiques d'Utilisation RAM").replace(/\b(\d[\d.,]*)\s+muestras\b/gi, "$1 échantillons").replace(/\barchivos con paquetes\b/gi, "fichiers avec paquets").replace(/^Errores(\s*[▼▲])?$/i, "Erreurs$1").replace(/Sniffs Corruptos \/ Truncados:\s*(\d+)\s*detectados/gi, "Sniffs Corrompus / Tronqués : $1 détecté").replace(/Sniffs con Timeout:\s*(\d+)\s*detectados/gi, "Sniffs expirés (Timeout) : $1 détecté")
-        .replace(/\(([^)]+)\s+archivos con paquetes\)/gi, "($1 fichiers avec paquets)")
+        .replace(/Estad[ií]sticas de Uso de RAM/gi, "Statistiques d'Utilisation RAM")
+        .replace(/\b(\d[\d.,]*)\s+muestras\b/gi, "$1 échantillons")
+        .replace(/\barchivos con paquetes\b/gi, "fichiers avec paquets")
         .replace(/Estad[ií]sticas Globales de Parseo \(WPP\)/gi, "Statistiques Globales d'Analyse (WPP)")
         .replace(/Sniffs con paquetes erroneos o sin estructura\s*\(Top\s*(\d+)\)/gi, "Sniffs avec paquets erronés ou sans structure (Top $1)")
         .replace(/Ultimos archivos con error\s*\((\d+)\)/gi, "Derniers fichiers en erreur ($1)")
+        .replace(/Sniffs Corruptos \/ Truncados:\s*(\d+)\s*detectados/gi, "Sniffs Corrompus / Tronqués : $1 détecté")
+        .replace(/Sniffs con Timeout:\s*(\d+)\s*detectados/gi, "Sniffs expirés (Timeout) : $1 détecté")
+        .replace(/^Errores(\s*[▼▲])?$/i, "Erreurs$1")
         .replace(/Mostrando\s+(\d+)\s+archivos coincidentes[^:]*:/gi, "Affichage de $1 fichiers correspondants (cliquez pour voir les paquets) :")
         .replace(/Archivos parseados disponibles\s*\((\d+)\):/gi, "Fichiers analysés disponibles ($1) :")
         .replace(/Mostrando\s+(\d+)\s*-\s*(\d+)/gi, "Affichage $1 - $2")
@@ -113,7 +121,11 @@
           const p = n.parentElement;
           if (!p) return NodeFilter.FILTER_REJECT;
           const tag = p.tagName;
-          if (tag === "SCRIPT" || tag === "STYLE" || tag === "PRE" || tag === "CODE" || tag === "TEXTAREA" || p.closest(".wpp-no-i18n") || p.hasAttribute("data-i18n")) {
+          if (
+            tag === "SCRIPT" || tag === "STYLE" || tag === "PRE" || tag === "CODE" || tag === "TEXTAREA" ||
+            p.closest(".wpp-no-i18n") || p.closest("#parsed-files-list") || p.closest("#local-sniffs-list") ||
+            p.hasAttribute("data-i18n")
+          ) {
             return NodeFilter.FILTER_REJECT;
           }
           return NodeFilter.FILTER_ACCEPT;
@@ -216,7 +228,6 @@
     }
   }
 
-  applyTranslations(document.documentElement);
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", bootI18n);
   } else {

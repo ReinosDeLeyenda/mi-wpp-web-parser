@@ -196,8 +196,11 @@ window._latestFormatCounts = null;
 
 function renderFormatStatsCard() {
   const stContent = document.getElementById('stats-content');
-  if (stContent && /Loading statistics|Cargando estadisticas|Calculando metricas/i.test(stContent.textContent)) {
-    stContent.innerHTML = '';
+  if (stContent && /Loading statistics|Cargando estadisticas|Calculando metricas/i.test(stContent.textContent) && !window._loadingStatsNow) {
+    window._loadingStatsNow = true;
+    if (typeof window.loadGlobalStats === 'function') {
+      Promise.resolve(window.loadGlobalStats()).finally(() => { window._loadingStatsNow = false; });
+    }
   }
 
   const container = document.getElementById('stats-content');
