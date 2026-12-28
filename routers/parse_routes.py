@@ -50,6 +50,7 @@ def list_local_sniffs(subpath: str = Query("")):
     sniffs_dir = cfg["sniffs_dir"]
     if not sniffs_dir or not os.path.exists(sniffs_dir):
         return {"error": f"No se puede acceder a la ruta: {sniffs_dir}", "folders": [], "files": []}
+    sniffs_dir = within_root(sniffs_dir, "", allow_root=True)
     target_dir = within_root(sniffs_dir, subpath, allow_root=True)
     if not os.path.isdir(target_dir):
         return {"error": f"Subcarpeta no valida: {target_dir}", "folders": [], "files": []}
@@ -371,11 +372,12 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
 @library_change()
 def parse_all_sniffs(only_new: bool = Query(True), subpath: str = Query("")):
     cfg = load_config()
-    target_dir = within_root(cfg["sniffs_dir"], subpath, allow_root=True)
+    sniffs_dir = within_root(cfg["sniffs_dir"], "", allow_root=True)
+    target_dir = within_root(sniffs_dir, subpath, allow_root=True)
     if not os.path.isdir(target_dir):
         raise HTTPException(404, "Capture directory unavailable.")
     cands = [
-        os.path.relpath(e.path, cfg["sniffs_dir"])
+        os.path.relpath(e.path, sniffs_dir)
         for e in sorted(os.scandir(target_dir), key=lambda x: x.name.lower())
         if e.is_file() and e.name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in e.name.lower()
         and not e.is_symlink()

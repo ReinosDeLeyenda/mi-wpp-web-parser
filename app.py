@@ -261,23 +261,30 @@ def get_packet_raw_hex(file_id: int = 0, packet_number: int = 0, opcode_hex: str
     finally:
         shutil.rmtree(wdir, ignore_errors=True)
 
-@app.get("/api/browse-file")
-def browse_file():
+def _browse_path(*, folder: bool):
     import tkinter as tk
     from tkinter import filedialog
-    root = tk.Tk(); root.withdraw(); root.attributes("-topmost", True)
-    path = filedialog.askopenfilename(title="Seleccionar WowPacketParser.exe", filetypes=[("Ejecutables", "*.exe"), ("Todos", "*.*")])
-    root.destroy()
-    return {"path": path.replace("/", "\\") if path else ""}
+    root = tk.Tk()
+    try:
+        root.withdraw()
+        root.attributes("-topmost", True)
+        if folder:
+            path = filedialog.askdirectory(title="Select folder")
+        else:
+            filters = [("Executables", "*.exe")] if os.name == "nt" else []
+            path = filedialog.askopenfilename(title="Select WowPacketParser", filetypes=filters + [("All files", "*")])
+        return {"path": os.path.normpath(path) if path else ""}
+    finally:
+        root.destroy()
+
+
+@app.get("/api/browse-file")
+def browse_file():
+    return _browse_path(folder=False)
 
 @app.get("/api/browse-folder")
 def browse_folder():
-    import tkinter as tk
-    from tkinter import filedialog
-    root = tk.Tk(); root.withdraw(); root.attributes("-topmost", True)
-    path = filedialog.askdirectory(title="Seleccionar carpeta")
-    root.destroy()
-    return {"path": path.replace("/", "\\") if path else ""}
+    return _browse_path(folder=True)
 
 @app.post("/api/shutdown")
 async def shutdown_server():
