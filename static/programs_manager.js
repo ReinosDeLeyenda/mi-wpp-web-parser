@@ -10,8 +10,67 @@
   let request = 0;
   const selectedProgs = new Set();
   const selectedDirs = new Set();
+  let sortMode = 'name_asc';
 
-  try { localStorage.removeItem('wpp_programs_cache_v3'); } catch { }
+  function parseVersionTuple(str) {
+    const m = String(str || '').match(/(\d+(?:\.\d+)+|\b\d{4,6}\b)/);
+    if (!m) return null;
+    return m[1].split('.').map(n => parseInt(n, 10) || 0);
+  }
+
+  function compareVersionTuples(aStr, bStr) {
+    const va = parseVersionTuple(aStr);
+    const vb = parseVersionTuple(bStr);
+    if (!va && !vb) return 0;
+    if (!va) return 1;
+    if (!vb) return -1;
+    const len = Math.max(va.length, vb.length);
+    for (let i = 0; i < len; i++) {
+      const diff = (va[i] || 0) - (vb[i] || 0);
+      if (diff !== 0) return diff;
+    }
+    return 0;
+  }
+
+  function countDirItemsRecursive(dirId) {
+    let total = catalog.programs.filter(p => p.dir_id === dirId).length;
+    for (const sub of catalog.directories.filter(d => d.parent_id === dirId)) {
+      total += 1 + countDirItemsRecursive(sub.id);
+    }
+    return total;
+  }
+
+  function cmpName(a, b) {
+    return String(a.name || '').trim().localeCompare(String(b.name || '').trim(), 'en', { numeric: true, sensitivity: 'base' });
+  }
+
+  function sortEntries(list, isFolder) {
+    return [...list].sort((a, b) => {
+      if (sortMode === 'name_desc') {
+        return cmpName(b, a);
+      }
+      if (sortMode === 'count_desc' || sortMode === 'count_asc') {
+        const ca = isFolder ? countDirItemsRecursive(a.id) : (Number(a.download_count) || 0);
+        const cb = isFolder ? countDirItemsRecursive(b.id) : (Number(b.download_count) || 0);
+        const diff = sortMode === 'count_desc' ? (cb - ca) : (ca - cb);
+        return diff !== 0 ? diff : cmpName(a, b);
+      }
+      if (sortMode === 'date_desc' || sortMode === 'date_asc') {
+        const da = Date.parse(a.created_at || '') || 0;
+        const db = Date.parse(b.created_at || '') || 0;
+        const diff = sortMode === 'date_desc' ? (db - da) : (da - db);
+        return diff !== 0 ? diff : cmpName(a, b);
+      }
+      if (sortMode === 'ver_desc' || sortMode === 'ver_asc') {
+        const labelA = `${a.name || ''} ${a.tag || ''} ${a.description || ''}`;
+        const labelB = `${b.name || ''} ${b.tag || ''} ${b.description || ''}`;
+        const diff = compareVersionTuples(labelA, labelB);
+        const signed = sortMode === 'ver_desc' ? -diff : diff;
+        return signed !== 0 ? signed : cmpName(a, b);
+      }
+      return cmpName(a, b);
+    });
+  }
 
   function button(label, action, style = 'secondary') {
     const node = document.createElement('button');
@@ -289,6 +348,28 @@
     }
     toolbar.append(button('Refresh', () => loadProgramsPanel()));
 
+    const sortSel = document.createElement('select');
+    sortSel.ariaLabel = translate('Sort files');
+    [
+      ['name_asc', 'Ordenar: Nombre (A → Z)'],
+      ['name_desc', 'Ordenar: Nombre (Z → A)'],
+      ['count_desc', 'Ordenar: Cantidad (Mayor a menor)'],
+      ['count_asc', 'Ordenar: Cantidad (Menor a mayor)'],
+      ['date_desc', 'Ordenar: Fecha (Más recientes)'],
+      ['date_asc', 'Ordenar: Fecha (Más antiguos)'],
+      ['ver_desc', 'Ordenar: Versión (Mayor a menor)'],
+      ['ver_asc', 'Ordenar: Versión (Menor a mayor)']
+    ].forEach(([val, lbl]) => {
+      const opt = new Option(translate(lbl), val);
+      if (sortMode === val) opt.selected = true;
+      sortSel.add(opt);
+    });
+    sortSel.onchange = () => {
+      sortMode = sortSel.value;
+      render(current);
+    };
+    toolbar.append(sortSel);
+
     const visibleDirs = catalog.directories.filter(d => (d.parent_id || '') === current && d.can_manage);
     const visibleProgs = catalog.programs.filter(p => (p.dir_id || '') === current && p.can_manage);
     if (visibleDirs.length + visibleProgs.length > 0) {
@@ -350,11 +431,14 @@
     current = active?.id || '';
     renderToolbar();
     grid.replaceChildren();
-    for (const dir of catalog.directories) {
-      if ((dir.parent_id || '') === current) grid.append(renderCard(dir, true));
-    }
-    for (const item of catalog.programs) {
-      if ((item.dir_id || '') === current) grid.append(renderCard(item, false));
+    const curDirs = sortEntries(catalog.directories.filter(d => (d.parent_id || '') === current), true);
+    const curProgs = sortEntries(catalog.programs.filter(p => (p.dir_id || '') === current), false);
+    if (sortMode.endsWith('_desc')) {
+      for (const item of curProgs) grid.append(renderCard(item, false));
+      for (const dir of curDirs) grid.append(renderCard(dir, true));
+    } else {
+      for (const dir of curDirs) grid.append(renderCard(dir, true));
+      for (const item of curProgs) grid.append(renderCard(item, false));
     }
     if (!grid.childElementCount) grid.textContent = translate('This folder is empty.');
   }

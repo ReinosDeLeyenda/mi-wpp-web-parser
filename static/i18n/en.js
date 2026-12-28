@@ -960,4 +960,11 @@ window.WPP_LANG_EN = {
   "Move to…": "Move to…",
   "Visibility…": "Visibility…",
   "Delete {count} selected items?": "Delete {count} selected items?",
+  "Ordenar: Nombre (Z → A)": "Sort: Name (Z → A)",
+  "Ordenar: Cantidad (Mayor a menor)": "Sort: Items (Most first)",
+  "Ordenar: Cantidad (Menor a mayor)": "Sort: Items (Least first)",
+  "Ordenar: Fecha (Más recientes)": "Sort: Date (Newest)",
+  "Ordenar: Fecha (Más antiguos)": "Sort: Date (Oldest)",
+  "Ordenar: Versión (Mayor a menor)": "Sort: Version (Newest)",
+  "Ordenar: Versión (Menor a mayor)": "Sort: Version (Oldest)"
 };

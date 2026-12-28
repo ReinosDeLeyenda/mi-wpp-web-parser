@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import logging
 import os
 import shutil
@@ -175,7 +176,7 @@ def create_program_dir(request: Request, fields: dict = Depends(_directory_field
     user = get_current_user(request)
     with WRITE_LOCK:
         dirs = _directories()
-        item = dict(fields, id="dir-" + uuid.uuid4().hex[:12], created_by=user["username"])
+        item = dict(fields, id="dir-" + uuid.uuid4().hex[:12], created_by=user["username"], created_at=datetime.now(timezone.utc).isoformat())
         _check_destination(user, item, dirs)
         save_json(DIRS_FILE, [*dirs.values(), item])
     log_audit_event(request, "create_program_dir", user["username"], user["role"], item["name"])
@@ -224,7 +225,7 @@ def _store_item(request, fields, url, file, prog_id=None):
         if prog_id:
             target = _require_item(user, items, prog_id, dirs)
         else:
-            target = dict(id=uuid.uuid4().hex[:12], uploaded_by=user["username"])
+            target = dict(id=uuid.uuid4().hex[:12], uploaded_by=user["username"], created_at=datetime.now(timezone.utc).isoformat())
             items.append(target)
         target.update(fields)
         _check_destination(user, target, dirs)

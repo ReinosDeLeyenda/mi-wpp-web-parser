@@ -941,4 +941,11 @@ window.WPP_LANG_FR = {
   "Move to…": "Déplacer vers…",
   "Visibility…": "Visibilité…",
   "Delete {count} selected items?": "Supprimer les {count} éléments sélectionnés ?",
+  "Ordenar: Nombre (Z → A)": "Trier : Nom (Z → A)",
+  "Ordenar: Cantidad (Mayor a menor)": "Trier : Quantité (Plus grand au plus petit)",
+  "Ordenar: Cantidad (Menor a mayor)": "Trier : Quantité (Plus petit au plus grand)",
+  "Ordenar: Fecha (Más recientes)": "Trier : Date (Plus récents)",
+  "Ordenar: Fecha (Más antiguos)": "Trier : Date (Plus anciens)",
+  "Ordenar: Versión (Mayor a menor)": "Trier : Version (Plus récente)",
+  "Ordenar: Versión (Menor a mayor)": "Trier : Version (Plus ancienne)"
 };
