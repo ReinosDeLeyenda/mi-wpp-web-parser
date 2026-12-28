@@ -79,6 +79,18 @@ def exercise(browser, url, work, screenshots):
     with page.expect_download() as download:
         page.click("#btn-download-sniff")
     assert download.value.path().stat().st_size
+    rows = page.locator(".filter-row")
+    rows.first.locator("select").first.select_option("OPCODE_NAME")
+    rows.first.locator("input").fill("SMSG_TEST")
+    rows.first.locator("select").last.select_option("OR")
+    rows.last.locator("select").first.select_option("")
+    rows.last.locator("input").fill("SpellID")
+    page.select_option("#direction", "ServerToClient")
+    assert "Use AND" in page.inner_text("#site-error")
+    assert not page.is_visible("#btn-export-all-opcodes")
+    rows.first.locator("select").last.select_option("AND")
+    page.wait_for_selector("[data-pkt-num] button")
+    assert page.is_visible("#btn-export-all-opcodes")
     for view in ["stats", "duplicates", "junk", "analyze", "audit", "programs", "notifications", "github"]:
         page.goto(url + "/search?view=" + view)
         check(view)

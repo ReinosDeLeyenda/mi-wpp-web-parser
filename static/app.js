@@ -131,6 +131,8 @@ async function selectExpansion(exp) {
 async function runSearch(offset = 0) {
     clearTimeout(searchTimer);
     activeSearch?.abort();
+    if (filters.getAttribute('aria-invalid') === 'true') return;
+    byId('home-view').hidden = byId('explorer-view').hidden = false;
     const controller = activeSearch = new AbortController();
     const region = byId('search-panel');
     region.ariaBusy = 'true';
@@ -364,7 +366,10 @@ function syncSearchQueries(debounce = false) {
         const field = type.startsWith('OPCODE') ? 'opcode' : 'search';
         if (previous && previous !== field && operator === 'OR') {
             clearTimeout(searchTimer);
-            byId('site-error').textContent = 'Use AND to combine opcodes with packet text.';
+            activeSearch?.abort();
+            filters.setAttribute('aria-invalid', 'true');
+            byId('home-view').hidden = byId('explorer-view').hidden = true;
+            byId('site-error').textContent = translate('Use AND to combine opcodes with packet text.');
             return;
         }
         const term = field === 'opcode' || value.toLowerCase().startsWith(type.toLowerCase()) ? value : type + value;
@@ -372,6 +377,7 @@ function syncSearchQueries(debounce = false) {
         previous = field;
         operator = row.querySelector('select:last-child').value || 'AND';
     }
+    filters.removeAttribute('aria-invalid');
     byId('opcode').value = query.opcode;
     byId('search').value = query.search;
     clearTimeout(searchTimer);
