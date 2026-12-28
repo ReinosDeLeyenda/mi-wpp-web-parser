@@ -1,6 +1,7 @@
 import sqlite3
 import threading
 import json
+import tempfile
 import os
 
 DB_PATH = "sniffs.db"
@@ -62,7 +63,7 @@ def get_db():
     return conn
 
 def load_config():
-    default_cfg = {"wpp_path": "", "sniffs_dir": "", "temp_dir": os.path.abspath("temp"), "workers": 8, "max_ram_gb": 8, "config_error": ""}
+    default_cfg = {"wpp_path": "", "sniffs_dir": "", "temp_dir": os.path.abspath("temp"), "workers": 8, "max_ram_gb": 8, "full_text_index": False, "auto_delete_verified": False, "config_error": ""}
     if os.path.isfile(CONFIG_PATH):
         try:
             with open(CONFIG_PATH, "r", encoding="utf-8-sig") as f:
@@ -93,15 +94,26 @@ def load_config():
     except Exception:
         pass
     return default_cfg
-def save_config(wpp_path: str, sniffs_dir: str, temp_dir: str, workers: int = 8, max_ram_gb: float = 8.0):
+def save_config(wpp_path: str, sniffs_dir: str, temp_dir: str, workers: int = 8, max_ram_gb: float = 8.0,
+                full_text_index: bool = False, auto_delete_verified: bool = False, **options):
     data = {
+        **options,
+        "full_text_index": full_text_index,
+        "auto_delete_verified": auto_delete_verified,
         "wpp_path": wpp_path.strip('" '),
         "sniffs_dir": sniffs_dir.strip('" '),
         "temp_dir": temp_dir.strip('" '),
         "workers": max(1, int(workers or 8)), "max_ram_gb": max(1.0, float(max_ram_gb or 8.0))
     }
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
+    with tempfile.NamedTemporaryFile(dir=os.path.dirname(os.path.abspath(CONFIG_PATH)), mode="w",
+                                     encoding="utf-8", delete=False) as f:
+        try:
+            json.dump(data, f, indent=4, ensure_ascii=False)
+            f.close()
+            os.replace(f.name, CONFIG_PATH)
+        finally:
+            if os.path.exists(f.name):
+                os.unlink(f.name)
 
 def get_or_create_opcode(c, cache, direction, opcode, opcode_hex):
     key = (direction, opcode, opcode_hex)

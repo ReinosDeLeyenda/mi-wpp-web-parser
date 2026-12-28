@@ -1,15 +1,19 @@
 LAST_PROCESSED_FORMAT = {}
 from parsers.awps_converter import convert_awps_to_pkt
-import subprocess
-from parsers.archives import SEVEN_ZIP_EXE
+import sqlite3
+import tempfile
+import zipfile
+from contextlib import closing
+from pathlib import Path
 import uuid
 import threading
 import shutil
 import re
 import os
 from fastapi import HTTPException
-from database import get_db, load_config, get_or_create_opcode, save_grouped_index, DB_WRITE_LOCK
-from parsers.versions import load_wow_versions, detect_expansion_and_patch, detect_expansion_from_header
+from database import get_db, load_config, DB_WRITE_LOCK
+from paths import within_root
+from parsers.versions import detect_expansion_and_patch, detect_expansion_from_header
 from parsers.archives import SQLITE_EXTS, RAW_SNIFF_EXTS, SNIFF_EXTS, ARCHIVE_EXTS, inspect_archive_contents, extract_all_nested
 from parsers.sqlite_handler import is_valid_sqlite_sniff, is_raw_binary_sqlite, convert_raw_sqlite_to_pkt, read_sqlite_sniff_rows
 from parsers.txt_pkt_handler import IGNORED_OPCODES, HEADER_REGEX, ENTITY_REGEX, is_valid_wpp_txt, run_wpp_decodifier, read_packets_from_txt
@@ -53,55 +57,93 @@ def _commit_parsed_data(db_filename: str, exp_code: str, patch_code: str, raw_op
         finally:
             conn.close()
 
+def _same_source(path: Path, before) -> bool:
+    now = path.lstat()
+    return (os.path.samestat(before, now) and now.st_size == before.st_size
+            and now.st_mtime_ns == before.st_mtime_ns and now.st_ctime_ns == before.st_ctime_ns)
+
+
+def _archive_verified_sqlite(source: Path, original, pkt: Path, txt: str, db_filename: str) -> int:
+    # Preserve the SQLite bytes too. PKT alone loses SQLite metadata.
+    dest = source.with_name(source.name + ".zip")
+    with tempfile.TemporaryDirectory(dir=source.parent) as staging:
+        archive = Path(staging) / "verified.tmp"
+        members = {source.name + ".original": source, source.stem + ".pkt": pkt}
+        with archive.open("wb") as out:
+            with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for name, path in members.items():
+                    zf.write(path, name)
+            out.flush()
+            os.fsync(out.fileno())
+        with zipfile.ZipFile(archive) as zf:
+            for name, path in members.items():
+                with path.open("rb") as src, zf.open(name) as saved:
+                    while True:
+                        chunk = src.read(1024 * 1024)
+                        if chunk != saved.read(1024 * 1024):
+                            raise HTTPException(409, "Archive verification failed. Source retained.")
+                        if not chunk:
+                            break
+        if not _same_source(source, original) or _has_sidecars(source):
+            raise HTTPException(409, "Source changed during conversion. Retry after capture stops.")
+        # Publish without overwriting another archive. Unsupported filesystems keep the source.
+        try:
+            os.link(archive, dest)
+        except OSError:
+            return index_txt_to_db(txt, db_filename)
+        try:
+            if os.name == "posix":
+                directory = os.open(source.parent, os.O_RDONLY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+            archived = dest.stat()
+            count = index_txt_to_db(txt, db_filename + ".zip")
+        except Exception:
+            if dest.exists() and dest.samefile(archive):
+                dest.unlink()
+            raise
+        # Reject incomplete decodes or a concurrent writer before removing a standalone original.
+        with closing(sqlite3.connect(source.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
+            db.execute("BEGIN EXCLUSIVE")
+            expected = db.execute("SELECT COUNT(*) FROM packets").fetchone()[0]
+            if os.name == "nt":
+                db.close()  # Windows will refuse unlink if any other SQLite handle is open.
+            if (count and count == expected and _same_source(source, original)
+                    and _same_source(dest, archived) and not _has_sidecars(source)):
+                source.unlink()
+                _remove_stale_rows(db_filename, set())
+        return count
+
+
+def _has_sidecars(source: Path) -> bool:
+    return any(Path(str(source) + suffix).exists() for suffix in ("-wal", "-shm", "-journal"))
+
+
 def index_sqlite_to_db(sqlite_path: str, db_filename: str) -> int:
     if is_raw_binary_sqlite(sqlite_path):
         cfg = load_config()
-        sniffs_root = os.path.abspath(cfg["sniffs_dir"])
-        arch_rel = db_filename.split(" -> ", 1)[0] if " -> " in db_filename else db_filename
-        orig_disk_file = os.path.abspath(os.path.join(sniffs_root, arch_rel))
-
-        wdir_conv = os.path.join(cfg["temp_dir"], f"conv_{threading.get_ident()}_{uuid.uuid4().hex[:8]}")
-        os.makedirs(wdir_conv, exist_ok=True)
-        try:
-            base_stem = os.path.splitext(os.path.basename(sqlite_path))[0]
-            tmp_pkt = os.path.join(wdir_conv, f"{base_stem}.pkt")
-            convert_raw_sqlite_to_pkt(sqlite_path, tmp_pkt)
-
-            # Comprimir el .pkt convertido a .7z (o .pkt.gz) junto al original y borrar el original con sqlite
-            target_dir = os.path.dirname(orig_disk_file)
-            final_db_name = db_filename
-            if os.path.isfile(tmp_pkt) and os.path.getsize(tmp_pkt) > 0 and os.path.isdir(target_dir):
-                if SEVEN_ZIP_EXE:
-                    new_arch_name = f"{base_stem}.7z"
-                    new_arch_path = os.path.join(target_dir, new_arch_name)
-                    if os.path.abspath(new_arch_path) == orig_disk_file:
-                        new_arch_name = f"{base_stem}_pkt.7z"
-                        new_arch_path = os.path.join(target_dir, new_arch_name)
-                    res_z = subprocess.run([SEVEN_ZIP_EXE, "a", "-t7z", "-mx=5", new_arch_path, tmp_pkt], capture_output=True)
-                    if res_z.returncode == 0 and os.path.isfile(new_arch_path) and os.path.getsize(new_arch_path) > 0:
-                        if os.path.isfile(orig_disk_file) and os.path.abspath(new_arch_path) != orig_disk_file:
-                            try:
-                                os.remove(orig_disk_file)
-                            except Exception:
-                                pass
-                        final_db_name = os.path.relpath(new_arch_path, sniffs_root)
-                else:
-                    new_gz_name = f"{base_stem}.pkt.gz"
-                    new_gz_path = os.path.join(target_dir, new_gz_name)
-                    with open(tmp_pkt, "rb") as f_in, gzip.open(new_gz_path, "wb") as f_out:
-                        shutil.copyfileobj(f_in, f_out)
-                    if os.path.isfile(new_gz_path) and os.path.getsize(new_gz_path) > 0:
-                        if os.path.isfile(orig_disk_file) and os.path.abspath(new_gz_path) != orig_disk_file:
-                            try:
-                                os.remove(orig_disk_file)
-                            except Exception:
-                                pass
-                        final_db_name = os.path.relpath(new_gz_path, sniffs_root)
-
-            txt = run_wpp_decodifier(tmp_pkt, final_db_name, cfg["wpp_path"])
-            return index_txt_to_db(txt, final_db_name)
-        finally:
-            shutil.rmtree(wdir_conv, ignore_errors=True)
+        source = Path(sqlite_path).absolute()
+        standalone = (" -> " not in db_filename and db_filename.lower().endswith(SQLITE_EXTS)
+                      and source == Path(within_root(cfg["sniffs_dir"], db_filename)))
+        archive = (standalone and cfg.get("auto_delete_verified") is True
+                   and not _has_sidecars(source) and not Path(sqlite_path + ".zip").exists())
+        original = source.lstat()
+        os.makedirs(cfg["temp_dir"], exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cfg["temp_dir"], prefix="conv_") as work:
+            pkt = Path(work) / (source.stem + ".pkt")
+            convert_raw_sqlite_to_pkt(sqlite_path, str(pkt))
+            # WPP renames its input, so keep a separate copy for verification.
+            if archive:
+                (Path(work) / "decode").mkdir()
+                inp = shutil.copyfile(pkt, Path(work) / "decode" / pkt.name)
+            else:
+                inp = pkt
+            txt = run_wpp_decodifier(str(inp), db_filename, cfg["wpp_path"], strict=archive)
+            if archive and is_valid_wpp_txt(txt):
+                return _archive_verified_sqlite(source, original, pkt, txt, db_filename)
+            return index_txt_to_db(txt, db_filename)
 
     rows, build_hint = read_sqlite_sniff_rows(sqlite_path)
     exp_code, patch_code = detect_expansion_and_patch(f"{db_filename} {build_hint}")
@@ -148,95 +190,34 @@ def index_txt_to_db(txt_path: str, db_filename: str) -> int:
     _commit_parsed_data(db_filename, exp_code, patch_code, raw_op_counts, entities_set)
     return total
 
-def index_txt_stream_to_db(text_stream, db_filename: str, byte_size: int = 1) -> int:
-    first_lines = []
-    for _ in range(50):
-        l = text_stream.readline()
-        if not l:
-            break
-        first_lines.append(l)
+def archive_member_name(path: str, work_dir: str) -> str:
+    relative = Path(path).absolute().relative_to(Path(work_dir).absolute())
+    if relative.parts[0] == "step_0":
+        relative = relative.relative_to("step_0")
+    return relative.as_posix()
 
-    exp_code, patch_code = detect_expansion_and_patch(db_filename)
-    if exp_code == "all":
-        exp_code, patch_code = detect_expansion_and_patch("".join(first_lines))
 
-    raw_op_counts, entities_set, active, total = {}, set(), False, 0
-    bytes_read, line_idx = 0, 0
+def choose_archive_member(files: list, work_dir: str, inner_name: str | None) -> str:
+    matches = [p for p in files if not inner_name or archive_member_name(p, work_dir) == inner_name]
+    if not matches and inner_name and "/" not in inner_name:
+        # Legacy indexes stored basenames. Only unambiguous ones are safe to reopen.
+        matches = [p for p in files if os.path.basename(p) == inner_name]
+    if len(matches) != 1:
+        raise HTTPException(409, "Archive member missing or ambiguous. Reindex this capture.")
+    return matches[0]
 
-    def process_line(line: str):
-        nonlocal active, total, bytes_read, line_idx
-        bytes_read += len(line)
-        line_idx += 1
-        if line_idx % 40000 == 0:
-            PARSE_PROGRESS["sub_pct"] = min(0.95, 0.20 + 0.75 * (bytes_read / max(1, byte_size)))
-        match = HEADER_REGEX.match(line)
-        if match:
-            direction, opcode, opcode_hex, _, _ = match.groups()
-            if opcode in IGNORED_OPCODES:
-                active = False
-                return
-            k_op = (direction, opcode, opcode_hex)
-            raw_op_counts[k_op] = raw_op_counts.get(k_op, 0) + 1
-            active = True
-            total += 1
-        elif active:
-            for k, v in ENTITY_REGEX.findall(line):
-                entities_set.add(f"{k}:{v}")
 
-    for l in first_lines:
-        process_line(l)
-    for line in text_stream:
-        process_line(line)
+def _remove_stale_rows(rel_path: str, keep: set[str]):
+    prefix = rel_path + " -> "
+    with DB_WRITE_LOCK, closing(get_db()) as conn, conn:
+        rows = conn.execute("SELECT id, filename FROM sniff_files WHERE filename=? OR substr(filename,1,?)=?",
+                            (rel_path, len(prefix), prefix))
+        for row in rows.fetchall():
+            if row["filename"] not in keep:
+                for table in ("file_opcodes", "file_entities"):
+                    conn.execute(f"DELETE FROM {table} WHERE file_id=?", (row["id"],))
+                conn.execute("DELETE FROM sniff_files WHERE id=?", (row["id"],))
 
-    _commit_parsed_data(db_filename, exp_code, patch_code, raw_op_counts, entities_set)
-    return total
-
-def try_process_archive_in_ram(src_file: str, rel_path: str) -> int | None:
-    """Si el comprimido (.zip, .7z, .gz) solo tiene .txt parseados, lo procesa 100% en RAM sin tocar disco."""
-    low = src_file.lower()
-    try:
-        if low.endswith(".zip"):
-            with zipfile.ZipFile(src_file, "r") as zf:
-                names = [n for n in zf.namelist() if not n.endswith("/")]
-                if names and all(n.lower().endswith(".txt") for n in names):
-                    total = 0
-                    if len(names) > 1:
-                        PARSE_PROGRESS["total"] += (len(names) - 1)
-                    for idx, name in enumerate(sorted(names)):
-                        if idx > 0:
-                            PARSE_PROGRESS["current"] += 1
-                        db_name = rel_path if len(names) == 1 else f"{rel_path} -> {os.path.basename(name)}"
-                        raw_bytes = zf.read(name)
-                        stream = io.TextIOWrapper(io.BytesIO(raw_bytes), encoding="utf-8", errors="replace")
-                        total += index_txt_stream_to_db(stream, db_name, len(raw_bytes))
-                    return total
-        elif low.endswith(".7z"):
-            import py7zr
-            with py7zr.SevenZipFile(src_file, mode="r") as z:
-                names = [n for n in z.getnames() if not n.endswith("/")]
-                if names and all(n.lower().endswith(".txt") for n in names):
-                    extracted_dict = z.readall()
-                    total = 0
-                    if len(names) > 1:
-                        PARSE_PROGRESS["total"] += (len(names) - 1)
-                    for idx, name in enumerate(sorted(extracted_dict.keys())):
-                        if idx > 0:
-                            PARSE_PROGRESS["current"] += 1
-                        db_name = rel_path if len(names) == 1 else f"{rel_path} -> {os.path.basename(name)}"
-                        bio = extracted_dict[name]
-                        bio.seek(0)
-                        sz = bio.getbuffer().nbytes
-                        stream = io.TextIOWrapper(bio, encoding="utf-8", errors="replace")
-                        total += index_txt_stream_to_db(stream, db_name, sz)
-                    return total
-        elif low.endswith(".gz") and low.endswith(".txt.gz"):
-            with gzip.open(src_file, "rb") as gz:
-                raw_bytes = gz.read()
-            stream = io.TextIOWrapper(io.BytesIO(raw_bytes), encoding="utf-8", errors="replace")
-            return index_txt_stream_to_db(stream, rel_path, len(raw_bytes))
-    except Exception:
-        return None
-    return None
 
 def extract_sniffs_from_archive(archive_path: str, work_dir: str) -> list:
     res = []
@@ -247,7 +228,9 @@ def extract_sniffs_from_archive(archive_path: str, work_dir: str) -> list:
     return res
 
 def _raw_process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir: str, force_no_timeout: bool = False) -> int:
-    src_file = os.path.join(sniffs_dir, rel_path)
+    src_file = within_root(sniffs_dir, rel_path)
+    if " -> " in rel_path:
+        raise HTTPException(400, "Capture names cannot contain the archive separator.")
     if not os.path.isfile(src_file):
         raise HTTPException(status_code=404, detail=f"Archivo {rel_path} no encontrado.")
     work_dir = os.path.join(temp_dir, f"idx_{threading.get_ident()}_{uuid.uuid4().hex[:8]}")
@@ -258,16 +241,15 @@ def _raw_process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, tem
         PARSE_PROGRESS.update({"active": True, "current": 1, "total": 1, "sub_pct": 0.05, "current_file": rel_path, "packets": 0})
     try:
         if rel_path.lower().endswith(ARCHIVE_EXTS):
-            ram_res = try_process_archive_in_ram(src_file, rel_path)
-            if ram_res is not None:
-                return ram_res
+            indexed = set()
             extracted = extract_sniffs_from_archive(src_file, work_dir)
             if len(extracted) > 1:
                 PARSE_PROGRESS["total"] += (len(extracted) - 1)
             for idx_in, item in enumerate(extracted):
                 if idx_in > 0:
                     PARSE_PROGRESS["current"] += 1
-                db_name = rel_path if len(extracted) == 1 else f"{rel_path} -> {os.path.basename(item)}"
+                db_name = rel_path if len(extracted) == 1 else f"{rel_path} -> {archive_member_name(item, work_dir)}"
+                indexed.add(db_name)
                 if item.lower().endswith(SQLITE_EXTS): pkts = index_sqlite_to_db(item, db_name)
                 elif item.lower().endswith(".txt"): pkts = index_txt_to_db(item, db_name)
                 else:
@@ -282,6 +264,8 @@ def _raw_process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, tem
                     PARSE_PROGRESS["sub_pct"] = 0.50
                     pkts = index_txt_to_db(txt, db_name)
                 total += pkts
+            if total:
+                _remove_stale_rows(rel_path, indexed)
         elif rel_path.lower().endswith(SQLITE_EXTS):
             LAST_PROCESSED_FORMAT[rel_path] = "SQLITE"
             total += index_sqlite_to_db(src_file, rel_path)
@@ -328,41 +312,36 @@ def load_packets_list_on_demand(file_id: int) -> list:
     db_filename = row["filename"]
     cfg = load_config()
     arch_rel, inner_name = db_filename.split(" -> ", 1) if " -> " in db_filename else (db_filename, None)
-    src_path = os.path.abspath(os.path.join(cfg["sniffs_dir"], arch_rel))
+    src_path = within_root(cfg["sniffs_dir"], arch_rel)
     if not os.path.isfile(src_path):
         raise HTTPException(status_code=404, detail=f"Archivo origen no encontrado: {src_path}")
 
-    work_dir = os.path.abspath(os.path.join(cfg["temp_dir"], f"view_{file_id}"))
-    shutil.rmtree(work_dir, ignore_errors=True)
-    os.makedirs(work_dir, exist_ok=True)
+    os.makedirs(cfg["temp_dir"], exist_ok=True)
+    work_dir = tempfile.mkdtemp(prefix=f"view_{file_id}_", dir=cfg["temp_dir"])
     packets_list = []
     try:
         target_txt, target_sqlite = "", ""
         if src_path.lower().endswith(ARCHIVE_EXTS):
-            all_files = extract_all_nested(src_path, work_dir)
-            if inner_name:
-                all_files = [f for f in all_files if os.path.basename(f) == inner_name]
-            chosen = next((c for c in all_files if c.lower().endswith(".txt")), None) or next((c for c in all_files if c.lower().endswith(RAW_SNIFF_EXTS + SQLITE_EXTS)), None)
-            if not chosen:
-                raise HTTPException(status_code=404, detail="No se encontro archivo valido en el comprimido.")
-            if chosen.lower().endswith(".txt"): target_txt = chosen
-            elif chosen.lower().endswith(SQLITE_EXTS): target_sqlite = chosen
-            else: target_txt = run_wpp_decodifier(chosen, db_filename, cfg["wpp_path"])
-        elif src_path.lower().endswith(SQLITE_EXTS): target_sqlite = src_path
-        elif src_path.lower().endswith(".txt"): target_txt = src_path
+            all_files = extract_sniffs_from_archive(src_path, work_dir)
+            src_path = choose_archive_member(all_files, work_dir, inner_name)
+        if src_path.lower().endswith(SQLITE_EXTS):
+            target_sqlite = src_path
+        elif src_path.lower().endswith(".txt"):
+            target_txt = src_path
         else:
-            temp_pkt = os.path.join(work_dir, os.path.basename(src_path))
-            shutil.copy2(src_path, temp_pkt)
+            temp_pkt = os.path.join(work_dir, "input.pkt")
+            if src_path.lower().endswith(".awps"):
+                if not convert_awps_to_pkt(src_path, temp_pkt, db_filename):
+                    raise HTTPException(422, "AWPS conversion produced no packets.")
+            else:
+                temp_pkt = os.path.join(work_dir, "input" + os.path.splitext(src_path)[1].lower())
+                shutil.copy2(src_path, temp_pkt)
             target_txt = run_wpp_decodifier(temp_pkt, db_filename, cfg["wpp_path"])
 
         if target_sqlite:
             if is_raw_binary_sqlite(target_sqlite):
-                clean_rel = re.sub(r"\.(7z|zip|rar|gz)\s*->\s*", lambda m: os.sep, db_filename, flags=re.IGNORECASE)
-                perm_pkt = os.path.splitext(os.path.join(cfg["sniffs_dir"], clean_rel))[0] + ".pkt"
-                if not os.path.isfile(perm_pkt):
-                    convert_raw_sqlite_to_pkt(target_sqlite, perm_pkt)
-                temp_pkt = os.path.join(work_dir, os.path.basename(perm_pkt))
-                shutil.copy2(perm_pkt, temp_pkt)
+                temp_pkt = os.path.join(work_dir, "input.pkt")
+                convert_raw_sqlite_to_pkt(target_sqlite, temp_pkt)
                 target_txt = run_wpp_decodifier(temp_pkt, db_filename, cfg["wpp_path"])
             else:
                 s_rows, _ = read_sqlite_sniff_rows(target_sqlite)
@@ -426,7 +405,7 @@ def _run_process_with_notifications(orig_fn, rel_path: str, wpp_path: str, sniff
     from routers.notifications_routes import notify_event, get_sniff_uploader
     nl = chr(10)
     uploader = get_sniff_uploader(rel_path)
-    src_check = os.path.join(sniffs_dir, rel_path)
+    src_check = within_root(sniffs_dir, rel_path)
     size_mb = round(os.path.getsize(src_check) / (1024 * 1024), 2) if os.path.isfile(src_check) else 0.0
     try:
         start_msg = nl.join([
