@@ -1,24 +1,43 @@
-﻿# Configuracion local y rutas privadas del usuario
-config.json
-data/programs.json
-data/programs_dirs.json
-static/programs/*
-!static/programs/.gitkeep
+# Local configuration and private server data
+/config.json
+/data/*.json
+!/data/*.example.json
+/data/programs/
+/static/programs/*
+!/static/programs/.gitkeep
+/corrupt_sniffs.json
+/ram_stats_history.json
+.env
+.env.*
+!.env.example
 
-# Base de datos SQLite y temporales
+# Capture libraries, derived files and temporary work
 *.db
-*.db-wal
-*.db-shm
-temp/
+*.sqlite
+*.sqlite3
+*-wal
+*-shm
+*-journal
+*.[pP][kK][tT]
+*.[aA][wW][pP][sS]
+*.bin
+*.pkt.*
+*.zip
+*.7z
+*.rar
+*.gz
 *_parsed.txt
 *.bak
+.wpp-quarantine/
+temp/
+Uploaded/
 
-# Logos descargados localmente
-logos/
-
-# Entornos virtuales y cache de Python
+# Untracked local logos and development artifacts
+/logos/
 __pycache__/
 *.py[cod]
 .venv/
 venv/
-.env
+.ruff_cache/
+.coverage
+core.[0-9]*
