@@ -1,434 +1,99 @@
-<!DOCTYPE html>
-<html lang="es">
+<!doctype html>
+<html lang="en">
 <head>
-<meta charset="UTF-8">
-<title>WPP Sniff Explorer</title>
-<link rel="stylesheet" href="/static/styles.css?v=10">
-<style>
-  .portal-card { aspect-ratio: 1 / 1; justify-content: center; padding: 24px;  background:#161b22; border:1px solid #30363d; border-radius:18px; padding:40px 28px; display:flex; flex-direction:column; align-items:center; text-align:center; cursor:pointer; transition:all 0.2s ease; box-shadow:0 10px 28px rgba(0,0,0,0.45); text-decoration:none; }
-  .portal-card:hover { transform:translateY(-4px); }
-  .portal-card.search:hover { border-color:#58a6ff; }
-  .portal-card.upload:hover { border-color:#3fb950; }
-  .auth-box { background:#161b22; border:1px solid #30363d; border-radius:14px; padding:28px; width:100%; max-width:440px; box-shadow:0 12px 32px rgba(0,0,0,0.6); }
-  .auth-input { width:100%; box-sizing:border-box; padding:10px 12px; margin-bottom:12px; background:#0d1117; border:1px solid #30363d; border-radius:8px; color:#e6edf3; font-size:14px; }
-</style>
-<style id="nav-hamburger-style">
-#nav-hamburger-btn {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: 36px !important;
-  height: 34px !important;
-  min-width: 36px !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  border-radius: 6px !important;
-  background: #161b22 !important;
-  border: 1px solid #30363d !important;
-  color: #e6edf3 !important;
-  cursor: pointer !important;
-  font-size: 18px !important;
-  line-height: 1 !important;
-  box-sizing: border-box !important;
-}
-#nav-hamburger-btn:hover {
-  background: #21262d !important;
-  border-color: #8b949e !important;
-}
-#nav-hamburger-menu {
-  min-width: 210px !important;
-  width: max-content !important;
-  padding: 4px 0 !important;
-  background: #161b22 !important;
-  border: 1px solid #30363d !important;
-  border-radius: 8px !important;
-  box-shadow: 0 10px 28px rgba(0,0,0,0.55) !important;
-  box-sizing: border-box !important;
-}
-.hamb-item {
-  display: flex !important;
-  align-items: center !important;
-  gap: 8px !important;
-  width: 100% !important;
-  margin: 0 !important;
-  text-align: left !important;
-  padding: 9px 14px !important;
-  background: transparent !important;
-  border: none !important;
-  border-radius: 0 !important;
-  color: #e6edf3 !important;
-  cursor: pointer !important;
-  font-size: 13px !important;
-  font-weight: 500 !important;
-  line-height: 1.35 !important;
-  white-space: nowrap !important;
-  box-sizing: border-box !important;
-}
-.hamb-item:hover {
-  background: #21262d !important;
-}
-</style>
-<style>.packet:not(.open) .wpp-ai-guess-box { display: none; }</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>WoW Packet Parser</title>
+  <link rel="stylesheet" href="/static/portal.css">
 </head>
 <body>
-
-<div class="topbar">
-  <div style="display:flex; align-items:center; gap:15px;"><div id="nav-hamburger-wrap" style="position:relative;display:none;align-items:center;margin-right:12px;vertical-align:middle;">
-  <button id="nav-hamburger-btn" type="button" title="Menú"
-    onclick="const m=document.getElementById('nav-hamburger-menu'); m.style.display=(m.style.display==='block'?'none':'block');">☰</button>
-  <div id="nav-hamburger-menu" style="display:none;position:absolute;left:0;top:calc(100% + 6px);z-index:9999;text-align:left;font-weight:normal;">
-    <div id="nav-hamburger-admin-items" style="display:none;">
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/search';" class="hamb-item">🔎 Buscar Sniffs</button>
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/upload';" class="hamb-item">⬆️ Subir Sniffs</button>
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=config';" class="hamb-item">⚙️ Configuración e Importación</button>
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=stats';" class="hamb-item">📊 Estadísticas</button>
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=duplicates';" class="hamb-item">🔍 Buscar Duplicados</button>
-        <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=programs';" class="hamb-item">💻 Programas</button>
-      <div style="height:1px;background:#30363d;margin:3px 0;"></div>
-    </div>
-    <button type="button" onclick="closeNavHamburger(); if(typeof openProfileModal==='function') openProfileModal();" class="hamb-item" style="color:#58a6ff;">👤 Mi Cuenta</button>
-  </div>
-</div><h2 style="margin:0;">WoW Packet Parser — Visor Web</h2></div>
-  <div class="actions-group" id="portal-top-actions"></div>
-</div>
-
-<div id="setup-admin-view" style="display:none;max-width:880px;margin:54px auto;padding:20px;flex-direction:column;align-items:center;">
-  <div class="auth-box" style="border-color:#f8b700;">
-    <h2 style="margin:0 0 8px 0;color:#f8b700;font-size:20px;">Primera Ejecución — Crear Administrador</h2>
-    <p style="margin:0 0 18px 0;color:#8b949e;font-size:13px;">Crea la cuenta principal de administrador. La contraseña requiere mínimo 10 caracteres y se almacena cifrada.</p>
-    <input id="setup-user" class="auth-input" type="text" placeholder="Usuario administrador (ej: admin)">
-    <input id="setup-email" class="auth-input" type="email" placeholder="Correo electrónico (ej: admin@dominio.com)">
-    <input id="setup-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="Contraseña (mínimo 10 caracteres)">
-    <div id="setup-err" style="display:none;color:#f85149;font-size:12.5px;margin-bottom:10px;"></div>
-    <button onclick="submitAdminSetup()" style="width:100%;padding:10px;background:#238636;border:1px solid #2ea043;color:#fff;font-weight:bold;border-radius:8px;cursor:pointer;">Crear Cuenta Administrador</button>
-  </div>
-</div>
-
-<div id="main-portal-view" style="display:none;max-width:880px;margin:54px auto;padding:20px;flex-direction:column;align-items:center;gap:30px;">
-  <div style="text-align:center;">
-    <h1 style="margin:0 0 10px 0;font-size:28px;color:#e6edf3;">¿Qué deseas hacer hoy?</h1>
-    <p id="portal-subtitle" style="margin:0;color:#8b949e;font-size:14.5px;"></p>
-  <div id="portal-cards-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;width:100%;max-width:960px;margin:28px auto 0 auto;">
-    <a id="card-link-search" href="/search" class="portal-card search" style="display:none;aspect-ratio:1/1;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;">
-      <div style="width:78px;height:78px;border-radius:50%;background:rgba(88,166,255,0.12);border:1px solid rgba(88,166,255,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:16px;">
-        <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+  <header id="site-header"></header>
+  <p id="site-error" role="alert"></p>
+  <main class="portal">
+    <section id="setup-admin-view" class="sheet" data-require="setup">
+      <span class="kicker">First run</span>
+      <h1>Set up the owner</h1>
+      <p>This account manages server settings, users and the capture library.</p>
+      <form id="setup">
+        <label>Username<input id="setup-user" name="username" required minlength="3" autocomplete="username"></label>
+        <label>Email<input id="setup-email" type="email" name="email" required autocomplete="email"></label>
+        <label>Password<input id="setup-pass" name="password" type="password" required minlength="10" autocomplete="new-password" placeholder="At least 10 characters"></label>
+        <label id="setup-token-label" hidden>Setup token<input id="setup-token" type="password" name="setup_token" autocomplete="off"></label>
+        <div role="alert" class="feedback" id="setup-err"></div>
+        <button type="submit" class="main-action">Create owner account</button>
+      </form>
+    </section>
+    <section id="main-portal-view" hidden>
+      <div class="hero">
+        <span class="kicker">World of Warcraft</span>
+        <h1>Capture library</h1>
+        <p data-require="user">Explore packets by expansion, track opcodes and compare captures.</p>
+        <p data-require="guest">Upload a capture or sign in to search the library.</p>
+        <a id="primary-link" class="button main-action" href="/upload">Upload captures</a>
       </div>
-      <h2 style="margin:0 0 8px 0;font-size:21px;color:#58a6ff;">Buscar Sniffs</h2>
-      <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.45;">Explora expansiones, filtra por opcode o entidad, inspecciona paquetes y gestiona el parseo.</p>
-    </a>
-    <a href="/upload" class="portal-card upload" style="display:flex;aspect-ratio:1/1;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;">
-      <div style="width:78px;height:78px;border-radius:50%;background:rgba(63,185,80,0.12);border:1px solid rgba(63,185,80,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:16px;">
-        <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#3fb950" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-      </div>
-      <h2 style="margin:0 0 8px 0;font-size:21px;color:#3fb950;">Subir Sniffs</h2>
-      <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.45;">Sube sniffs comprimidos o sin comprimir. Valida &ge;100 paquetes, rechaza basura y comprime con 7-Zip.</p>
-    </a>
-    <a id="card-link-tools" href="javascript:void(0)" onclick="document.getElementById('tools-hub-modal').style.display='flex'" class="portal-card" style="display:flex;aspect-ratio:1/1;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;cursor:pointer;">
-      <div style="width:78px;height:78px;border-radius:50%;background:rgba(248,183,0,0.12);border:1px solid rgba(248,183,0,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:16px;">
-        <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#f8b700" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>
-      </div>
-      <h2 style="margin:0 0 8px 0;font-size:21px;color:#f8b700;">Herramientas</h2>
-      <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.45;">Consulta estadísticas globales del servidor y detecta o limpia sniffs duplicados.</p>
-    </a>
-      <a href="/search?view=programs" style="text-decoration:none;background:#161b22;border:1px solid #30363d;border-radius:16px;padding:34px 24px;display:flex;flex-direction:column;align-items:center;text-align:center;transition:transform 0.18s,border-color 0.18s;" onmouseover="this.style.transform='translateY(-4px)';this.style.borderColor='#58a6ff'" onmouseout="this.style.transform='none';this.style.borderColor='#30363d'">
-        <div style="width:76px;height:76px;border-radius:50%;background:rgba(88,166,255,0.12);border:1px solid rgba(88,166,255,0.4);display:flex;align-items:center;justify-content:center;margin-bottom:18px;">
-          <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
-        </div>
-        <h2 style="margin:0 0 8px 0;font-size:21px;color:#58a6ff;">Programas</h2>
-        <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.45;">Descarga Ymir y herramientas complementarias para captura y análisis de sniffs.</p>
-      </a>
-  </div>
-</div>
-<div id="login-modal" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.82);z-index:10000;align-items:center;justify-content:center;padding:20px;">
-  <div class="auth-box">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-      <h3 style="margin:0;color:#58a6ff;font-size:18px;">Iniciar Sesión</h3>
-      <button class="secondary" style="padding:4px 10px;" onclick="document.getElementById('login-modal').style.display='none'">Cerrar</button>
-    </div>
-    <input id="login-user" class="auth-input" type="text" placeholder="Usuario o correo electrónico">
-    <input id="login-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="Contraseña" onkeydown="if(event.key==='Enter') submitLogin()">
-    <div id="login-err" style="display:none;color:#f85149;font-size:12.5px;margin-bottom:10px;"></div>
-    <button onclick="submitLogin()" style="width:100%;padding:10px;background:#1f6feb;border:1px solid #388bfd;color:#fff;font-weight:bold;border-radius:8px;cursor:pointer;">Entrar</button>
-    <div id="github-login-wrap" style="display:none;margin-top:10px;">
-      <div style="display:flex;align-items:center;gap:8px;margin:10px 0;color:#8b949e;font-size:12px;">
-        <span style="flex:1;height:1px;background:#30363d;"></span>
-        <span>o</span>
-        <span style="flex:1;height:1px;background:#30363d;"></span>
-      </div>
-      <a href="/api/auth/github/login" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;padding:10px;background:#24292f;border:1px solid #444c56;color:#f0f6fc;font-weight:bold;border-radius:8px;text-decoration:none;font-size:13.5px;transition:background 0.15s;" onmouseover="this.style.background='#30363d'" onmouseout="this.style.background='#24292f'">
-        <svg height="18" width="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"></path></svg>
-        <span>Continuar con GitHub</span>
-      </a>
-    </div>
-  </div>
-</div>
-
-<div id="profile-modal" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.84);z-index:10002;align-items:center;justify-content:center;padding:20px;">
-  <div class="auth-box">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-      <h3 style="margin:0;color:#58a6ff;font-size:18px;">Mi Cuenta — Correo y Contraseña</h3>
-      <button class="secondary" style="padding:4px 10px;" onclick="document.getElementById('profile-modal').style.display='none'">Cerrar</button>
-    </div>
-    <div id="prof-current-info" style="font-size:12.5px;color:#8b949e;margin-bottom:12px;"></div>
-    <input id="prof-cur-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="Contraseña actual (obligatoria)">
-    <input id="prof-new-email" class="auth-input" type="email" placeholder="Nuevo correo electrónico (o vacío para mantener)">
-    <input id="prof-new-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="Nueva contraseña (mín. 10 caracteres, o vacío)">
-    <div id="prof-msg" style="display:none;font-size:12.5px;margin-bottom:10px;"></div>
-    <button onclick="submitProfileUpdate()" style="width:100%;padding:10px;background:#238636;border:1px solid #2ea043;color:#fff;font-weight:bold;border-radius:8px;cursor:pointer;">Guardar Cambios</button>
-  </div>
-</div>
-
-<div id="users-admin-modal" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.84);z-index:10001;align-items:center;justify-content:center;padding:20px;">
-  <div style="background:#161b22;border:1px solid #30363d;border-radius:14px;padding:24px;width:100%;max-width:640px;color:#e6edf3;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-      <h3 style="margin:0;color:#f8b700;font-size:18px;">Gestión de Cuentas</h3>
-      <button class="secondary" style="padding:4px 12px;" onclick="document.getElementById('users-admin-modal').style.display='none'">Cerrar</button>
-    </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
-      <input id="new-u-name" type="text" placeholder="Nuevo usuario" style="padding:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;">
-      <input id="new-u-email" type="email" placeholder="Correo electrónico" style="padding:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;">
-      <input id="new-u-pass" type="password" autocomplete="new-password" placeholder="Contraseña (mín. 10 caracteres)" style="padding:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;">
-      <div style="display:flex;gap:8px;">
-        <select id="new-u-role" style="flex:1;padding:8px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;"><option value="user">Usuario</option><option value="admin">Admin</option><option value="owner">Owner</option></select>
-        <button onclick="createNewAccount()" style="padding:8px 16px;background:#238636;border:1px solid #2ea043;color:#fff;border-radius:6px;cursor:pointer;font-weight:bold;">Crear</button>
-      </div>
-    </div>
-    <div id="users-list-box" style="max-height:280px;overflow-y:auto;"></div>
-  </div>
-</div>
-<script>
-let CURRENT_AUTH_STATE = null;
-async function initPortalAuth() {
-  const res = await fetch('/api/auth/status');
-  const st = await res.json();
-  CURRENT_AUTH_STATE = st;
-  const topActions = document.getElementById('portal-top-actions');
-  if (st.needs_setup) { document.getElementById('setup-admin-view').style.display = 'flex'; return; }
-  document.getElementById('main-portal-view').style.display = 'flex';
-  const searchCard = document.getElementById('card-link-search');
-  const subtitle = document.getElementById('portal-subtitle');
-  if (st.authenticated) {
-    searchCard.style.display = 'flex';
-    subtitle.textContent = 'Sesión iniciada como ' + st.username + (st.email ? ' (' + st.email + ')' : '');
-    topActions.innerHTML =
-      '<div id="user-dropdown-wrap" style="position:relative;display:inline-block;">' +
-        '<button type="button" onclick="const m=document.getElementById(\'user-dropdown-menu\'); m.style.display=(m.style.display===\'block\'?\'none\':\'block\');" ' +
-          'style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:6px;background:#161b22;border:1px solid #30363d;color:#e6edf3;cursor:pointer;font-size:13px;font-weight:600;">' +
-          '<span>👤 ' + st.username + '</span>' +
-          '<span style="font-size:10px;color:#8b949e;">▼</span>' +
-        '</button>' +
-        '<div id="user-dropdown-menu" style="display:none;position:absolute;right:0;top:calc(100% + 6px);min-width:165px;background:#161b22;border:1px solid #30363d;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.5);z-index:9999;overflow:hidden;">' +
-          '<button type="button" onclick="document.getElementById(\'user-dropdown-menu\').style.display=\'none\'; openProfileModal();" ' +
-            'style="display:block;width:100%;text-align:left;padding:8px 14px;background:none;border:none;color:#58a6ff;cursor:pointer;font-size:13px;" ' +
-            'onmouseover="this.style.background=\'#21262d\'" onmouseout="this.style.background=\'none\'">⚙️ Mi Cuenta</button>' +
-          ((st.role === 'owner' || st.role === 'admin')
-            ? '<button type="button" onclick="document.getElementById(\'user-dropdown-menu\').style.display=\'none\'; openUsersAdminModal();" ' +
-              'style="display:block;width:100%;text-align:left;padding:8px 14px;background:none;border:none;color:#f8b700;cursor:pointer;font-size:13px;" ' +
-              'onmouseover="this.style.background=\'#21262d\'" onmouseout="this.style.background=\'none\'">👥 Cuentas</button>'
-            : '') +
-          '<div style="height:1px;background:#30363d;margin:2px 0;"></div>' +
-          '<button type="button" onclick="document.getElementById(\'user-dropdown-menu\').style.display=\'none\'; logoutUser();" ' +
-            'style="display:block;width:100%;text-align:left;padding:8px 14px;background:none;border:none;color:#f85149;cursor:pointer;font-size:13px;" ' +
-            'onmouseover="this.style.background=\'#21262d\'" onmouseout="this.style.background=\'none\'">🚪 Cerrar Sesión</button>' +
-        '</div>' +
-      '</div>';
-  } else {
-    searchCard.style.display = 'none';
-    subtitle.textContent = 'Puedes subir sniffs libremente o iniciar sesión para acceder al buscador';
-    topActions.innerHTML = '<button class="secondary" style="border-color:#58a6ff;color:#58a6ff;font-weight:bold;" onclick="document.getElementById(\'login-modal\').style.display=\'flex\'">Iniciar Sesión</button>';
-    if (window.location.search.includes('login=1')) document.getElementById('login-modal').style.display = 'flex';
-  }
-}
-function openProfileModal() {
-  document.getElementById('profile-modal').style.display = 'flex';
-  document.getElementById('prof-current-info').textContent = 'Usuario: ' + (CURRENT_AUTH_STATE?.username || '') + ' | Rol: ' + (CURRENT_AUTH_STATE?.role || 'user').toUpperCase() + ' | Correo actual: ' + (CURRENT_AUTH_STATE?.email || '(sin correo)');
-  document.getElementById('prof-msg').style.display = 'none';
-}
-async function submitProfileUpdate() {
-  const msgEl = document.getElementById('prof-msg');
-  const res = await fetch('/api/auth/update-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ current_password: document.getElementById('prof-cur-pass').value, new_email: document.getElementById('prof-new-email').value, new_password: document.getElementById('prof-new-pass').value }) });
-  const d = await res.json();
-  msgEl.style.display = 'block';
-  if (!res.ok) { msgEl.style.color = '#f85149'; msgEl.textContent = d.detail || 'Error'; return; }
-  msgEl.style.color = '#3fb950'; msgEl.textContent = '¡Datos actualizados correctamente!';
-  document.getElementById('prof-cur-pass').value = ''; document.getElementById('prof-new-email').value = ''; document.getElementById('prof-new-pass').value = '';
-  initPortalAuth();
-}
-async function submitAdminSetup() {
-  const res = await fetch('/api/auth/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: document.getElementById('setup-user').value, email: document.getElementById('setup-email').value, password: document.getElementById('setup-pass').value }) });
-  const d = await res.json();
-  if (!res.ok) { const e = document.getElementById('setup-err'); e.style.display = 'block'; e.textContent = d.detail || 'Error'; return; }
-  window.location.reload();
-}
-async function submitLogin() {
-  const res = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: document.getElementById('login-user').value, password: document.getElementById('login-pass').value }) });
-  const d = await res.json();
-  if (!res.ok) { const e = document.getElementById('login-err'); e.style.display = 'block'; e.textContent = d.detail || 'Error'; return; }
-  window.location.href = '/';
-}
-async function logoutUser() { await fetch('/api/auth/logout', { method: 'POST' }); window.location.href = '/'; }
-async function openUsersAdminModal() {
-  document.getElementById('users-admin-modal').style.display = 'flex';
-  const res = await fetch('/api/auth/users'); const d = await res.json();
-  document.getElementById('users-list-box').innerHTML = (d.users || []).map(u => '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:#0d1117;border:1px solid #21262d;border-radius:6px;margin-bottom:6px;"><span><strong>' + u.username + '</strong> <span style="color:#58a6ff;">&lt;' + (u.email || '') + '&gt;</span> <span style="color:#8b949e;">(' + u.role + ')</span></span><button class="danger" style="padding:3px 10px;font-size:11.5px;" onclick="deleteUserAccount(' + u.id + ')">Borrar</button></div>').join('');
-}
-async function createNewAccount() {
-  const res = await fetch('/api/auth/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: document.getElementById('new-u-name').value, email: document.getElementById('new-u-email').value, password: document.getElementById('new-u-pass').value, role: document.getElementById('new-u-role').value }) });
-  if (res.ok) { document.getElementById('new-u-name').value = ''; document.getElementById('new-u-email').value = ''; document.getElementById('new-u-pass').value = ''; openUsersAdminModal(); } else { const d = await res.json(); alert(d.detail || 'Error'); }
-}
-async function deleteUserAccount(uid) { if (confirm('¿Eliminar esta cuenta?')) { const r = await fetch('/api/auth/users/' + uid, { method: 'DELETE' }); if (r.ok) openUsersAdminModal(); } }
-initPortalAuth();
-</script>
-<script id="syncMyAccountRole">
-(function(){
-  let cachedRole = "";
-  function applyRole() {
-    if (!cachedRole) return;
-    const upper = cachedRole.toUpperCase();
-    document.querySelectorAll("div, p, span, small").forEach(node => {
-      if (node.children.length === 0 && node.textContent.includes("Usuario:") && node.textContent.includes("| Rol: ... |")) {
-        node.textContent = node.textContent.replace("| Rol: ... |", `| Rol: ${upper} |`);
-      }
-    });
-  }
-  fetch("/api/auth/status").then(r=>r.json()).then(d=>{
-    const u = (d && d.user) ? d.user : d;
-    cachedRole = (u && u.role) ? u.role : "";
-    applyRole();
-  });
-  new MutationObserver(applyRole).observe(document.body, { childList: true, subtree: true, characterData: true });
-})();
-</script><script id="enforceOwnerAccountUi">
-(function(){
-  let myRole = "";
-  function filterAccountUi() {
-    if (!myRole || myRole === "owner") return;
-    // Ocultar opciones 'admin' y 'owner' en selectores de rol para cuentas que no sean owner
-    document.querySelectorAll('select option[value="admin"], select option[value="owner"]').forEach(opt => {
-      opt.remove();
-    });
-    // Ocultar botones de borrar junto a filas que indiquen rol ADMIN u OWNER
-    document.querySelectorAll("tr, li, div").forEach(row => {
-      const txt = (row.textContent || "").toUpperCase();
-      if (row.children.length > 0 && row.children.length <= 6 && (txt.includes("(ADMIN)") || txt.includes("(OWNER)") || txt.includes(" ADMIN") || txt.includes(" OWNER"))) {
-        row.querySelectorAll("button").forEach(btn => {
-          if ((btn.textContent || "").toLowerCase().includes("borrar") || (btn.textContent || "").toLowerCase().includes("eliminar")) {
-            btn.style.display = "none";
-          }
-        });
-      }
-    });
-  }
-  fetch("/api/auth/status").then(r=>r.json()).then(d=>{
-    const u = (d && d.user) ? d.user : d;
-    myRole = (u && u.role) ? u.role : "";
-    filterAccountUi();
-  });
-  new MutationObserver(filterAccountUi).observe(document.body, { childList: true, subtree: true });
-})();
-</script><script id="closeUserDropdownOutside">
-document.addEventListener("click", function(e) {
-  const wrap = document.getElementById("user-dropdown-wrap");
-  const menu = document.getElementById("user-dropdown-menu");
-  if (wrap && menu && !wrap.contains(e.target)) {
-    menu.style.display = "none";
-  }
-});
-</script>
-
-
-
-
-<div id="tools-hub-modal" onclick="if(event.target===this) this.style.display='none'"
-  style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.82);z-index:10000;align-items:center;justify-content:center;padding:20px;">
-  <div style="background:#0d1117;border:1px solid #30363d;border-radius:14px;max-width:1180px;width:100%;padding:26px;box-shadow:0 16px 48px rgba(0,0,0,0.65);">
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
-      <h3 style="margin:0;font-size:20px;color:#f8b700;">Herramientas</h3>
-      <button type="button" class="secondary" style="padding:4px 10px;" onclick="document.getElementById('tools-hub-modal').style.display='none'">Cerrar</button>
-    </div>
-    <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;">
-      <a href="/search?view=stats" class="portal-card" style="text-decoration:none;aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:22px;">
-        <div style="width:76px;height:76px;border-radius:50%;background:rgba(88,166,255,0.12);border:1px solid rgba(88,166,255,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:16px;">
-          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
-        </div>
-        <h2 style="margin:0 0 8px 0;font-size:20px;color:#58a6ff;">Estadísticas</h2>
-        <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.5;">Métricas globales, expansiones y conteo de paquetes.</p>
-      </a>
-      <a href="/search?view=duplicates" class="portal-card" style="text-decoration:none;aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:22px;">
-        <div style="width:76px;height:76px;border-radius:50%;background:rgba(248,183,0,0.12);border:1px solid rgba(248,183,0,0.45);display:flex;align-items:center;justify-content:center;margin-bottom:16px;">
-          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#f8b700" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-        </div>
-        <h2 style="margin:0 0 8px 0;font-size:20px;color:#f8b700;">Buscar Duplicados</h2>
-        <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.5;">Detecta y limpia archivos sniff repetidos.</p>
-      </a>
-        <a href="/search?view=junk" style="text-decoration:none;background:#161b22;border:1px solid #30363d;border-radius:14px;padding:26px 20px;display:flex;flex-direction:column;align-items:center;text-align:center;transition:transform 0.18s,border-color 0.18s;" onmouseover="this.style.transform='translateY(-4px)';this.style.borderColor='#d29922'" onmouseout="this.style.transform='none';this.style.borderColor='#30363d'">
-          <div style="width:68px;height:68px;border-radius:50%;background:rgba(210,153,34,0.12);border:1px solid rgba(210,153,34,0.4);display:flex;align-items:center;justify-content:center;margin-bottom:16px;">
-            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#d29922" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
-          </div>
-          <h2 style="margin:0 0 8px 0;font-size:19px;color:#d29922;">Limpiar Archivos Basura</h2>
-          <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.5;">Inspecciona y elimina imágenes, cachés WDB, logs y archivos no-sniff.</p>
+      <aside id="setup-guide" class="notice" hidden>
+        <strong>Connect your library</strong>
+        <p>Choose the parser, capture folder and temporary folder. Then import your first capture.</p>
+        <a href="/search?view=config">Open settings</a>
+      </aside>
+      <div id="portal-cards-grid" data-require="user">
+        <a id="card-link-search" href="/search" class="portal-card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <h2>Search</h2><p>Find opcodes, entities and packet details.</p>
         </a>
-        <a href="/search?view=analyze" style="text-decoration:none;background:#161b22;border:1px solid #30363d;border-radius:14px;padding:26px 20px;display:flex;flex-direction:column;align-items:center;text-align:center;transition:transform 0.18s,border-color 0.18s;" onmouseover="this.style.transform='translateY(-4px)';this.style.borderColor='#f85149'" onmouseout="this.style.transform='none';this.style.borderColor='#30363d'">
-          <div style="width:68px;height:68px;border-radius:50%;background:rgba(248,81,73,0.12);border:1px solid rgba(248,81,73,0.4);display:flex;align-items:center;justify-content:center;margin-bottom:16px;">
-            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#f85149" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
-          </div>
-          <h2 style="margin:0 0 8px 0;font-size:19px;color:#f85149;">Analizar Sniffs</h2>
-          <p style="margin:0;color:#8b949e;font-size:13px;line-height:1.5;">Diagnostica, repara o limpia sniffs dañados, corruptos o con error.</p>
+        <a href="/upload" class="portal-card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-6 6 6-6 6 6M3 14v6h18v-6"/></svg>
+          <h2>Upload</h2><p>Validate files and add captures to the library.</p>
         </a>
-    </div>
-  </div>
-</div>
-<script id="navHamburgerLogic">
-function closeNavHamburger() {
-  const m = document.getElementById("nav-hamburger-menu");
-  if (m) m.style.display = "none";
-}
-document.addEventListener("click", function(e) {
-  const wrap = document.getElementById("nav-hamburger-wrap");
-  const menu = document.getElementById("nav-hamburger-menu");
-  if (wrap && menu && !wrap.contains(e.target)) menu.style.display = "none";
-});
-fetch("/api/auth/status").then(r => r.json()).then(d => {
-  const wrap = document.getElementById("nav-hamburger-wrap");
-  const adminItems = document.getElementById("nav-hamburger-admin-items");
-  const u = (d && d.user) ? d.user : d;
-  if (d && d.authenticated && u) {
-    if (wrap) wrap.style.display = "inline-flex";
-    if (adminItems && (u.role === "owner" || u.role === "admin")) {
-      adminItems.style.display = "block";
-    }
-  }
-});
-</script>  <script src="/static/i18n_dict.js"></script>
+        <a href="/search?view=stats" class="portal-card" id="card-link-tools">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M8 16v-4m5 4V6m5 10V9"/></svg>
+          <h2>Tools</h2><p>Review statistics and parser results.</p>
+        </a>
+        <a href="/search?view=programs" class="portal-card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4m-5 0h10M6 8l3 2.5L6 13m6 0h5"/></svg>
+          <h2>Programs</h2><p>Get capture utilities and related software.</p>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="login-modal" aria-labelledby="login-title">
+    <h2><span id="login-title">Sign in</span><button class="close" aria-label="Close">×</button></h2>
+    <form id="login">
+      <label>Username or email<input id="login-user" autocomplete="username" name="username" required></label>
+      <label>Password<input id="login-pass" type="password" name="password" autocomplete="current-password" required></label>
+      <div role="alert" class="feedback" id="login-err"></div>
+      <button type="submit" class="main-action">Sign in</button>
+      <a hidden id="github-login-wrap" href="/api/auth/github/login" class="button">Continue with GitHub</a>
+    </form>
+  </dialog>
+  <dialog id="profile-modal" aria-labelledby="profile-title">
+    <h2><span id="profile-title">My account</span><button class="close" aria-label="Close">×</button></h2>
+    <p id="prof-current-info" data-raw></p>
+    <p><a hidden id="link-github" href="/api/auth/github/login?link=1">Link GitHub account</a></p>
+    <form id="profile">
+      <label>Current password<input type="password" name="current_password" required autocomplete="current-password"></label>
+      <label>New email (optional)<input type="email" name="new_email" autocomplete="email"></label>
+      <label>New password (optional)<input type="password" name="new_password" minlength="10" autocomplete="new-password"></label>
+      <div role="alert" class="feedback"></div>
+      <button type="submit" class="main-action">Save changes</button>
+    </form>
+  </dialog>
+  <dialog id="users-admin-modal" aria-labelledby="users-title">
+    <h2><span id="users-title">Manage users</span><button class="close" aria-label="Close">×</button></h2>
+    <ul id="users-list-box" class="roster"></ul>
+    <form id="users">
+      <label>Username<input name="username" autocomplete="off" minlength="3" required></label>
+      <label>Email<input name="email" type="email" autocomplete="off" required></label>
+      <label>Password<input name="password" type="password" autocomplete="new-password" minlength="10" required placeholder="At least 10 characters"></label>
+      <label>Role<select name="role"><option value="user">User</option><option value="admin" hidden>Administrator</option></select></label>
+      <div role="alert" class="feedback"></div>
+      <button type="submit" class="main-action">Create account</button>
+    </form>
+  </dialog>
+  <script src="/static/i18n_dict.js"></script>
   <script src="/static/i18n.js"></script>
-  <script src="/static/nav_menu.js"></script>
-  <script src="/static/guest_guard.js?v=9"></script>
-
-<script>
-window.addEventListener('DOMContentLoaded', async () => {
-  try {
-    const st = await fetch('/api/auth/status', { cache: 'no-store' }).then(r => r.json());
-    const ghWrap = document.getElementById('github-login-wrap');
-    if (ghWrap && st && st.github_enabled) ghWrap.style.display = 'block';
-  } catch (_) {}
-  const params = new URLSearchParams(window.location.search);
-  const ghErr = params.get('gh_err');
-  if (ghErr) {
-    const modal = document.getElementById('login-modal');
-    const errBox = document.getElementById('login-err');
-    const msgs = {
-      access_denied: 'Acceso denegado en GitHub.',
-      invalid_state: 'Sesión OAuth caducada o inválida. Inténtalo de nuevo.',
-      not_configured: 'El inicio de sesión con GitHub aún no está configurado en el servidor.',
-      token_failed: 'No se pudo obtener el token de autorización de GitHub.',
-      no_profile: 'GitHub no devolvió un perfil válido.',
-      oauth_error: 'Error de comunicación con GitHub OAuth.'
-    };
-    if (modal) modal.style.display = 'flex';
-    if (errBox) { errBox.style.display = 'block'; errBox.textContent = msgs[ghErr] || 'Error iniciando sesión con GitHub.'; }
-  }
-});
-</script>
-
+  <script src="/static/portal.js"></script>
+  <script src="/static/accounts.js"></script>
 </body>
 </html>
