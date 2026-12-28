@@ -2,6 +2,9 @@
 from routers import auth_routes
 import re, os, time, shutil, threading
 from collections import deque
+from contextlib import closing, ExitStack
+from routers.junk_cleaner import CLEANUP_LOCK, quarantine, restore_file, RestoreRequest, check_quarantined_copy
+from routers.search_routes import recheck_duplicate, verify_duplicate_deletion
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime
 from fastapi import APIRouter, Query, HTTPException, Request
@@ -417,42 +420,28 @@ class BatchDeleteRequest(BaseModel):
 
 @router.post("/api/delete-files-batch")
 def delete_sniff_files_batch(req: BatchDeleteRequest):
-    if not req.file_ids or (not req.delete_db and not req.delete_disk_files):
-        return {"deleted": 0, "disk_deleted": 0}
-
-    cfg = load_config()
-    sdir = cfg.get("sniffs_dir", "")
-    sep = " -" + chr(62) + " "
-    conn = get_db()
-    conn.execute("PRAGMA busy_timeout = 30000")
-
-    placeholders = ",".join("?" for _ in req.file_ids)
-    rows = conn.execute(f"SELECT id, filename FROM sniff_files WHERE id IN ({placeholders})", req.file_ids).fetchall()
-
-    disk_deleted = 0
-    if req.delete_disk_files and sdir and os.path.isdir(sdir):
-        for r in rows:
-            fn = r["filename"] or ""
-            if sep in fn:
-                continue
-            full_p = os.path.join(sdir, fn)
-            if os.path.isfile(full_p):
-                try:
-                    os.remove(full_p)
-                    disk_deleted += 1
-                except Exception:
-                    pass
-
-    db_deleted = 0
-    if req.delete_db:
-        for fid in req.file_ids:
-            ON_DEMAND_CACHE.pop(fid, None)
-        conn.execute(f"DELETE FROM file_opcodes WHERE file_id IN ({placeholders})", req.file_ids)
-        conn.execute(f"DELETE FROM file_entities WHERE file_id IN ({placeholders})", req.file_ids)
-        conn.execute(f"DELETE FROM sniff_files WHERE id IN ({placeholders})", req.file_ids)
-        db_deleted = len(rows)
-
-    conn.commit()
-    conn.close()
-    return {"deleted": db_deleted, "disk_deleted": disk_deleted}
-
+    if not req.delete_db and not req.delete_disk_files:
+        raise HTTPException(400, "Select a cleanup action.")
+    removed = []
+    with CLEANUP_LOCK, ExitStack() as rollback:
+        root = load_config()["sniffs_dir"]
+        confirmed = verify_duplicate_deletion(req.file_ids)
+        with closing(get_db()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            for fid, verification in confirmed.items():
+                name = verification[0]
+                if not conn.execute("SELECT 1 FROM sniff_files WHERE id=? AND filename=?", (fid, name)).fetchone():
+                    raise HTTPException(409, "The index changed. Refresh duplicates.")
+                recheck_duplicate(root, verification)
+                if req.delete_disk_files:
+                    token = quarantine(root, name)
+                    rollback.callback(restore_file, RestoreRequest(id=token))
+                    check_quarantined_copy(root, token, verification)
+                    removed.append(token)
+                ON_DEMAND_CACHE.pop(fid, None)
+                for table in ("file_opcodes", "file_entities"):
+                    conn.execute(f"DELETE FROM {table} WHERE file_id=?", (fid,))
+                conn.execute("DELETE FROM sniff_files WHERE id=?", (fid,))
+                conn.execute("DELETE FROM parse_stats WHERE filename=?", (name,))
+        rollback.pop_all()
+    return {"deleted": len(confirmed), "disk_deleted": 0, "quarantined": removed}

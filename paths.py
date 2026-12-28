@@ -13,7 +13,7 @@ def within_root(root: str, relative: str, *, allow_root: bool = False) -> str:
         return os.path.realpath(root)
     path = Path(root).resolve()
     for part in parts:
-        if (not part or part in (".", "..") or part.endswith((" ", ".")) or any(c in part for c in '<>:"|?*')
+        if (not part or part.casefold() in (".", "..", ".wpp-quarantine") or part.endswith((" ", ".")) or any(c in part for c in '<>:"|?*')
                 or any(ord(c) < 32 for c in part)
                 or part.split(".")[0].upper() in _RESERVED):
             raise HTTPException(400, "Invalid relative file name.")

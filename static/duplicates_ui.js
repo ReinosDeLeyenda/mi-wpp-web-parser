@@ -1,232 +1,106 @@
-function enhanceDuplicatesWithCheckboxes() {
-  const panel = document.getElementById('duplicates-panel');
-  const listEl = document.getElementById('duplicates-list');
-  if (!panel || !listEl) return;
-
-  const allRows = Array.from(listEl.querySelectorAll('.dup-item-row'));
-  if (!allRows.length) return;
-
-  const headerActions = panel.querySelector('.actions-group');
-  if (headerActions && !document.getElementById('btn-keep-checked-dups')) {
-    const keepSelBtn = document.createElement('button');
-    keepSelBtn.id = 'btn-keep-checked-dups';
-    keepSelBtn.className = 'secondary';
-    keepSelBtn.style.cssText = 'border-color:#3fb950;color:#3fb950;font-weight:bold;';
-    keepSelBtn.textContent = 'Conservar Seleccionados (borra 0)';
-    keepSelBtn.disabled = true;
-    keepSelBtn.onclick = () => keepCheckedDuplicates(keepSelBtn);
-
-    let delSelBtn = document.getElementById('btn-delete-checked-dups');
-    if (!delSelBtn) {
-      delSelBtn = document.createElement('button');
-      delSelBtn.id = 'btn-delete-checked-dups';
-      delSelBtn.className = 'danger';
-      headerActions.prepend(delSelBtn);
-    }
-    delSelBtn.textContent = 'Borrar Seleccionados (0)';
-    delSelBtn.disabled = true;
-    delSelBtn.onclick = () => deleteCheckedDuplicates(delSelBtn);
-
-    let toggleBtn = document.getElementById('btn-toggle-all-dups');
-    if (!toggleBtn) {
-      toggleBtn = document.createElement('button');
-      toggleBtn.id = 'btn-toggle-all-dups';
-      toggleBtn.className = 'secondary';
-      headerActions.prepend(toggleBtn);
-    }
-    toggleBtn.textContent = 'Desmarcar Todos';
-    toggleBtn.onclick = () => {
-      listEl.querySelectorAll('.dup-select-cb').forEach(c => { c.checked = false; });
-      updateCheckedDupsCount();
-    };
-
-    headerActions.prepend(keepSelBtn);
-  }
-
-  allRows.forEach((row) => {
-    if (row.querySelector('.dup-select-cb')) return;
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.className = 'dup-select-cb';
-    cb.checked = false;
-    cb.style.cssText = 'width:16px;height:16px;cursor:pointer;margin-right:8px;accent-color:#3fb950;flex-shrink:0;';
-    cb.onchange = updateCheckedDupsCount;
-
-    row.style.display = 'flex';
-    row.style.alignItems = 'center';
-    row.style.gap = '10px';
-    const rightEl = row.lastElementChild;
-    const textWrap = document.createElement('div');
-    textWrap.style.cssText = 'flex:1;min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;word-break:break-all;';
-    Array.from(row.childNodes).forEach(n => {
-      if (n !== rightEl && n !== cb) textWrap.appendChild(n);
-    });
-    row.insertBefore(textWrap, rightEl);
-    row.prepend(cb);
-  });
-
-  updateCheckedDupsCount();
-}
-
-function getUnselectedSiblingsToDelete() {
-  const listEl = document.getElementById('duplicates-list');
-  if (!listEl) return [];
-  const groups = Array.from(listEl.children);
-  const rowsToDelete = [];
-  for (const grp of groups) {
-    const groupRows = Array.from(grp.querySelectorAll('.dup-item-row'));
-    const checkedInGroup = groupRows.filter(r => r.querySelector('.dup-select-cb')?.checked);
-    if (checkedInGroup.length > 0 && checkedInGroup.length < groupRows.length) {
-      const unchecked = groupRows.filter(r => !r.querySelector('.dup-select-cb')?.checked);
-      rowsToDelete.push(...unchecked);
-    }
-  }
-  return rowsToDelete;
-}
-
-function updateCheckedDupsCount() {
-  const listEl = document.getElementById('duplicates-list');
-  const delSelBtn = document.getElementById('btn-delete-checked-dups');
-  const keepSelBtn = document.getElementById('btn-keep-checked-dups');
-  if (!listEl) return;
-
-  const checkedCount = Array.from(listEl.querySelectorAll('.dup-select-cb:checked')).length;
-  if (delSelBtn) {
-    delSelBtn.textContent = 'Borrar Seleccionados (' + checkedCount + ')';
-    delSelBtn.disabled = checkedCount === 0;
-  }
-
-  const toDeleteViaKeep = getUnselectedSiblingsToDelete().length;
-  if (keepSelBtn) {
-    keepSelBtn.textContent = 'Conservar Seleccionados (borra ' + toDeleteViaKeep + ')';
-    keepSelBtn.disabled = toDeleteViaKeep === 0;
-  }
-}
-function openBatchDeleteModal(rows, triggerBtn, customTitle) {
-  let modal = document.getElementById('batch-delete-modal');
-  if (!modal) {
-    modal = document.createElement('div');
-    modal.id = 'batch-delete-modal';
-    modal.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(1,4,9,0.85);z-index:100000;align-items:center;justify-content:center;padding:20px;';
-    document.body.appendChild(modal);
-  }
-
-  const fileIds = [];
-  const fileNames = [];
-  for (const row of rows) {
-    const fid = parseInt(row.dataset.fileId || '0', 10);
-    if (fid > 0) {
-      fileIds.push(fid);
-      fileNames.push(row.dataset.filename || row.innerText.trim());
-    }
-  }
-  if (!fileIds.length) return;
-
-  const previewItems = fileNames.slice(0, 15).map(n => '<li style="margin-bottom:3px;">' + n + '</li>').join('');
-  const extraItem = fileNames.length > 15 ? '<li style="color:#8b949e;">... y ' + (fileNames.length - 15) + ' archivos más.</li>' : '';
-  const titleText = customTitle || ('Confirmar Eliminación de Duplicados (' + fileIds.length + ')');
-
-  modal.innerHTML =
-    '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:560px;width:100%;padding:22px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.75);">' +
-      '<h3 style="margin:0 0 10px 0;font-size:17px;color:#f85149;">' + titleText + '</h3>' +
-      '<p style="margin:0 0 10px 0;font-size:13px;color:#c9d1d9;">Se van a eliminar <strong>' + fileIds.length + '</strong> copias redundantes (conservando tus archivos elegidos):</p>' +
-      '<ul style="margin:0 0 14px 0;padding-left:18px;max-height:150px;overflow-y:auto;background:#0d1117;border:1px solid #21262d;border-radius:6px;padding:8px 12px 8px 24px;font-family:monospace;font-size:11.5px;color:#8b949e;">' +
-        previewItems + extraItem +
-      '</ul>' +
-      '<div style="display:flex;flex-direction:column;gap:10px;background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:12px;margin-bottom:16px;">' +
-        '<label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13.5px;color:#e6edf3;">' +
-          '<input type="checkbox" id="chk-del-db" style="width:16px;height:16px;accent-color:#f85149;cursor:pointer;">' +
-          '<span>Borrar de la base de datos (SQLite)</span>' +
-        '</label>' +
-        '<label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13.5px;color:#ffb74d;">' +
-          '<input type="checkbox" id="chk-del-disk" style="width:16px;height:16px;accent-color:#f85149;cursor:pointer;">' +
-          '<span>Borrar del disco duro (L:\\sniffs)</span>' +
-        '</label>' +
-      '</div>' +
-      '<div id="batch-del-status" style="display:none;margin-bottom:12px;padding:10px;border-radius:6px;font-size:13px;"></div>' +
-      '<div style="display:flex;justify-content:flex-end;gap:10px;">' +
-        '<button id="btn-cancel-batch-modal" class="secondary" style="padding:6px 14px;">Cancelar</button>' +
-        '<button id="btn-exec-batch-modal" class="danger" style="padding:6px 14px;" disabled>Ejecutar Borrado</button>' +
-      '</div>' +
-    '</div>';
-
-  modal.style.display = 'flex';
-  const chkDb = document.getElementById('chk-del-db');
-  const chkDisk = document.getElementById('chk-del-disk');
-  const execBtn = document.getElementById('btn-exec-batch-modal');
-  const cancelBtn = document.getElementById('btn-cancel-batch-modal');
-  const statusBox = document.getElementById('batch-del-status');
-
-  const syncExecState = () => { execBtn.disabled = !(chkDb.checked || chkDisk.checked); };
-  chkDb.onchange = syncExecState;
-  chkDisk.onchange = syncExecState;
-  cancelBtn.onclick = () => { modal.style.display = 'none'; };
-
-  execBtn.onclick = async () => {
-    execBtn.disabled = true;
-    cancelBtn.disabled = true;
-    execBtn.textContent = 'Eliminando...';
-    statusBox.style.display = 'block';
-    statusBox.style.background = '#1f2937';
-    statusBox.style.color = '#93c5fd';
-    statusBox.textContent = 'Procesando ' + fileIds.length + ' archivos...';
-
-    try {
-      const res = await fetch('/api/delete-files-batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ file_ids: fileIds, delete_db: chkDb.checked, delete_disk_files: chkDisk.checked })
-      });
-      if (res.ok) {
-        const d = await res.json();
-        rows.forEach(row => {
-          row.style.opacity = '0.35';
-          const cb = row.querySelector('.dup-select-cb');
-          if (cb) cb.checked = false;
-        });
-        statusBox.style.background = '#0f291e';
-        statusBox.style.color = '#3fb950';
-        statusBox.innerHTML = '<strong>¡Completado!</strong> Borrados de BD: <strong>' + d.deleted + '</strong> | Borrados del disco: <strong>' + d.disk_deleted + '</strong>';
-        execBtn.style.display = 'none';
-        cancelBtn.disabled = false;
-        cancelBtn.textContent = 'Cerrar';
-        updateCheckedDupsCount();
-        if (typeof refreshTelemetryGauges === 'function') refreshTelemetryGauges();
-      } else {
-        statusBox.style.background = '#2d1215';
-        statusBox.style.color = '#f85149';
-        statusBox.textContent = 'Error: ' + (await res.text());
-        execBtn.disabled = false;
-        cancelBtn.disabled = false;
+async function renderQuarantine(panel) {
+  const t = window.WPP_I18N.t;
+  const { files } = await api('/api/quarantine');
+  panel.querySelector('.quarantine')?.remove();
+  if (!files.length) return;
+  const box = document.createElement('details');
+  box.className = 'quarantine panel';
+  const label = document.createElement('summary');
+  label.textContent = t('Quarantine') + ' (' + files.length + ')';
+  box.append(label);
+  const hint = document.createElement('p');
+  hint.textContent = t('Restore returns the original file. Import it again to rebuild its index.');
+  box.append(hint);
+  for (const file of files) {
+    const row = document.createElement('div');
+    row.className = 'sniff-item';
+    const button = document.createElement('button');
+    button.textContent = t('Restore');
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        await api('/api/restore-file', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:file.id})});
+        row.remove();
+        if (!box.querySelector('button')) box.remove();
+        else label.textContent = t('Quarantine') + ' (' + box.querySelectorAll('button').length + ')';
+        showToast(t('File restored.'));
+      } catch (err) {
+        showToast(err.message, 'error');
+        button.disabled = false;
       }
-    } catch (e) {
-      statusBox.style.background = '#2d1215';
-      statusBox.style.color = '#f85149';
-      statusBox.textContent = 'Error de red: ' + e;
-      execBtn.disabled = false;
-      cancelBtn.disabled = false;
-    }
-  };
-}
-
-async function deleteCheckedDuplicates(triggerBtn) {
-  const listEl = document.getElementById('duplicates-list');
-  if (!listEl) return;
-  const rows = Array.from(listEl.querySelectorAll('.dup-select-cb:checked')).map(cb => cb.closest('.dup-item-row')).filter(Boolean);
-  if (!rows.length) return;
-  openBatchDeleteModal(rows, triggerBtn, 'Borrar Duplicados Seleccionados (' + rows.length + ')');
-}
-
-async function keepCheckedDuplicates(triggerBtn) {
-  const rowsToDelete = getUnselectedSiblingsToDelete();
-  if (!rowsToDelete.length) return;
-  openBatchDeleteModal(rowsToDelete, triggerBtn, 'Conservar Elegidos y Borrar Restantes (' + rowsToDelete.length + ')');
-}
-
-window.addEventListener('DOMContentLoaded', () => {
-  const dupList = document.getElementById('duplicates-list');
-  if (dupList) {
-    const obs = new MutationObserver(() => enhanceDuplicatesWithCheckboxes());
-    obs.observe(dupList, { childList: true, subtree: true });
+    };
+    const name = document.createElement('code');
+    name.textContent = file.rel_path;
+    row.append(name, button);
+    box.append(row);
   }
-});
+  panel.prepend(box);
+}
+
+async function checkDuplicates() {
+  const t = window.WPP_I18N.t;
+  const panel = document.getElementById('duplicates-panel');
+  const list = document.getElementById('duplicates-list');
+  panel.classList.remove('hidden');
+  list.textContent = t('Comparing capture files…');
+  try {
+    await renderQuarantine(list.parentElement);
+    const result = await api('/api/duplicates');
+    list.textContent = result.groups.length ? '' : t('No duplicate captures found.');
+    const selected = new Map();
+    const actions = document.createElement('div');
+    actions.className = 'actions-group';
+    for (const disk of [false, true]) {
+      const action = document.createElement('button');
+      action.className = disk ? 'danger' : 'secondary';
+      action.disabled = true;
+      action.textContent = t(disk ? 'Quarantine selected files' : 'Remove from index only');
+      action.onclick = async () => {
+        const prompt = disk ? 'Move these files to quarantine and remove them from the index?' : 'Remove these entries from the index? Files will stay on disk.';
+        if (!selected.size || !confirm(t(prompt) + '\n\n' + [...selected.values()].join('\n'))) return;
+        actions.querySelectorAll('button').forEach(b => b.disabled = true);
+        try {
+          await api('/api/delete-files-batch', {method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({file_ids:[...selected.keys()], delete_db:true, delete_disk_files:disk})});
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+        await checkDuplicates();
+      };
+      actions.append(action);
+    }
+    if (result.total_redundant) list.append(actions);
+    for (const group of result.groups) {
+      const section = document.createElement('section');
+      section.className = 'panel';
+      const title = document.createElement('h4');
+      title.textContent = t(group.verified ? 'Exact copies · Keep at least one' : 'Probable match · Review only');
+      section.append(title);
+      const boxes = [];
+      for (const item of [group.keep, ...group.duplicates]) {
+        const row = document.createElement('label');
+        row.className = 'sniff-item';
+        if (group.verified) {
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          boxes.push(box);
+          box.onchange = () => {
+            if (box.checked) selected.set(item.id, item.filename);
+            else selected.delete(item.id);
+            const last = boxes.filter(b => !b.checked).length === 1;
+            boxes.forEach(b => b.disabled = last && !b.checked);
+            actions.querySelectorAll('button').forEach(b => b.disabled = !selected.size);
+          };
+          row.append(box);
+        }
+        const name = document.createElement('code');
+        name.textContent = item.filename;
+        row.append(name, ' · ' + item.pkt_count.toLocaleString() + ' ' + t('packets'));
+        section.append(row);
+      }
+      list.append(section);
+    }
+  } catch (err) {
+    list.textContent = err.message;
+  }
+}
