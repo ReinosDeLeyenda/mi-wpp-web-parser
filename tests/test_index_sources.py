@@ -19,7 +19,7 @@ def packet_text(tag, count=1):
     )
 
 
-class SourceTests(unittest.TestCase):
+class IndexFixture(unittest.TestCase):
     def setUp(self):
         ws = tempfile.TemporaryDirectory()
         self.addCleanup(ws.cleanup)
@@ -59,6 +59,9 @@ class SourceTests(unittest.TestCase):
         with closing(database.get_db()) as conn:
             return {row["filename"]: row["id"] for row in conn.execute("SELECT * FROM sniff_files")}
 
+
+
+class SourceTests(IndexFixture):
     def test_failed_decoder_never_deletes_sqlite_or_outer_archive(self):
         self.configure(auto_delete_verified=True)
         source = self.raw_db()

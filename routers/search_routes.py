@@ -1,9 +1,15 @@
-from fastapi import APIRouter, Query
+from collections import defaultdict
+from contextlib import closing
+import hashlib
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Query
+from paths import within_root
 from fastapi.responses import PlainTextResponse
 import re
 import os
 from database import get_db, load_config
-from parser_engine import load_packets_list_on_demand
+from parser_engine import SQLITE_EXTS, _has_sidecars, _same_source, load_packets_list_on_demand
 
 router = APIRouter()
 
@@ -182,61 +188,120 @@ def search_packets(file_id: str = Query(""), opcode: str = Query(""), search: st
     ]
     return {"packets": matched[offset : offset + limit], "total_in_file": len(all_pkts), "total_matched": len(matched)}
 
+def _source_groups(files, selected=None):
+    root = load_config()["sniffs_dir"]
+    by_size = defaultdict(list)
+    split_archives = {f["filename"].partition(" -> ")[0] for f in files if " -> " in f["filename"]}
+    for item in files:
+        name = item["filename"]
+        item["size_mb"] = 0
+        if " -> " in name or name in split_archives:
+            continue
+        try:
+            path = Path(within_root(root, name))
+            info = path.stat()
+        except (HTTPException, OSError):
+            continue
+        if not path.is_file() or not info.st_size or info.st_nlink != 1:
+            continue
+        if name.lower().endswith(SQLITE_EXTS) and _has_sidecars(path):
+            continue
+        item["size_mb"] = round(info.st_size / (1024 ** 2), 2)
+        by_size[info.st_size].append((item, path, info))
+
+    for candidates in by_size.values():
+        if len(candidates) < 2 or (selected and not any(f["id"] in selected for f, _, _ in candidates)):
+            continue
+        by_content = defaultdict(list)
+        for item, path, before in candidates:
+            digest = hashlib.sha256()
+            try:
+                with path.open("rb") as stream:
+                    while block := stream.read(1024 ** 2):
+                        digest.update(block)
+                if _same_source(path, before):
+                    by_content[digest.digest()].append((item, before))
+            except OSError:
+                continue
+        for group in by_content.values():
+            if len(group) > 1 and len({(st.st_dev, st.st_ino) for _, st in group}) == len(group):
+                yield group
+
+
+def verify_duplicate_deletion(file_ids: list[int]) -> dict:
+    """Re-read actual files, requiring at least one untouched copy per selected group."""
+    selected = set(file_ids)
+    with closing(get_db()) as conn:
+        files = [dict(r) for r in conn.execute("SELECT id, filename FROM sniff_files")]
+    verified = {}
+    for group in _source_groups(files, selected):
+        keeper = next(((item["filename"], info) for item, info in group if item["id"] not in selected), None)
+        if keeper:
+            for item, info in group:
+                if item["id"] in selected:
+                    verified[item["id"]] = (item["filename"], info, *keeper)
+    if not selected or set(verified) != selected:
+        raise HTTPException(409, "Choose only verified duplicates and keep one copy of each.")
+    return verified
+
+
+def recheck_duplicate(root: str, verification: tuple) -> str:
+    name, before, keeper, retained = verification
+    for filename, info in ((keeper, retained), (name, before)):
+        try:
+            path = Path(within_root(root, filename))
+            if _same_source(path, info) and not (filename.lower().endswith(SQLITE_EXTS) and _has_sidecars(path)):
+                continue
+        except OSError:
+            pass
+        raise HTTPException(409, "A duplicate or its retained copy changed. Scan again.")
+    return str(path)
+
+
+def _duplicate_group(items, verified):
+    ordered = sorted(items, key=lambda item: (
+        " -> " in item["filename"], "_dup" in item["filename"].lower(),
+        len(item["filename"]), item["id"]))
+    return {
+        "kind": "exact" if verified else "probable",
+        "verified": verified,
+        "reason": ("Verified identical files" if verified else
+                   "Similar packet summaries only. Review manually."),
+        "keep": ordered[0],
+        "duplicates": ordered[1:],
+    }
+
+
 @router.get("/api/duplicates")
 def find_duplicate_sniffs():
-    cfg = load_config()
-    sniffs_dir = cfg.get("sniffs_dir", "")
-    conn = get_db()
-    c = conn.cursor()
-    files = [dict(r) for r in c.execute("SELECT f.id, f.filename, f.expansion, f.patch, COALESCE(SUM(fo.pkt_count), 0) as pkt_count FROM sniff_files f LEFT JOIN file_opcodes fo ON f.id = fo.file_id GROUP BY f.id").fetchall()]
-    sep = " -" + chr(62) + " "
-    valid_files = list()
-    for f in files:
-        if not (f["pkt_count"] >= 50):
-            continue
-        op_sigs = tuple((r["opcode_id"], r["pkt_count"]) for r in c.execute("SELECT opcode_id, pkt_count FROM file_opcodes WHERE file_id = ? ORDER BY opcode_id ASC", (f["id"],)).fetchall())
-        ent_sigs = tuple(r["entity"] for r in c.execute("SELECT entity FROM file_entities WHERE file_id = ? ORDER BY entity ASC LIMIT 100", (f["id"],)).fetchall())
-        arch_rel = f["filename"].split(sep, 1)[0] if sep in f["filename"] else f["filename"]
-        full_p = os.path.join(sniffs_dir, arch_rel)
-        disk_bytes = os.path.getsize(full_p) if os.path.isfile(full_p) else 0
-        f["sig"] = hash((op_sigs, ent_sigs, disk_bytes if sep not in f["filename"] else 0))
-        f["size_mb"] = round(disk_bytes / (1024 * 1024), 2) if disk_bytes > 0 else round((f["pkt_count"] * 45) / (1024 * 1024), 2)
-        valid_files.append(f)
-    groups = {}
-    for f in valid_files:
-        groups.setdefault((f["pkt_count"], f["sig"]), list()).append(f)
-    dup_groups = list()
-    for items in groups.values():
-        if len(items) >= 2:
-            # Detectar la expansion real desde la cabecera/opcodes indexados (ignorando la carpeta donde este guardado)
-            sample_id = items[0]["id"]
-            op_names = [r[0] for r in c.execute("SELECT o.opcode FROM opcodes o JOIN file_opcodes fo ON o.id = fo.opcode_id WHERE fo.file_id = ?", (sample_id,)).fetchall()]
-            op_blob = " ".join(op_names).upper()
-            db_exp = (items[0].get("expansion") or "").upper()
+    with closing(get_db()) as conn:
+        files = [dict(r) for r in conn.execute("""
+            SELECT f.id, f.filename, f.expansion, f.patch, COALESCE(SUM(fo.pkt_count), 0) AS pkt_count
+            FROM sniff_files f LEFT JOIN file_opcodes fo ON f.id = fo.file_id GROUP BY f.id
+        """)]
+        exact = [_duplicate_group([item for item, _ in group], True) for group in _source_groups(files)]
+        redundant = {item["id"] for group in exact for item in group["duplicates"]}
+        by_total = defaultdict(list)
+        for item in files:
+            if item["id"] not in redundant and item["pkt_count"]:
+                by_total[item["pkt_count"]].append(item)
 
-            # Firma de opcodes reales de Shadowlands (9.x) frente a TBC Classic (2.5.x) en builds compartidas como 40120
-            sl_markers = ("COVENANT", "SOULBIND", "ANIMA", "MAW_", "TORGHAST", "CONDUIT", "RUNECARVING", "CHROMIE_TIME")
-            true_exp = "V9" if any(mk in op_blob for mk in sl_markers) else db_exp
+        similar = defaultdict(list)
+        for items in by_total.values():
+            if len(items) < 2:
+                continue
+            for item in items:
+                opcodes = tuple(map(tuple, conn.execute(
+                    "SELECT opcode_id, pkt_count FROM file_opcodes WHERE file_id=? ORDER BY opcode_id",
+                    (item["id"],))))
+                entities = tuple(r[0] for r in conn.execute(
+                    "SELECT entity FROM file_entities WHERE file_id=? ORDER BY entity LIMIT 100",
+                    (item["id"],)))
+                similar[(opcodes, entities)].append(item)
+    probable = [_duplicate_group(items, False) for items in similar.values() if len(items) > 1]
+    return {"groups": exact + probable, "total_redundant": len(redundant),
+            "total_probable": sum(len(group["duplicates"]) for group in probable)}
 
-            def _keep_rank(x):
-                fn = x["filename"]
-                low = fn.lower()
-                folder_exp = fn.split("\\", 1)[0].split("/", 1)[0].upper()
-                wrong_folder = 0 if (true_exp and folder_exp == true_exp) else 1
-                is_inside_arch = 1 if sep in fn else 0
-                is_dup_name = 1 if ("_dup" in low or ".pkt.zip" in low or ".pkt.7z" in low) else 0
-                return (wrong_folder, is_inside_arch, is_dup_name, len(fn), x["id"])
-
-            s = sorted(items, key=_keep_rank)
-            ver_tag = f" | Cabecera verificada: {true_exp}" if true_exp else ""
-            dup_groups.append({
-                "reason": f"Contenido y entidades 100% identicos ({s[0]['pkt_count']:,} pkts | {s[0]['size_mb']} MB{ver_tag})",
-                "keep": s[0],
-                "duplicates": s[1:],
-            })
-    conn.close()
-    conn.close()
-    return {"groups": dup_groups, "total_redundant": sum(len(g["duplicates"]) for g in dup_groups)}
 
 @router.get("/api/stats")
 def get_global_stats():
@@ -267,7 +332,8 @@ def get_global_stats():
     total_disk = 0
     if sniffs_dir and os.path.isdir(sniffs_dir):
         from parsers.archives import SNIFF_EXTS, ARCHIVE_EXTS
-        for _, _, fs in os.walk(sniffs_dir):
+        for _, dirs, fs in os.walk(sniffs_dir):
+            dirs[:] = [d for d in dirs if d.lower() != ".wpp-quarantine"]
             for fn in fs:
                 if fn.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
                     total_disk += 1
@@ -340,7 +406,8 @@ def export_unparsed_opcodes():
     total_disk = 0
     if sniffs_dir and os.path.isdir(sniffs_dir):
         from parsers.archives import SNIFF_EXTS, ARCHIVE_EXTS
-        for _, _, fs in os.walk(sniffs_dir):
+        for _, dirs, fs in os.walk(sniffs_dir):
+            dirs[:] = [d for d in dirs if d.lower() != ".wpp-quarantine"]
             for fn in fs:
                 if fn.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in fn.lower():
                     total_disk += 1
