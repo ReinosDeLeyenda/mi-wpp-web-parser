@@ -287,3 +287,83 @@ def delete_program(prog_id: str, request: Request):
         if path:
             _remove_previous(path)
     return {"status": "ok"}
+
+from pydantic import BaseModel
+
+class ProgramsBatchReq(BaseModel):
+    action: str
+    program_ids: list[str] = []
+    dir_ids: list[str] = []
+    target_dir_id: str = ""
+    visibility: str = ""
+
+@programs_router.post("/api/programs/batch")
+def batch_programs_action(req: ProgramsBatchReq, request: Request):
+    user = get_current_user(request)
+    if req.action not in ("move", "visibility", "delete"):
+        raise HTTPException(400, "Unsupported batch action.")
+    prog_set = set(req.program_ids)
+    dir_set = set(req.dir_ids)
+    if not prog_set and not dir_set:
+        raise HTTPException(400, "Select at least one item.")
+
+    with WRITE_LOCK:
+        dirs = _directories()
+        items = _load_programs()
+        target_progs = [_require_item(user, items, pid, dirs) for pid in prog_set]
+        target_dirs = [_require_item(user, dirs.values(), did, dirs) for did in dir_set]
+
+        if req.action == "move":
+            dest_id = req.target_dir_id.strip()
+            if dest_id and dest_id not in dirs:
+                raise HTTPException(404, "Target folder not found.")
+            for d in target_dirs:
+                if d["id"] == dest_id:
+                    raise HTTPException(400, "Cannot move a folder into itself.")
+                d["parent_id"] = dest_id
+                _check_destination(user, d, dirs)
+            for p in target_progs:
+                p["dir_id"] = dest_id
+                _check_destination(user, p, dirs)
+            save_json(DIRS_FILE, list(dirs.values()))
+            save_json(DATA_FILE, items)
+
+        elif req.action == "visibility":
+            vis = req.visibility.strip().lower()
+            if vis not in ("user", "admin", "owner"):
+                raise HTTPException(400, "Invalid visibility.")
+            for d in target_dirs:
+                d["visibility"] = vis
+                _check_destination(user, d, dirs)
+            for p in target_progs:
+                p["visibility"] = vis
+                _check_destination(user, p, dirs)
+            save_json(DIRS_FILE, list(dirs.values()))
+            save_json(DATA_FILE, items)
+
+        elif req.action == "delete":
+            # Expand all descendant directories so deleting a folder removes its selected subtree cleanly
+            expanded_dirs = set(dir_set)
+            changed = True
+            while changed:
+                changed = False
+                for d in dirs.values():
+                    if d["id"] not in expanded_dirs and (d.get("parent_id") or "") in expanded_dirs:
+                        _require_item(user, dirs.values(), d["id"], dirs)
+                        expanded_dirs.add(d["id"])
+                        changed = True
+            extra_progs = [p for p in items if (p.get("dir_id") or "") in expanded_dirs and p["id"] not in prog_set]
+            for p in extra_progs:
+                _require_item(user, items, p["id"], dirs)
+            all_del_progs = target_progs + extra_progs
+            files_to_remove = [_disk_path(p) for p in all_del_progs if _has_upload(p)]
+            del_prog_ids = {p["id"] for p in all_del_progs}
+            items = [p for p in items if p["id"] not in del_prog_ids]
+            for did in expanded_dirs:
+                dirs.pop(did, None)
+            save_json(DATA_FILE, items)
+            save_json(DIRS_FILE, list(dirs.values()))
+            for fp in files_to_remove:
+                _remove_previous(fp)
+
+    return {"status": "ok"}

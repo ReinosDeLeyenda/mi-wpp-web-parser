@@ -8,8 +8,10 @@
   let current = '';
   let catalog;
   let request = 0;
-  // A previous version persisted one account's private catalog for the next visitor.
-  try { localStorage.removeItem('wpp_programs_cache_v3'); } catch { /* Storage may be disabled. */ }
+  const selectedProgs = new Set();
+  const selectedDirs = new Set();
+
+  try { localStorage.removeItem('wpp_programs_cache_v3'); } catch { }
 
   function button(label, action, style = 'secondary') {
     const node = document.createElement('button');
@@ -40,7 +42,7 @@
     try {
       const url = new URL(value);
       if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url;
-    } catch { /* A local download uses the authenticated API path below. */ }
+    } catch { }
     return null;
   }
 
@@ -77,6 +79,27 @@
     if (!confirm(translate(question, {name: item.name}))) return;
     try {
       await api(route(folder, item), {method: 'DELETE'});
+      selectedProgs.delete(item.id);
+      selectedDirs.delete(item.id);
+      await loadProgramsPanel();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function runBatch(payload) {
+    try {
+      await api('/api/programs/batch', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          ...payload,
+          program_ids: [...selectedProgs],
+          dir_ids: [...selectedDirs]
+        })
+      });
+      selectedProgs.clear();
+      selectedDirs.clear();
       await loadProgramsPanel();
     } catch (err) {
       showToast(err.message, 'error');
@@ -170,9 +193,25 @@
     const card = document.createElement('article');
     card.className = 'sheet';
     card.style.cssText = 'display:grid;gap:12px;overflow-wrap:anywhere;padding:18px';
-    card.innerHTML = `<h3 data-raw></h3><p data-raw></p><small class="actions-group"></small>
+    card.innerHTML = `<div style="display:flex;align-items:center;gap:10px;"><h3 data-raw style="margin:0;flex:1;"></h3></div><p data-raw></p><small class="actions-group"></small>
       <div class="actions-group" style="align-self:end"></div>`;
-    card.querySelector('h3').textContent = item.name;
+    const headRow = card.firstElementChild;
+    headRow.querySelector('h3').textContent = item.name;
+
+    if (item.can_manage) {
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.className = 'prog-batch-chk';
+      const setRef = folder ? selectedDirs : selectedProgs;
+      chk.checked = setRef.has(item.id);
+      chk.onchange = () => {
+        if (chk.checked) setRef.add(item.id);
+        else setRef.delete(item.id);
+        renderToolbar();
+      };
+      headRow.prepend(chk);
+    }
+
     const description = card.querySelector('p');
     description.textContent = item.description || '';
     description.hidden = !item.description;
@@ -195,7 +234,7 @@
       detail('Downloads', Number(item.download_count) || 0);
     }
     details.append(' · ', translate({owner:'Owner', admin:'Administrator', user:'User'}[item.visibility] || 'User'));
-    const actions = card.querySelector('div');
+    const actions = card.querySelector('div:last-child');
     actions.append(folder ? button('Open folder', () => render(item.id), 'main-action') : downloadLink(item));
     if (item.can_manage) {
       actions.append(button('Edit', () => editor(folder, item)), button('Delete', () => remove(folder, item), 'danger'));
@@ -203,9 +242,8 @@
     return card;
   }
 
-  function render(id) {
-    const active = catalog.directories.find(d => d.id === id);
-    current = active?.id || '';
+  function renderToolbar() {
+    const active = catalog.directories.find(d => d.id === current);
     toolbar.replaceChildren();
     if (active) {
       toolbar.append(button('All programs', () => render('')));
@@ -222,6 +260,67 @@
         button('New folder', () => editor(true)));
     }
     toolbar.append(button('Refresh', () => loadProgramsPanel()));
+
+    const visibleDirs = catalog.directories.filter(d => (d.parent_id || '') === current && d.can_manage);
+    const visibleProgs = catalog.programs.filter(p => (p.dir_id || '') === current && p.can_manage);
+    if (visibleDirs.length + visibleProgs.length > 0) {
+      const allSelected = visibleDirs.every(d => selectedDirs.has(d.id)) && visibleProgs.every(p => selectedProgs.has(p.id));
+      toolbar.append(button(allSelected ? 'Uncheck All' : 'Select all', () => {
+        if (allSelected) {
+          visibleDirs.forEach(d => selectedDirs.delete(d.id));
+          visibleProgs.forEach(p => selectedProgs.delete(p.id));
+        } else {
+          visibleDirs.forEach(d => selectedDirs.add(d.id));
+          visibleProgs.forEach(p => selectedProgs.add(p.id));
+        }
+        render(current);
+      }));
+    }
+
+    const totalSel = selectedProgs.size + selectedDirs.size;
+    if (totalSel > 0) {
+      const moveSel = document.createElement('select');
+      moveSel.add(new Option(`${translate('Move to…')} (${totalSel})`, ''));
+      moveSel.add(new Option(translate('All programs'), '**ROOT**'));
+      for (const dir of catalog.directories) {
+        if (selectedDirs.has(dir.id)) continue;
+        const opt = new Option(trail(dir).map(d => d.name).join(' / '), dir.id);
+        opt.dataset.raw = '';
+        moveSel.add(opt);
+      }
+      moveSel.onchange = () => {
+        const val = moveSel.value;
+        moveSel.selectedIndex = 0;
+        if (!val) return;
+        runBatch({action: 'move', target_dir_id: val === '**ROOT**' ? '' : val});
+      };
+      toolbar.append(moveSel);
+
+      const visSel = document.createElement('select');
+      visSel.add(new Option(`${translate('Visibility…')} (${totalSel})`, ''));
+      visSel.add(new Option(translate('User'), 'user'));
+      visSel.add(new Option(translate('Administrator'), 'admin'));
+      if (catalog.user.role === 'owner') visSel.add(new Option(translate('Owner'), 'owner'));
+      visSel.onchange = () => {
+        const val = visSel.value;
+        visSel.selectedIndex = 0;
+        if (!val) return;
+        runBatch({action: 'visibility', visibility: val});
+      };
+      toolbar.append(visSel);
+
+      toolbar.append(button(`${translate('Delete Selected')} (${totalSel})`, () => {
+        if (confirm(translate('Delete {count} selected items?', {count: totalSel}))) {
+          runBatch({action: 'delete'});
+        }
+      }, 'danger'));
+    }
+  }
+
+  function render(id) {
+    const active = catalog.directories.find(d => d.id === id);
+    current = active?.id || '';
+    renderToolbar();
     grid.replaceChildren();
     for (const dir of catalog.directories) {
       if ((dir.parent_id || '') === current) grid.append(renderCard(dir, true));

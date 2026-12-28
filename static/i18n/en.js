@@ -956,5 +956,8 @@ window.WPP_LANG_EN = {
   "Se indexaron {count} paquetes": "Indexed {count} packets",
   "Finalizando limpieza de temporales...": "Cleaning temporary files…",
   "Ahora puede cerrar esta pestaña.": "You can close this tab.",
-  "Los procesos activos han terminado. El servidor se está apagando.": "Active imports finished. The server is shutting down."
+  "Los procesos activos han terminado. El servidor se está apagando.": "Active imports finished. The server is shutting down.",
+  "Move to…": "Move to…",
+  "Visibility…": "Visibility…",
+  "Delete {count} selected items?": "Delete {count} selected items?",
 };

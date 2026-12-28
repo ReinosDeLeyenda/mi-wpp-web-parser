@@ -70,7 +70,7 @@ POLICY = {
             "/api/cancel-parse", "/api/repair-corrupt", "/api/delete-files-batch",
             "/api/delete-junk-files", "/api/restore-file", "/api/delete-error-sniff",
             "/api/reset-ram-stats", "/api/force-parse-timeout", "/api/diagnose-sniff",
-            "/api/export-guessed-examples", "/api/audit-bans", "/api/programs", "/api/program-dirs",
+            "/api/export-guessed-examples", "/api/audit-bans", "/api/programs", "/api/programs/batch", "/api/program-dirs",
         },
         "PUT": {"/api/programs/{prog_id}", "/api/program-dirs/{dir_id}"},
         "DELETE": {
