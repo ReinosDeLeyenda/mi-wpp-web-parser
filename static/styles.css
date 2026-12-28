@@ -85,3 +85,7 @@ input[type=checkbox] { min-height: auto; width: 20px; height: 20px; flex: none; 
   .tabs a { padding: .6rem .5rem; font-size: .9rem }
   .actions-group { gap: 7px }
 }
+#notification-form .fields { min-width: 0; padding: 16px; margin: 0; border: 1px solid var(--edge); border-radius: 10px }
+#notification-form legend { color: var(--gold); font-weight: 600; padding-inline: 8px }
+#notification-form button { justify-self: start }
+#notif-feedback { margin-top: 14px }

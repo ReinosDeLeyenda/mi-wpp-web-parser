@@ -133,6 +133,50 @@
       </div>
     </section>
 
+    <section id="notifications-panel" class="panel hidden">
+      <h2>Delivery settings</h2>
+      <p>Masked values are stored on the server. Leave them unchanged to keep them.</p>
+      <form id="notification-form" class="fields" autocomplete="off">
+        <fieldset disabled class="fields">
+          <legend>Events</legend>
+          <label class="check"><input name="events.on_upload" id="notif-ev-upload" type="checkbox">Capture uploaded</label>
+          <label class="check"><input name="events.on_parse_start" id="notif-ev-start" type="checkbox">Import started</label>
+          <label class="check"><input name="events.on_parse_done" id="notif-ev-parsed" type="checkbox">Import completed</label>
+          <label class="check"><input name="events.on_parse_error" id="notif-ev-error" type="checkbox">Import failed</label>
+          <label class="check"><input name="events.auto_parse_on_upload" id="notif-ev-autoparse" type="checkbox">Automatically import uploaded captures</label>
+          <p>This also processes uploads from guests. Enable only if server resources allow.</p>
+        </fieldset>
+        <fieldset disabled class="fields">
+          <legend>Telegram</legend>
+          <label class="check"><input name="telegram.enabled" id="notif-tg-enabled" type="checkbox">Enabled</label>
+          <label>Bot token<input name="telegram.bot_token" id="notif-tg-token" type="password" autocomplete="new-password"></label>
+          <label>Chat ID<input name="telegram.chat_id" id="notif-tg-chat" type="password" autocomplete="new-password"></label>
+          <button type="button" data-test="telegram">Save all and test Telegram</button>
+        </fieldset>
+        <fieldset disabled class="fields">
+          <legend>Discord</legend>
+          <label class="check"><input name="discord.enabled" id="notif-dc-enabled" type="checkbox">Enabled</label>
+          <label>Webhook URL<input name="discord.webhook_url" id="notif-dc-url" type="password" autocomplete="new-password"></label>
+          <label>Bot name<input name="discord.username" id="notif-dc-user"></label>
+          <button type="button" data-test="discord">Save all and test Discord</button>
+        </fieldset>
+        <fieldset disabled class="fields">
+          <legend>Custom webhook</legend>
+          <label class="check"><input name="custom.enabled" id="notif-cu-enabled" type="checkbox">Enabled</label>
+          <label>Method<select name="custom.method" id="notif-cu-method"><option>POST</option><option>PUT</option><option>GET</option></select></label>
+          <label>HTTPS endpoint<input name="custom.url" id="notif-cu-url" type="password" autocomplete="new-password" pattern="https://.+|[*]{8}"></label>
+          <p>Changing the endpoint resets masked headers and payload to their defaults.</p>
+          <label>Headers (JSON)<input name="custom.headers_json" id="notif-cu-headers" type="password" autocomplete="new-password"></label>
+          <label>Payload template<textarea name="custom.payload_template" id="notif-cu-payload" rows="3"></textarea></label>
+          <code>{event}, {title}, {message}, {timestamp}</code>
+          <button type="button" data-test="custom">Save all and test webhook</button>
+        </fieldset>
+        <p>Each test saves all changes and sends a real message to the selected channel.</p>
+        <button id="btn-save-notifs" class="main-action" disabled>Save changes</button>
+      </form>
+      <p role="status" id="notif-feedback"></p>
+    </section>
+
     <section id="github-panel" class="panel hidden">
       <h2>GitHub sign-in</h2>
       <p>Set the callback URL in your GitHub OAuth app.</p>
