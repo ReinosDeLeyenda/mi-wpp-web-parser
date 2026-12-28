@@ -3,7 +3,7 @@ function showToast(msg, type = 'info', duration = 6000) {
     if (!container) { console.warn(msg); return; }
     const div = document.createElement('div');
     div.className = `toast-msg ${type}`;
-    div.innerHTML = `<div style="white-space:pre-line; line-height:1.4;">${esc(msg)}</div><button type="button" data-i18n="Exportar Opcodes Adivinados (.html)" onclick="window.WPP_AI_GUESS && window.WPP_AI_GUESS.exportGuessedHtml()" style="background:rgba(163,113,247,0.18);border:1px solid rgba(163,113,247,0.6);color:#d2a8ff;padding:6px 12px;border-radius:6px;font-weight:600;cursor:pointer;margin-right:8px;">Export Guessed Opcodes (.html)</button><button class="toast-close" onclick="this.parentElement.remove()">✕</button>`;
+    div.innerHTML = `<div style="white-space:pre-line; line-height:1.4;">${esc(msg)}</div><button class="toast-close" onclick="this.parentElement.remove()">✕</button>`;
     container.appendChild(div);
     if (duration > 0) {
         setTimeout(() => { if (div.parentElement) div.remove(); }, duration);
@@ -405,7 +405,10 @@ async function loadPackets(offset) {
     d.packets.forEach(pkt => {
         const dir = pkt.direction === 'ServerToClient' ? 'SMSG' : 'CMSG';
         const div = document.createElement('div'); div.className = 'packet'; div.dataset.fileId = selectedFileId || ''; div.dataset.pktNum = pkt.packet_number;
-        div.innerHTML = `<div class="packet-header" onclick="this.parentElement.classList.toggle('open')"><span>#${pkt.packet_number} | <span class="${dir}">${pkt.opcode}</span> <span class="badge" style="background:#263238; color:#80cbc4; font-family:monospace;">ID: ${pkt.opcode_hex}</span></span><span style="display:flex; align-items:center; gap:8px;"><button type="button" style="padding:2px 8px; font-size:11px; background:#1565c0; color:#fff; border:1px solid #42a5f5; border-radius:4px; cursor:pointer;" onclick="event.stopPropagation(); copySinglePacket(this)">Copiar</button><span style="color:#888;font-size:0.9em;">${pkt.timestamp}</span></span></div><pre>${formatPayloadWithWowhead(pkt.payload)}</pre>${window.renderAiGuessHtml ? window.renderAiGuessHtml(pkt) : ""}`;
+        div.innerHTML = `<div class="packet-header" onclick="this.parentElement.classList.toggle('open')"><span>#${pkt.packet_number} | <span class="${dir}">${pkt.opcode}</span> <span class="badge" style="background:#263238; color:#80cbc4; font-family:monospace;">ID: ${pkt.opcode_hex}</span></span><span style="display:flex; align-items:center; gap:8px;"><button type="button" style="padding:2px 8px; font-size:11px; background:#1565c0; color:#fff; border:1px solid #42a5f5; border-radius:4px; cursor:pointer;" onclick="event.stopPropagation(); copySinglePacket(this)">Copiar</button><span style="color:#888;font-size:0.9em;">${pkt.timestamp}</span></span></div><pre>${formatPayloadWithWowhead(pkt.payload)}</pre>`;
+        div.querySelector('.packet-header').addEventListener('click', () => {
+            if (div.classList.contains('open')) window.WPP_AI_GUESS?.renderPacket(div, selectedFileName, pkt);
+        });
         c.appendChild(div);
     });
     document.getElementById('page-info').innerText = `Mostrando ${currentOffset + 1} - ${currentOffset + d.packets.length}`;
@@ -668,6 +671,7 @@ async function loadGlobalStats() {
             <div style="background:#12151c; padding:12px; border-radius:6px; border:1px solid #2c303a;">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
                     <span style="color:#f8b700; font-weight:bold;">Desglose de Paquetes Procesados por WPP (Total: ${pk.total.toLocaleString()})</span>
+                    <button type="button" id="btn-export-guessed-html" class="secondary" onclick="window.WPP_AI_GUESS.exportGuessedHtml()">Export guessed opcodes (.html)</button>
                     <button type="button" class="secondary" style="padding:4px 10px; font-size:12px; border-color:#f8b700; color:#f8b700;" onclick="window.location.href='/api/export-unparsed'">Exportar Opcodes No Parseados (.txt)</button>
                 </div>
                 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:8px; font-family:monospace; font-size:12px;">
