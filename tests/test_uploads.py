@@ -1,0 +1,62 @@
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+class UploadTests(unittest.TestCase):
+    def test_formats_limits_and_isolation(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as work:
+            shutil.copy(root / "wow_versions.json", work)
+            subprocess.run([sys.executable, "-c", r"""
+import io, sqlite3, zipfile
+from pathlib import Path
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from app import app
+from database import save_config
+from parsers.archives import extract_all_nested
+from routers import upload_routes
+library = Path("sniffs").resolve()
+library.mkdir()
+save_config("", str(library), str(Path("temp").resolve()))
+data = b"ServerToClient: SMSG_TEST (0x10) Time: 01/01/2020 00:00:00.000 Number: 1\nSpellID: 12\n"
+with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as client:
+    def upload(name, content, folder=""):
+        r = client.post("/api/upload-sniffs", files={"files": (name,content)}, data={"target_subdir": folder})
+        assert r.status_code == 200, r.text
+        return r.json()["results"][0]
+    first = upload("one.txt", data * 100)
+    assert first["packets"] == 100 and first["status"] == "accepted", first
+    assert not list(Path("temp").iterdir())
+    assert upload("short.txt", data * 99)["status"] == "rejected"
+    assert upload("other.txt", data * 100, "../test")["status"] == "rejected"
+    with patch.object(upload_routes, "SEVEN_ZIP_EXE", ""):
+        second = upload("one.txt", data * 101)
+    assert first["saved_as"] != second["saved_as"]
+    for idx, result in enumerate([first,second]):
+        w = Path("out"+str(idx)); w.mkdir()
+        files = extract_all_nested(library / result["saved_as"][0], w)
+        assert Path(files[0]).read_bytes() == data * (100 + idx)
+    with patch.object(upload_routes, "MAX_UPLOAD", 20):
+        assert client.post("/api/upload-sniffs", files={"files":("sample.txt",data)}).status_code == 413
+    aw = b"Time: 12345;OpcodeValue: 10;Packet: 0102\n"
+    assert upload("test.awps", aw*100)["packets"] == 100
+    db = sqlite3.connect("sample.db")
+    db.execute("CREATE TABLE packets (id INTEGER PRIMARY KEY, opcode TEXT, payload TEXT)")
+    db.executemany("INSERT INTO packets(opcode, payload) VALUES ('SMSG_TEST',?)", [(str(i),) for i in range(100)])
+    db.commit(); db.close()
+    assert upload("test.sqlite", Path("sample.db").read_bytes())["packets"] == 100
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w") as bundle:
+        bundle.writestr("one/valid.txt", data * 100)
+        bundle.writestr("readme.txt", "unrelated")
+    clean = upload("bundle.zip", z.getvalue())
+    assert clean["skipped"] == 1 and clean["saved_as"][0].endswith(".7z"), clean
+"""], check=True, timeout=45, cwd=work,
+                           env=dict(os.environ, PYTHONPATH=str(root), WPP_MODE="local",
+                                    WPP_ORIGIN="", WPP_TRUSTED_PROXIES=""))

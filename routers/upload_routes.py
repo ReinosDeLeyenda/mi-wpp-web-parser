@@ -1,5 +1,15 @@
-﻿from audit_logger import log_audit_event
+from audit_logger import log_audit_event
+from contextlib import closing
+from pathlib import Path
+import logging
+import sqlite3
 import threading
+import anyio
+from starlette.formparsers import MultiPartException
+from fastapi import BackgroundTasks, HTTPException
+from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.datastructures import Headers
+from paths import within_root
 from fastapi import Request
 from routers import auth_routes
 from routers.notifications_routes import load_notif_config, notify_event, record_sniff_uploader
@@ -9,24 +19,58 @@ import shutil
 import struct
 import tempfile
 import subprocess
-from typing import List
 from fastapi import APIRouter, UploadFile, File, Form
 from database import load_config
-from parsers.archives import ARCHIVE_EXTS
-from parser_engine import extract_sniffs_from_archive
+from parsers.archives import ARCHIVE_EXTS, SNIFF_EXTS, SQLITE_EXTS, SEVEN_ZIP_EXE, extract_all_nested
+from parsers.awps_converter import awps_records
 from parsers.txt_pkt_handler import HEADER_REGEX
-try:
-    from parsers.awps_converter import convert_awps_to_pkt
-except ImportError:
-    from parsers.archives import convert_awps_to_pkt
 
 upload_router = APIRouter()
+MAX_UPLOAD = int(os.getenv("WPP_MAX_UPLOAD_MIB", "512")) * 1024**2
+MAX_FILES = 50
+log = logging.getLogger(__name__)
 
-REJECTED_EXTS = (
-    ".sql", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".svg",
-    ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm",
-    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".exe", ".dll", ".bat", ".ps1", ".py"
-)
+
+class UploadLimits:
+    """Require bounded requests before FastAPI spools multipart files."""
+
+    def __init__(self, app):
+        self.app = app
+        self.slots = threading.BoundedSemaphore(int(os.getenv("WPP_UPLOAD_SLOTS", "2")))
+
+    async def __call__(self, scope, receive, send):
+        if (scope["type"] != "http" or scope["method"] not in ("POST", "PUT")
+                or not scope["path"].startswith(("/api/upload-sniffs", "/api/programs"))):
+            return await self.app(scope, receive, send)
+        headers = Headers(scope=scope)
+        size = headers.get("content-length", "")
+        if not size.isdecimal() or len(size) > 19 or "transfer-encoding" in headers:
+            error = JSONResponse({"detail": "A known upload size is required."}, 411)
+        elif int(size) > MAX_UPLOAD:
+            error = JSONResponse({"detail": "Upload exceeds the server limit."}, 413)
+        elif not self.slots.acquire(blocking=False):
+            error = JSONResponse({"detail": "Upload queue full. Try again shortly."}, 429)
+        else:
+            remaining = int(size)
+
+            async def read_chunk():
+                nonlocal remaining
+                try:
+                    with anyio.fail_after(60):
+                        message = await receive()
+                except TimeoutError as exc:
+                    raise MultiPartException("Upload timed out.") from exc
+                remaining -= len(message.get("body", b""))
+                if remaining < 0:
+                    raise MultiPartException("Upload exceeded the declared length.")
+                return message
+
+            try:
+                return await self.app(scope, read_chunk, send)
+            finally:
+                self.slots.release()
+        await error(scope, receive, send)
+
 
 def _count_pkt_packets(pkt_path: str) -> int:
     try:
@@ -56,68 +100,34 @@ def _count_pkt_packets(pkt_path: str) -> int:
                 f.seek(nxt)
                 pos = nxt
                 cnt += 1
-            return cnt
+            return cnt if pos == sz else 0
     except Exception:
         return 0
-def _validate_txt_sniff(txt_path: str) -> tuple[bool, int, str]:
-    try:
-        with open(txt_path, "rb") as fb:
-            head = fb.read(8192)
-        if b"\x00" in head:
-            return False, 0, "Archivo binario invalido dentro de .txt"
-        head_str = head.decode("utf-8", errors="replace")
-        low_head = head_str.lower()
-        if ("http://" in low_head or "https://" in low_head or "mega.nz" in low_head) and not HEADER_REGEX.search(head_str):
-            return False, 0, "Rechazado: el .txt contiene enlaces (links) y no paquetes parseados de WPP"
-        if low_head.lstrip().startswith(("insert into ", "create table ", "update ", "delete from ", "select ", "-- ")) and not HEADER_REGEX.search(head_str):
-            return False, 0, "Rechazado: es un volcado SQL, no un sniff parseado"
+def packet_count(path: Path) -> int:
+    ext = path.suffix.lower()
+    if ext == ".txt":
+        with path.open(encoding="utf-8-sig", errors="replace") as f:
+            return sum(1 for line in f if HEADER_REGEX.match(line))
+    if ext in (".pkt", ".bin"):
+        return _count_pkt_packets(path)
+    if ext == ".awps":
+        return sum(1 for _ in awps_records(path))
+    if ext in SQLITE_EXTS:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as conn:
+            conn.execute("PRAGMA trusted_schema=OFF")
+            tables = {r[0].lower() for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for table in ("packets", "packet", "sniff_data", "packet_index"):
+                if table in tables:
+                    cols = {r[1].lower() for r in conn.execute(f"PRAGMA table_info({table})")}
+                    if not cols.intersection({"opcode", "opcode_id", "name"}):
+                        return 0
+                    return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+    return 0
 
-        pkt_headers = 0
-        with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
-            for line in f:
-                if HEADER_REGEX.match(line):
-                    pkt_headers += 1
-        if pkt_headers == 0:
-            return False, 0, "Rechazado: el .txt no tiene formato de sniff parseado por WowPacketParser"
-        if pkt_headers < 100:
-            return False, pkt_headers, f"Rechazado: solo tiene {pkt_headers} paquetes (minimo 100 requeridos)"
-        return True, pkt_headers, "OK"
-    except Exception as ex:
-        return False, 0, f"Error leyendo .txt: {ex}"
 
-def _validate_single_sniff_file(file_path: str, work_dir: str) -> tuple[bool, int, str]:
-    low = file_path.lower()
-    if low.endswith(REJECTED_EXTS):
-        return False, 0, "Rechazado: tipo de archivo no permitido (SQL / imagen / video / documento)"
-    if low.endswith(".txt"):
-        return _validate_txt_sniff(file_path)
-    if low.endswith(".pkt"):
-        pkts = _count_pkt_packets(file_path)
-        if pkts < 100:
-            return False, pkts, f"Rechazado: solo tiene {pkts} paquetes (minimo 100 requeridos)"
-        return True, pkts, "OK"
-    if low.endswith((".awps", ".sqlite", ".db", ".bin")):
-        with open(file_path, "rb") as f:
-            magic = f.read(16)
-        if magic.startswith((b"AWPS", b"SQLite format 3")):
-            tmp_pkt = os.path.join(work_dir, f"_chk_{os.path.basename(file_path)}.pkt")
-            conv_cnt = convert_awps_to_pkt(file_path, tmp_pkt)
-            if os.path.isfile(tmp_pkt):
-                os.remove(tmp_pkt)
-            if conv_cnt < 100:
-                return False, conv_cnt, f"Rechazado: captura AWPS/SQLite con solo {conv_cnt} paquetes (minimo 100)"
-            return True, conv_cnt, "OK"
-        if magic.startswith(b"PKT"):
-            pkts = _count_pkt_packets(file_path)
-            if pkts < 100:
-                return False, pkts, f"Rechazado: solo tiene {pkts} paquetes (minimo 100)"
-            return True, pkts, "OK"
-        return False, 0, "Rechazado: archivo binario no reconocido como sniff de WoW"
-    return False, 0, "Rechazado: extension no soportada"
 def _detect_destination_folder(sdir: str, filename: str, manual_subdir: str = "") -> str:
     if manual_subdir and manual_subdir.strip():
-        clean_sub = manual_subdir.strip().strip("\\/").replace("..", "")
-        dest = os.path.join(sdir, clean_sub)
+        dest = within_root(sdir, manual_subdir.strip())
         os.makedirs(dest, exist_ok=True)
         return dest
 
@@ -127,126 +137,121 @@ def _detect_destination_folder(sdir: str, filename: str, manual_subdir: str = ""
         for root, dirs, _ in os.walk(sdir):
             for d in dirs:
                 if d.endswith(f"_{b}") or d == b:
-                    return os.path.join(root, d)
-        dest = os.path.join(sdir, "Uploaded", f"Build_{b}")
+                    return within_root(sdir, os.path.relpath(os.path.join(root, d), sdir))
+        dest = within_root(sdir, f"Uploaded/Build_{b}")
         os.makedirs(dest, exist_ok=True)
         return dest
 
-    dest = os.path.join(sdir, "Uploaded")
+    dest = within_root(sdir, "Uploaded")
     os.makedirs(dest, exist_ok=True)
     return dest
 
-def _compress_to_7z(src_file: str, dest_dir: str) -> str:
-    stem = os.path.splitext(os.path.basename(src_file))[0]
-    out_7z = os.path.join(dest_dir, f"{stem}.7z")
-    counter = 1
-    while os.path.exists(out_7z):
-        out_7z = os.path.join(dest_dir, f"{stem}_{counter}.7z")
-        counter += 1
-    r = subprocess.run(["7z", "a", "-t7z", "-mx=5", out_7z, src_file], capture_output=True, text=True)
-    if r.returncode != 0 or not os.path.isfile(out_7z):
-        raise RuntimeError(f"Error comprimiendo con 7-Zip: {r.stderr or r.stdout}")
-    return out_7z
+def _publish(source, folder, name):
+    """Publish only complete uploads and never replace an existing capture."""
+    dest = Path(folder) / name
+    with tempfile.NamedTemporaryFile(dir=folder, suffix=".partial", delete=False) as staged:
+        try:
+            with open(source, "rb") as f:
+                shutil.copyfileobj(f, staged, length=1024**2)
+            staged.close()
+            n = 0
+            while True:
+                target = dest if not n else dest.with_name(f"{dest.stem}_{n}{dest.suffix}")
+                try:
+                    if os.name == "nt":
+                        # Windows rename fails atomically when the target already exists.
+                        os.rename(staged.name, target)
+                    else:
+                        os.link(staged.name, target)
+                    return target
+                except FileExistsError:
+                    n += 1
+        finally:
+            staged.close()
+            Path(staged.name).unlink(missing_ok=True)
+
+
+def _process_upload(up, work, sdir, subdir):
+    name = up.filename or ""
+    if not name or "/" in name or "\\" in name or " -> " in name:
+        raise HTTPException(400, "Invalid upload name.")
+    source = Path(within_root(work, name))
+    if not name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+        raise HTTPException(422, "Unsupported capture format.")
+    with source.open("xb") as out:
+        shutil.copyfileobj(up.file, out, length=1024**2)
+    packed = name.lower().endswith(ARCHIVE_EXTS)
+    if packed:
+        extracted = Path(work) / "extracted"
+        extracted.mkdir()
+        contents = [Path(p) for p in extract_all_nested(source, extracted)]
+    else:
+        contents = [source]
+    if not contents:
+        raise HTTPException(422, "Empty archive.")
+    accepted = []
+    for path in contents:
+        count = packet_count(path)
+        if count >= 100:
+            accepted.append((path, count))
+    if not accepted:
+        raise HTTPException(422, "No supported captures with at least 100 valid packets.")
+    intact = packed and len(contents) == 1
+    saved = []
+    for path, count in accepted:
+        item = source if intact else path
+        dest = _detect_destination_folder(sdir, item.name, subdir)
+        if intact:
+            output = _publish(item, dest, name)
+        else:
+            with tempfile.TemporaryDirectory(dir=work) as scratch:
+                archive = Path(scratch) / "capture.7z"
+                if SEVEN_ZIP_EXE:
+                    subprocess.run([SEVEN_ZIP_EXE, "a", "-t7z", "-mx=5", "-spd", "--", str(archive), str(item)],
+                                   check=True, timeout=600, capture_output=True)
+                else:
+                    import py7zr
+                    with py7zr.SevenZipFile(archive, "w") as z:
+                        z.write(item, arcname=item.name)
+                output = _publish(archive, dest, item.stem + ".7z")
+        saved.append(os.path.relpath(output, sdir))
+    return {"file": name, "status": "accepted", "packets": sum(n for _, n in accepted),
+            "saved_as": saved, "skipped": len(contents) - len(saved)}
+
+
 @upload_router.post("/api/upload-sniffs")
-async def upload_sniffs(request: Request, files: List[UploadFile] = File(...), target_subdir: str = Form("")):
+def upload_sniffs(request: Request, background: BackgroundTasks, files: list[UploadFile] = File(...),
+                  target_subdir: str = Form("")):
     cfg = load_config()
     sdir = cfg.get("sniffs_dir", "")
     if not sdir or not os.path.isdir(sdir):
-        return {"status": "error", "detail": "Directorio de sniffs no configurado en config.json", "results": []}
-
+        raise HTTPException(503, "The owner must configure a capture folder first.")
+    if len(files) > MAX_FILES:
+        raise HTTPException(413, f"Upload at most {MAX_FILES} files per batch.")
+    try:
+        os.makedirs(cfg["temp_dir"], exist_ok=True)
+    except OSError as exc:
+        raise HTTPException(503, "Temporary storage is unavailable.") from exc
     results = []
     for up in files:
-        orig_name = os.path.basename(up.filename or "upload.bin")
-        low_name = orig_name.lower()
-        if low_name.endswith(REJECTED_EXTS):
-            results.append({"file": orig_name, "status": "rejected", "reason": "Rechazado: archivo SQL, imagen, video o documento."})
-            continue
-
-        work_dir = tempfile.mkdtemp(dir=cfg.get("temp_dir") or None)
         try:
-            saved_temp = os.path.join(work_dir, orig_name)
-            with open(saved_temp, "wb") as fout:
-                while True:
-                    chunk = await up.read(4 * 1024 * 1024)
-                    if not chunk:
-                        break
-                    fout.write(chunk)
+            with tempfile.TemporaryDirectory(dir=cfg["temp_dir"]) as work:
+                results.append(_process_upload(up, work, sdir, target_subdir))
+        except HTTPException as exc:
+            results.append({"file": up.filename, "status": "rejected", "reason": exc.detail})
+        except Exception:
+            log.exception("Failed to process uploaded capture")
+            results.append({"file": up.filename, "status": "rejected", "reason": "Cannot process this capture."})
 
-            if low_name.endswith(ARCHIVE_EXTS):
-                extract_dir = os.path.join(work_dir, "extracted")
-                os.makedirs(extract_dir, exist_ok=True)
-                extracted_sniffs = extract_sniffs_from_archive(saved_temp, extract_dir)
-                if not extracted_sniffs:
-                    results.append({"file": orig_name, "status": "rejected", "reason": "Rechazado: el comprimido no contiene sniffs validos."})
-                    continue
-
-                if len(extracted_sniffs) == 1:
-                    ok, pkts, msg = _validate_single_sniff_file(extracted_sniffs[0], work_dir)
-                    if not ok:
-                        results.append({"file": orig_name, "status": "rejected", "reason": msg})
-                        continue
-                    dest_dir = _detect_destination_folder(sdir, orig_name, target_subdir)
-                    dest_path = os.path.join(dest_dir, orig_name)
-                    c_idx = 1
-                    stem_a, ext_a = os.path.splitext(orig_name)
-                    while os.path.exists(dest_path):
-                        dest_path = os.path.join(dest_dir, f"{stem_a}_{c_idx}{ext_a}")
-                        c_idx += 1
-                    shutil.move(saved_temp, dest_path)
-                    results.append({"file": orig_name, "status": "accepted", "packets": pkts, "saved_as": [os.path.relpath(dest_path, sdir)], "note": "Comprimido con 1 solo sniff: guardado intacto sin recomprimir."})
-                    continue
-
-                saved_list = []
-                rejected_inner = []
-                total_pkts_saved = 0
-                for inner_p in extracted_sniffs:
-                    inner_name = os.path.basename(inner_p)
-                    ok, pkts, msg = _validate_single_sniff_file(inner_p, work_dir)
-                    if not ok:
-                        rejected_inner.append(f"{inner_name} ({msg})")
-                        continue
-                    dest_dir = _detect_destination_folder(sdir, inner_name, target_subdir)
-                    out_7z = _compress_to_7z(inner_p, dest_dir)
-                    saved_list.append(os.path.relpath(out_7z, sdir))
-                    total_pkts_saved += pkts
-
-                if not saved_list:
-                    results.append({"file": orig_name, "status": "rejected", "reason": f"Rechazado: ningun archivo interno valido ({'; '.join(rejected_inner[:3])})."})
-                else:
-                    note_txt = f"Dividido en {len(saved_list)} archivos .7z individuales."
-                    if rejected_inner:
-                        note_txt += f" Descartados: {len(rejected_inner)}."
-                    results.append({"file": orig_name, "status": "accepted", "packets": total_pkts_saved, "saved_as": saved_list, "note": note_txt})
-                continue
-
-            ok, pkts, msg = _validate_single_sniff_file(saved_temp, work_dir)
-            if not ok:
-                results.append({"file": orig_name, "status": "rejected", "reason": msg})
-                continue
-
-            dest_dir = _detect_destination_folder(sdir, orig_name, target_subdir)
-            out_7z = _compress_to_7z(saved_temp, dest_dir)
-            results.append({"file": orig_name, "status": "accepted", "packets": pkts, "saved_as": [os.path.relpath(out_7z, sdir)], "note": "Sniff sin comprimir validado y comprimido a .7z con 7-Zip."})
-        except Exception as ex:
-            results.append({"file": orig_name, "status": "rejected", "reason": f"Error procesando subida: {ex}"})
-        finally:
-            shutil.rmtree(work_dir, ignore_errors=True)
-
-    uploader_name = "Anónimo"
-    try:
-        u = auth_routes.get_current_user(request) if request else None
-        if u and u.get("username"):
-            uploader_name = u["username"]
-    except Exception:
-        pass
-
+    u = auth_routes.get_current_user(request)
+    uploader_name = u["username"] if u else "Guest"
     accepted_rel_paths = []
     for r_item in results:
         if r_item.get("status") == "accepted":
             for rel_p in (r_item.get("saved_as") or []):
                 accepted_rel_paths.append((rel_p, r_item.get("packets", 0)))
                 record_sniff_uploader(rel_p, uploader_name)
-                log_audit_event(request, "upload_sniff", uploader_name, (u.get("role") if u else "user"), rel_p)
+                log_audit_event(request, "upload_sniff", uploader_name, (u.get("role") if u else "guest"), rel_p)
 
     if accepted_rel_paths:
         ncfg = load_notif_config()
@@ -271,14 +276,12 @@ async def upload_sniffs(request: Request, files: List[UploadFile] = File(...), t
                         try:
                             process_single_entry(rp, wpp_exe, sdir, t_dir)
                         except Exception:
-                            pass
+                            log.exception("Automatic indexing failed")
                 except Exception:
-                    pass
-            threading.Thread(target=_bg_auto_parse, args=(list(accepted_rel_paths), dict(cfg)), daemon=True).start()
+                    log.exception("Cannot start automatic indexing")
+            background.add_task(_bg_auto_parse, accepted_rel_paths, cfg)
 
     return {"status": "ok", "results": results}
-
-from fastapi.responses import HTMLResponse
 
 @upload_router.get("/search", response_class=HTMLResponse)
 def serve_search_page():

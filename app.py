@@ -74,6 +74,7 @@ os.makedirs("static", exist_ok=True)
 app.mount("/logos", StaticFiles(directory="logos"), name="logos")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
+app.add_middleware(upload_routes.UploadLimits)
 app.middleware("http")(access_guard)
 
 
