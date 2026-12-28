@@ -1,60 +1,112 @@
-﻿# WPP Sniff Explorer
+# WPP Sniff Explorer
 
-Visor e indexador web local de alta velocidad para paquetes de **World of Warcraft** decodificados con **WowPacketParser (WPP)**.
+Search a World of Warcraft packet library by expansion, patch, direction, opcode or entity. Open a capture to inspect packets and export filtered results. The interface starts in English and also supports Spanish and French.
 
-## Caracteristicas Principales
+**Upgrading an existing server?** [Back up the library and local settings first](#upgrade-an-existing-library). This version stops tracking four runtime files in Git.
 
-- **Indexacion Ligera Deduplicada (SQLite):** Almacena unicamente el resumen por archivo (`Opcode`, `ID Hex`, conteo de apariciones y entidades clave como `SpellID`, `Entry`, `QuestID`, `ItemID`, `MapID`), reduciendo en mas de un 95% el espacio en disco frente a los volcados completos.
-- **Decodificacion Bajo Demanda y Enlaces a Wowhead:** Al abrir un sniff especifico para inspeccionar sus paquetes, extrae y decodifica el archivo al vuelo convirtiendo cada ID en un enlace clicable directo a **Wowhead**, con opcion de descarga directa del archivo.
-- **Procesamiento Multi-Proceso y Control de RAM:** Ejecucion paralela configurable desde la interfaz web (**Hilos** y **RAM Max en GB**, `8` por defecto) aprovechando multiples nucleos de CPU sin bloqueo GIL, con cancelacion segura, reanudacion inteligente y memoria persistente de builds no soportadas.
-- **Soporte Multi-Formato y Comprimidos Anidados:** Navega subdirectorios mostrando el progreso `parseados/totales` y procesa archivos `.pkt`, `.bin`, `.txt` (ya parseados por WPP), bases de datos `.sqlite`/`.db` (con conversion automatica a `.pkt` v3.1 comprimido) y archivos comprimidos `.zip`, `.7z`, `.rar` o `.gz` incluso anidados.
-- **Constructor Dinamico de Busquedas Booleanas:** Filtra en tiempo real por tipo de entidad (`Spell`, `Unit`, `GameObject`, `Item`, `Quest`, `Gossip`, `Map`, `Area`, etc.), nombre de opcode (con autocompletado) o ID hexadecimal (`0x...`) encadenando condiciones con **`AND`**, **`OR`** y **`AND NOT`**.
-- **Estadisticas Globales y Exportacion de Opcodes No Parseados:** Desglosa paquetes correctos, con errores, ignorados (*skipped*) y sin estructura, permitiendo exportar en `.txt` la lista completa de opcodes no parseados.
-- **Detector de Duplicados y Privacidad Local:** Identifica sniffs duplicados comparando contenido y entidades, y protege tus rutas locales exclusivamente en `config.json` (excluido en `.gitignore`).
+## Start locally
 
-## Recomendacion de Rendimiento (SSD o RAMDisk para Temporales)
+Use Python 3.10 or newer from the repository root. On Windows, `start.bat` checks dependencies, opens the browser and runs a local server. For an isolated environment, run these commands in PowerShell.
 
-Durante el indexado masivo en paralelo, `WowPacketParser.exe` descomprime paquetes binarios y genera volcados temporales de texto de gran tamano (cientos de megabytes o varios gigabytes por archivo) antes de extraer el indice ligero.
-
-- **Usa un SSD NVMe rapido** como **Carpeta destino temporales** en la configuracion (evita apuntar los temporales a un disco duro mecanico HDD, especialmente si es el mismo disco donde lees los sniffs).
-- **Optimo (RAMDisk):** Si dispones de 32 GB o 64 GB de RAM, crea una unidad virtual en memoria (por ejemplo `R:\` mediante **AIM Toolkit** en Windows, en formato NTFS con asignacion dinamica de memoria) y configurala como **Carpeta destino temporales**. Esto elimina por completo el cuello de botella de escritura en disco y multiplica la velocidad de decodificacion multi-nucleo.
-
-## Estructura del Proyecto
-
-```text
-wpp-sniff-explorer/
-├── app.py                  # Punto de entrada FastAPI y configuracion
-├── database.py             # Conexion SQLite (WAL), locks y config.json
-├── parser_engine.py        # Orquestador multi-proceso y carga bajo demanda
-├── wow_versions.json       # Definicion de expansiones, parches y builds
-├── config.example.json     # Plantilla de configuracion
-├── index.html              # Interfaz web principal
-├── start.bat               # Lanzador automatico para Windows
-├── parsers/
-│   ├── archives.py         # Extraccion rapida (7z nativo en RAM, zip, rar, gz)
-│   ├── sqlite_handler.py   # Lector SQLite y conversor a .pkt v3.1
-│   ├── txt_pkt_handler.py  # Parser de texto WPP, metricas y respaldo de builds
-│   └── versions.py         # Deteccion de expansion y parche (Retail y Classic)
-├── routers/
-│   ├── parse_routes.py     # Endpoints de importacion, progreso y descarga
-│   └── search_routes.py    # Endpoints de busqueda booleana, estadisticas y exportacion
-└── static/
-    ├── app.js              # Logica frontend y constructor dinamico de filtros
-    └── styles.css          # Estilos interfaz oscura adaptable
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m uvicorn app:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers --no-access-log
 ```
 
-## Requisitos
+On Linux or macOS, activate with `source .venv/bin/activate`. The web interface needs no build step.
 
-- **Python 3.10+**
-- **WowPacketParser** compilado (`WowPacketParser.exe`).
-- *(Recomendado)* **7-Zip** instalado en `C:\Program Files\7-Zip\7z.exe` para descompresion nativa en RAM a maxima velocidad.
+1. Open [the local portal](http://127.0.0.1:8000) and create the owner account.
+2. In **Settings**, choose an existing folder dedicated to captures and a separate temporary folder. Use absolute paths on the server. Keep both outside the application tree and separate from each other. The server creates the temporary folder if needed. See [config.example.json](config.example.json).
+3. Choose a trusted `WowPacketParser.exe` for binary captures, AWPS and raw SQLite conversion. You can start with WPP text alone. Native 7-Zip speeds up upload compression. A Python fallback is included. Compressed RAR files may need a compatible extraction tool.
+4. In **Import**, select files or folders, then choose **Import selected**. **Import new** skips previously processed files. **Reimport folder** refreshes files directly in the current folder. Start with a small sample and check the import summary.
+5. In **Search**, select an expansion, then a capture. Try an opcode such as `SMSG_UPDATE_OBJECT` or an entity such as `SpellID: 123`. Combine terms with `AND`, `OR` and `AND NOT`.
 
-## Instalacion y Uso
+## Work with captures
 
-1. Clona este repositorio:
-   ```bash
-   git clone https://github.com/ReinosDeLeyenda/mi-wpp-web-parser
-   cd mi-wpp-web-parser
-   ```
-2. Ejecuta **`start.bat`** con doble clic (instalara las dependencias de `requirements.txt` automaticamente y abrira `http://127.0.0.1:8000` en tu navegador).
-3. Pulsa **Configuracion e Importacion** en la esquina superior derecha para indicar la ruta a `WowPacketParser.exe`, tu carpeta de sniffs, la carpeta temporal (**SSD o RAMDisk**) y el numero de hilos y limite de RAM. *(Puedes tomar `config.example.json` como referencia).*
+- Supported formats include PKT, BIN, AWPS, WPP text, SQLite (`.db`, `.sqlite`, `.sqlite3`), ZIP, 7z, RAR and gzip. Nested archives retain member paths when indexed.
+- Guests can upload up to 50 files per request. Each accepted capture needs at least 100 valid packets. Check the receipt for saved paths and retry only unsaved members. Uploads can be repacked into individual 7z files. Keep the original archive elsewhere.
+- Close the capture tool and export a complete SQLite backup before importing. Include all committed data. The server rejects detected journal, WAL and shared-memory companions. **Never discard these files to bypass the check.** An omitted WAL cannot be detected.
+- Lightweight search uses indexed entities and opcode summaries. A possible match needs inspection inside the capture. Enable **Index full packet text** to search stored payloads with SQLite FTS5 trigram support. Reimport existing files. Disabling the option removes derived payload rows. Plan extra disk space and protect the database and its backups.
+- Packet pages accept up to 64 MiB of payload. Exports stop at 25,000 packets or the 64 MiB budget and report truncation in the file. Narrow filters for larger results.
+- Tune parallel parser workers for your hardware. The RAM target guides scheduling. Leave headroom for the OS, decoder processes and temporary files. A fast SSD helps during bulk import.
+
+### Preserve and recover files
+
+Indexing preserves sources by default. **Automatically replace verified raw SQLite captures** applies only to eligible standalone, offline databases. After a successful decode, byte verification, indexing and source checks, the server can remove the standalone file. The adjacent `.zip` contains the PKT and the original database with a `.original` suffix. Extract and rename that member to recover it. Keep independent backups.
+
+**Duplicates** allows cleanup of byte-identical copies while retaining one. Probable matches are for review. **Remove from index only** keeps the source. Disk cleanup moves selected files into `.wpp-quarantine` in the library. Use **Restore** under Cleanup or Duplicates, then import again. Quarantine occupies disk space. Repair writes a separate `_fixed.pkt` and preserves existing copies.
+
+## Run a shared server
+
+Set environment variables on the server before launching Uvicorn. Use one web worker so authentication throttling, upload slots and library coordination share one process. Parser workers are configured separately. Use the command above behind a local proxy. The Windows launcher always selects local mode.
+
+| Mode | Configuration |
+| --- | --- |
+| Local | Default `WPP_MODE=local`. Use loopback for the browser and server. Desktop file pickers are local only. |
+| Private | Set `WPP_MODE=private` and bind to the intended private interface or use a proxy. Private clients can use a private IP. Set `WPP_ORIGIN` for a hostname. |
+| Public | Set `WPP_MODE=public` and an exact HTTPS origin such as `WPP_ORIGIN=https://captures.example.org`. Use TLS directly or at your proxy. |
+
+Set a unique, random `WPP_SETUP_TOKEN` for first setup outside local mode. Supply it on the owner form. Restrict access to setup until the account exists. Generate the token with a password manager, then remove it from the server environment and restart after setup.
+
+For a reverse proxy, set `WPP_TRUSTED_PROXIES` to its actual peer IPs or CIDRs, comma-separated. Preserve the original Host including any port. Overwrite incoming forwarded headers with the correct `X-Forwarded-For` and `X-Forwarded-Proto`. Keep `--no-proxy-headers` so the application can verify the direct peer. Restrict direct backend access. Use HTTPS for shared credentials.
+
+| Role | Access |
+| --- | --- |
+| Guest | Home, sign-in and capture uploads |
+| User | Search, inspect, export, download and use visible programs |
+| Admin | Import, repair, quarantine, manage regular users and programs, inspect audits and bans |
+| Owner | Manage administrators, server paths, integration credentials and shutdown |
+
+Guest intake is enabled in every mode. Run under a restricted OS account. Apply proxy rate limits, disk quotas and timeouts before opening access. Set positive integer limits at startup.
+
+| Setting | Default | Scope |
+| --- | ---: | --- |
+| `WPP_MAX_UPLOAD_MIB` | 512 | Entire multipart request including overhead |
+| `WPP_UPLOAD_SLOTS` | 2 | Concurrent upload requests |
+| `WPP_MAX_EXPANDED_MIB` | 4096 | Total expanded size across one archive tree |
+| `WPP_MAX_MEMBERS` | 2048 | Members across that tree |
+
+Uploads require Content-Length. Authentication bodies are limited to 64 KiB. Setup and password login share 12 attempts per minute per client IP or IPv6 /64. The application walks the proxy chain from the right to the first untrusted address. Clients behind a common address share the limit. Restarting clears these in-memory counters.
+
+### Integrations and privacy
+
+- Configure GitHub in owner settings or supply `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. Register the origin plus `/api/auth/github/callback`. Existing users link GitHub from their signed-in profile. Set `WPP_GITHUB_SIGNUP=1` only to allow new accounts.
+- Telegram, Discord, custom HTTPS webhooks and automatic indexing after upload start disabled. See [notification defaults](data/notifications.example.json). Testing a channel saves settings and sends a message. Notifications can include filenames and usernames. `WPP_WEBHOOK_HOSTS` restricts custom destinations to an explicit comma-separated list and can allow private hosts.
+- Protect `sniffs.db`, its sidecars, `config.json`, `data/` and the capture library with OS permissions. Audit records include addresses, accounts and activity. Define your own retention schedule. Setting `WPP_GEO_API_KEY` enables external IP enrichment. Keep it unset to avoid that disclosure.
+- Sign out to revoke the current session. Password changes revoke previous sessions.
+- The program catalog starts empty. Add verified links or uploads in **Programs**. Keep uploaded binaries outside the public asset tree.
+
+## Upgrade an existing library
+
+1. Stop the server and all workers. Back up the entire installation and capture library, including SQLite sidecars, local settings, `data/`, `static/programs/`, `corrupt_sniffs.json` and `ram_stats_history.json`. Keep that snapshot outside Git.
+2. Install the update in a fresh checkout. Restore private runtime data from the snapshot. In particular, preserve `data/program_dirs.json` for existing program visibility and `data/notifications.json` for integrations. An in-place Git update can remove unchanged tracked copies. Review old program links and unused files privately. Rotate credentials previously committed or exposed.
+3. Start locally, sign in again and verify ownership. Legacy owners retain ownership. Where no owner exists, the earliest administrator becomes owner. Use one installation per library. Keep the index paired with its original capture folder.
+4. Reimport folders containing older multi-member archives to rebuild precise member names. Check counts, downloads and permissions before enabling shared access. To roll back, stop the server and restore the matching code, data and library snapshot together.
+
+## Development checks
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m ruff check --select F821,F823,F811 .
+python -m unittest discover -s tests
+node --test "tests/*.cjs"
+```
+
+CI runs these checks on Windows and Linux with Python 3.10 and 3.14 and Node 24. For optional browser checks, install Playwright and Chromium in the virtual environment.
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python tests/browser_smoke.py
+python tests/programs_ui.py
+```
+
+The smoke test runs a disposable local server and generates a synthetic capture. Pass an output directory to save desktop and mobile screenshots. Restart the server after changing decoder scripts to refresh cached metadata.
+
+## Inicio rápido en español
+
+En Windows, ejecuta `start.bat` y abre [el portal local](http://127.0.0.1:8000). Selecciona **ES**, crea la cuenta propietaria y configura carpetas separadas para capturas y archivos temporales. Para capturas binarias, indica la ruta a `WowPacketParser.exe`. Importa una muestra y verifica los resultados antes de procesar la biblioteca completa.
+
+Antes de actualizar, detén el servidor y guarda una copia de la instalación, la base de datos, la carpeta `data/` y las capturas. Conserva los originales y revisa la cuarentena antes de liberar espacio.
