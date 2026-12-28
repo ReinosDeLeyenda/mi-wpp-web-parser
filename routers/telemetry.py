@@ -14,7 +14,7 @@ from fastapi import APIRouter
 from database import get_db, load_config
 from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS
 from routers.ram_utils import get_process_ram_gb, record_and_summarize_ram, clear_ram_history, cleanup_orphan_temps
-from routers.junk_cleaner import junk_router, is_non_sniff_junk
+from routers.junk_cleaner import junk_router, is_non_sniff_junk, quarantine, CLEANUP_LOCK
 from routers.corrupt_repair import repair_router
 
 telemetry_router = APIRouter()
@@ -345,44 +345,39 @@ def _find_repaired_sibling(sdir: str, rel_path: str, inner_fn: str = ""):
 def diagnose_sniff_error(req: ForceTimeoutReq):
     import tempfile, shutil, subprocess
     from fastapi import HTTPException
-    from parser_engine import extract_sniffs_from_archive
+    from parsers.archives import extract_all_nested, RAW_SNIFF_EXTS
+    from parser_engine import choose_archive_member
     cfg = load_config()
-    sdir = cfg.get("sniffs_dir", "")
-    full_p = os.path.join(sdir, req.rel_path)
+    sdir = cfg["sniffs_dir"]
+    source, _, member = req.rel_path.partition(" -> ")
+    full_p = within_root(sdir, source)
     if not os.path.isfile(full_p):
-        raise HTTPException(status_code=404, detail="Archivo no encontrado en disco.")
-
-    disk_mb = round(os.path.getsize(full_p) / (1024 * 1024), 2)
-    work = tempfile.mkdtemp(dir=cfg.get("temp_dir") or None)
+        raise HTTPException(404, "File unavailable.")
+    disk_mb = round(os.path.getsize(full_p) / 1024**2, 2)
+    os.makedirs(cfg["temp_dir"], exist_ok=True)
+    work = tempfile.mkdtemp(dir=cfg["temp_dir"])
     try:
-        # Listar todo el contenido real del contenedor (incluso .sql, .mp4, .txt, etc.)
-        if full_p.lower().endswith((".7z", ".zip", ".rar")):
-            subprocess.run(["7z", "e", full_p, f"-o{work}", "-y"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-        elif full_p.lower().endswith(".gz") and not full_p.lower().endswith(".tar.gz"):
-            import gzip
-            out_name = os.path.basename(full_p)[:-3] or "inner.pkt"
-            with gzip.open(full_p, "rb") as fin, open(os.path.join(work, out_name), "wb") as fout:
-                shutil.copyfileobj(fin, fout)
+        if full_p.lower().endswith(ARCHIVE_EXTS):
+            files = extract_all_nested(full_p, work)
+            if member:
+                files = [choose_archive_member(files, work, member)]
         else:
-            shutil.copy2(full_p, os.path.join(work, os.path.basename(full_p)))
-
-        all_inner = []
-        for r, _, fs in os.walk(work):
-            for fn in fs:
-                fp = os.path.join(r, fn)
-                all_inner.append((fn, fp, round(os.path.getsize(fp) / (1024 * 1024), 2)))
-
+            files = [shutil.copy2(full_p, work)]
+        ext = [path for path in files if path.lower().endswith(RAW_SNIFF_EXTS)]
+        if len(ext) > 1:
+            raise HTTPException(409, "Choose an individual archive member for diagnosis.")
+        all_inner = [(os.path.basename(path), path, round(os.path.getsize(path) / 1024**2, 2))
+                     for path in (ext or files)]
         if not all_inner:
             return {"status": "empty", "repair_state": "IRREPARABLE", "repair_hint": "IRREPARABLE (contenedor vacio)", "disk_mb": disk_mb, "summary": "Archivo vacio o contenedor corrupto (0 archivos extraidos)."}
 
         fn0, fp0, sz0 = all_inner[0]
-        raw_head = open(fp0, "rb").read(120)
+        with open(fp0, "rb") as source_file:
+            raw_head = source_file.read(120)
         hdr_hex = raw_head[:24].hex(" ")
         ascii_preview = raw_head.decode("utf-8", errors="replace").replace("\r", "").replace("\n", " ")[:100]
 
-        ext = extract_sniffs_from_archive(full_p, work)
         if not ext:
-            from urllib.parse import quote
             files_desc = ", ".join(f"{n} ({s} MB)" for n, _, s in all_inner)
             low_fn0 = fn0.lower()
             is_img = low_fn0.endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")) or raw_head.startswith((b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"RIFF"))
@@ -400,8 +395,12 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
                 media_url = f"data:{mime_img};base64,{b64_img}"
                 content_block = f"Imagen detectada dentro del archivo: {fn0} ({sz0} MB)"
             elif is_vid:
-                media_type = "video"
-                media_url = f"/api/preview-inner-media?rel_path={quote(req.rel_path)}"
+                if os.path.getsize(fp0) <= 8 * 1024**2:
+                    import base64, mimetypes
+                    media_type = "video"
+                    mime = mimetypes.guess_type(fn0)[0] or "video/mp4"
+                    with open(fp0, "rb") as video:
+                        media_url = f"data:{mime};base64," + base64.b64encode(video.read()).decode("ascii")
                 content_block = f"Video detectado dentro del archivo: {fn0} ({sz0} MB)"
             elif is_text:
                 with open(fp0, "rb") as tf:
@@ -428,7 +427,7 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
                 "ascii_preview": ascii_preview,
                 "media_type": media_type,
                 "media_url": media_url,
-                "wpp_output": content_block
+                "summary": content_block, "wpp_output": content_block
             }
 
         r = subprocess.run(
@@ -451,12 +450,12 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
             repair_hint = "SNIFF SANO (WPP parsea correctamente; falso positivo en BD, listo para reindexar)"
             try:
                 _c_upd = get_db()
-                _c_upd.execute("DELETE FROM parse_stats WHERE filename = ? AND (packets = 0 OR error_msg IS NOT NULL)", (req.rel_path,))
+                _c_upd.execute("DELETE FROM parse_stats WHERE filename = ? AND status = 'error'", (req.rel_path,))
                 _c_upd.commit()
                 _c_upd.close()
             except Exception:
                 pass
-        elif sz0 == 0 or "irreparable" in prev_err or "roto" in prev_err:
+        elif os.path.getsize(fp0) == 0 or "irreparable" in prev_err or "roto" in prev_err:
             is_repairable = False
             repair_hint = "ROTO / CORRUPTO (cabecera PKT dañada o archivo vacio)"
             try:
@@ -472,9 +471,6 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
         elif "typeinitializationexception" in low_out or "setbuild" in low_out:
             is_repairable = False
             repair_hint = "BUILD INCOMPATIBLE (necesita soporte en WowPacketParser.exe)"
-        elif sz0 == 0:
-            is_repairable = False
-            repair_hint = "IRREPARABLE (archivo vacio de 0 bytes)"
 
         sib = _find_repaired_sibling(sdir, req.rel_path, fn0)
         final_state = "YA REPARADO" if sib else ("BUILD INCOMPATIBLE" if "BUILD INCOMPATIBLE" in repair_hint else ("REPARABLE" if is_repairable else "IRREPARABLE"))
@@ -491,6 +487,8 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
             "ascii_preview": ascii_preview,
             "wpp_output": tail_msg,
         }
+    except HTTPException:
+        raise
     except subprocess.TimeoutExpired:
         return {"status": "timeout", "disk_mb": disk_mb, "summary": "WowPacketParser supero 40s de diagnostico (bucle infinito en esta build)."}
     except Exception as ex:
@@ -506,25 +504,19 @@ class DeleteErrorSniffReq(BaseModel):
 def delete_error_sniff(req: DeleteErrorSniffReq):
     cfg = load_config()
     sdir = cfg.get("sniffs_dir", "")
-    sep = " -" + chr(62) + " "
-
-    conn = get_db()
-    conn.execute("PRAGMA busy_timeout = 30000")
-    conn.execute("DELETE FROM parse_stats WHERE filename = ? OR filename LIKE ?", (req.rel_path, req.rel_path + sep + "%"))
-    conn.commit()
-    conn.close()
-
-    disk_removed = False
-    if req.delete_disk and sdir:
-        full_p = os.path.join(sdir, req.rel_path)
-        if os.path.isfile(full_p):
-            try:
-                os.remove(full_p)
-                disk_removed = True
-            except Exception:
-                pass
-
-    return {"status": "ok", "rel_path": req.rel_path, "disk_removed": disk_removed}
+    prefix = req.rel_path + " -> "
+    with CLEANUP_LOCK, closing(get_db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        condition = "status = 'error' AND (filename = ? OR substr(filename, 1, ?) = ?)"
+        params = (req.rel_path, len(prefix), prefix)
+        if not conn.execute("SELECT 1 FROM parse_stats WHERE " + condition, params).fetchone():
+            raise HTTPException(409, "This error is no longer current.")
+        if req.delete_disk and (" -> " in req.rel_path or req.rel_path.lower().endswith(ARCHIVE_EXTS)):
+            raise HTTPException(409, "Keep the archive and remove only the error entry.")
+        token = quarantine(sdir, req.rel_path) if req.delete_disk else None
+        conn.execute("DELETE FROM parse_stats WHERE " + condition, params)
+    _library_stats.cache_clear()
+    return {"status": "ok", "rel_path": req.rel_path, "disk_removed": bool(token), "quarantined": token}
 
 
 @telemetry_router.get("/api/export-stats-html")
@@ -673,7 +665,7 @@ def open_sniff_folder(req: ForceTimeoutReq):
     from fastapi import HTTPException
     cfg = load_config()
     sdir = cfg.get("sniffs_dir", "")
-    full_p = os.path.normpath(os.path.join(sdir, req.rel_path))
+    full_p = within_root(sdir, req.rel_path.split(" -> ", 1)[0])
     if os.path.isfile(full_p):
         subprocess.Popen(["explorer.exe", "/select,", full_p])
         return {"status": "ok", "opened": full_p}
@@ -795,7 +787,7 @@ def _analyze_build_opcodes_and_examples(build_str: str, target_opcode: str = "",
         b = m.group(1) if m else "Desconocida"
         if b == build_str:
             base_rel = fn.split(sep, 1)[0]
-            full_p = os.path.join(sdir, base_rel)
+            full_p = within_root(sdir, base_rel)
             if full_p not in seen_paths and os.path.isfile(full_p):
                 seen_paths.add(full_p)
                 sz = os.path.getsize(full_p)
@@ -821,30 +813,21 @@ def _analyze_build_opcodes_and_examples(build_str: str, target_opcode: str = "",
             "current": bname,
             "pct": int(((idx_f + 0.2) / tot_f) * 100)
         }
-        work = tempfile.mkdtemp(dir=cfg.get("temp_dir") or None)
+        os.makedirs(cfg["temp_dir"], exist_ok=True)
+        work = tempfile.mkdtemp(dir=cfg["temp_dir"])
         try:
-            ext = extract_sniffs_from_archive(full_p, work)
+            if full_p.lower().endswith(ARCHIVE_EXTS):
+                ext = extract_sniffs_from_archive(full_p, work)
+            else:
+                ext = [shutil.copy2(full_p, work)]
             if not ext:
                 continue
             p0 = ext[0]
-            wpp_cfg_path = os.path.splitext(cfg["wpp_path"])[0] + ".dll.config"
-            orig_wpp_cfg = None
-            if os.path.isfile(wpp_cfg_path):
-                with open(wpp_cfg_path, "r", encoding="utf-8") as cf:
-                    orig_wpp_cfg = cf.read()
-                if '<add key="OutputFlag" value="15"/>' in orig_wpp_cfg:
-                    with open(wpp_cfg_path, "w", encoding="utf-8") as cf:
-                        cf.write(orig_wpp_cfg.replace('<add key="OutputFlag" value="15"/>', '<add key="OutputFlag" value="14"/>'))
-            try:
-                r1 = subprocess.run(
-                    [cfg["wpp_path"], "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", p0],
-                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60
-                )
-            finally:
-                if orig_wpp_cfg is not None:
-                    with open(wpp_cfg_path, "w", encoding="utf-8") as cf:
-                        cf.write(orig_wpp_cfg)
-
+            subprocess.run(
+                [cfg["wpp_path"], "--DumpFormat=1", "--OutputFlag=14", "--SQLOutputFlag=0",
+                 "--DBEnabled=false", "--StatsOutput=false", p0],
+                capture_output=True, timeout=60
+            )
             txt_p = f"{os.path.splitext(p0)[0]}_parsed.txt"
             if os.path.isfile(txt_p):
                 scanned_ok += 1
