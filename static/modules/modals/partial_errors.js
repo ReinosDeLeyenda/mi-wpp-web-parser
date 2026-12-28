@@ -390,25 +390,3 @@ window.addEventListener('DOMContentLoaded', () => {
     obs.observe(statsBox, { childList: true, subtree: true });
   }
 });
-
-window._buildOpSortKey = 'errors';
-window._buildOpSortAsc = false;
-window._currentBuildOpsList = [];
-window._currentBuildOpStr = '';
-window._currentBuildScanned = 0;
-
-function renderBuildOpcodesTable() {
-  const listCol = document.getElementById('build-op-list-col');
-  if (!listCol) return;
-  const ops = [...(window._currentBuildOpsList || [])];
-  const k = window._buildOpSortKey || 'errors';
-  const asc = !!window._buildOpSortAsc;
-
-  ops.sort((a, b) => {
-    if (k === 'opcode') {
-      return asc ? a.opcode.localeCompare(b.opcode) : b.opcode.localeCompare(a.opcode);
-    }
-    const va = a[k] || 0;
-    const vb = b[k] || 0;
-    return asc ? (va - vb) : (vb - va);
-  });

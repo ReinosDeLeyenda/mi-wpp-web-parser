@@ -1,5 +1,25 @@
+window._buildOpSortKey = 'errors';
+window._buildOpSortAsc = false;
+window._currentBuildOpsList = [];
+window._currentBuildOpStr = '';
+window._currentBuildScanned = 0;
 
-  const arrow = (colKey) => window._buildOpSortKey === colKey ? (window._buildOpSortAsc ? ' ▲' : ' ▼') : '';
+function renderBuildOpcodesTable() {
+  const listCol = document.getElementById('build-op-list-col');
+  if (!listCol) return;
+  const ops = [...(window._currentBuildOpsList || [])];
+  const k = window._buildOpSortKey || 'errors';
+  const asc = !!window._buildOpSortAsc;
+
+  ops.sort((a, b) => {
+    if (k === 'opcode') {
+      return asc ? a.opcode.localeCompare(b.opcode) : b.opcode.localeCompare(a.opcode);
+    }
+    const va = a[k] || 0;
+    const vb = b[k] || 0;
+    return asc ? (va - vb) : (vb - va);
+  });
+const arrow = (colKey) => window._buildOpSortKey === colKey ? (window._buildOpSortAsc ? ' ▲' : ' ▼') : '';
   const rowsHtml = ops.map(op => {
     const topKind = (k !== 'opcode' && (op[k] || 0) > 0) ? k : (op.errors > 0 ? 'errors' : (op.no_struct > 0 ? 'no_struct' : 'skipped'));
     return (
