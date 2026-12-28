@@ -44,7 +44,8 @@ async function loadAnalyzeSniffsPanel() {
 }
 
 (function initUnknownBuildSniffsSection() {
-  async function renderUnknownBuildSniffs() {
+  async function renderUnknownBuildSniffs(rescan) {
+    const isRescan = rescan === true;
     const toolRoot = document.getElementById('analyze-tool-root') || document.getElementById('analyze-panel');
     if (!toolRoot) return;
     let box = document.getElementById('unknown-build-sniffs-box');
@@ -54,19 +55,45 @@ async function loadAnalyzeSniffsPanel() {
       box.style.cssText = 'margin-top:20px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px;';
       toolRoot.appendChild(box);
     }
-    box.innerHTML = '<div style="color:#8b949e;font-size:13px;">Cargando sniffs sin build conocida en el nombre...</div>';
+    box.innerHTML = '<div style="color:#8b949e;font-size:13px;">' + (isRescan ? 'Escaneando cabeceras PKT de los archivos...' : 'Cargando sniffs sin build conocida en el nombre...') + '</div>';
     try {
-      const res = await fetch('/api/unknown-build-sniffs');
+      const res = await fetch('/api/unknown-build-sniffs' + (isRescan ? '?rescan=true' : ''));
       const data = await res.json();
       const items = data.items || [];
       const subdirs = data.subdirs || [];
 
       const header = document.createElement('div');
       header.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;';
-      header.innerHTML = `<h3 style="margin:0;font-size:15px;color:#d29922;">Sniffs sin Build conocida en el nombre (${items.length})</h3>
-        <button type="button" id="btn-reload-unk-sniffs" class="secondary" style="padding:4px 10px;font-size:12px;">↻ Actualizar</button>`;
+
+      const title = document.createElement('h3');
+      title.style.cssText = 'margin:0;font-size:15px;color:#d29922;';
+      title.textContent = `Sniffs sin Build conocida en el nombre (${items.length})`;
+
+      const btnGroup = document.createElement('div');
+      btnGroup.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
+
+      const rescanBtn = document.createElement('button');
+      rescanBtn.type = 'button';
+      rescanBtn.className = 'secondary';
+      rescanBtn.style.cssText = 'padding:4px 10px;font-size:12px;border-color:#58a6ff;color:#58a6ff;';
+      rescanBtn.textContent = '🔍 Detectar Builds';
+      rescanBtn.onclick = () => renderUnknownBuildSniffs(true);
+
+      const reloadBtn = document.createElement('button');
+      reloadBtn.type = 'button';
+      reloadBtn.className = 'secondary';
+      reloadBtn.style.cssText = 'padding:4px 10px;font-size:12px;';
+      reloadBtn.textContent = '↻ Actualizar';
+      reloadBtn.onclick = () => renderUnknownBuildSniffs(false);
+
+      btnGroup.append(rescanBtn, reloadBtn);
+      header.append(title, btnGroup);
       box.replaceChildren(header);
-      header.querySelector('#btn-reload-unk-sniffs').onclick = renderUnknownBuildSniffs;
+
+      if (isRescan) {
+        const topRefresh = document.querySelector('#analyze-panel button, #corrupt-refresh-btn');
+        if (topRefresh && topRefresh.textContent.toLowerCase().includes('refresh')) topRefresh.click();
+      }
 
       if (!items.length) {
         const empty = document.createElement('div');
@@ -81,6 +108,8 @@ async function loadAnalyzeSniffsPanel() {
 
       items.forEach(it => {
         const row = document.createElement('div');
+        row.dataset.unkRow = '1';
+        row.dataset.relPath = it.rel_path;
         row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;background:#0d1117;border:1px solid #21262d;border-radius:6px;padding:8px 12px;flex-wrap:wrap;';
 
         const left = document.createElement('div');
@@ -157,6 +186,6 @@ async function loadAnalyzeSniffsPanel() {
   }
 
   window.addEventListener('DOMContentLoaded', () => {
-    setTimeout(renderUnknownBuildSniffs, 300);
+    setTimeout(() => renderUnknownBuildSniffs(false), 300);
   });
 })();

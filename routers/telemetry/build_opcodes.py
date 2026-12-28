@@ -95,11 +95,10 @@ def _probe_binary_pkt_build(sdir: str, rel_entry: str) -> str:
                     with zf.open(target) as zf_item:
                         header = zf_item.read(16)
         elif low.endswith((".rar", ".7z")):
-            from parsers.archives import _find_7z_exe
-            seven = _find_7z_exe()
+            seven = r"C:\Program Files\7-Zip\7z.exe" if os.path.isfile(r"C:\Program Files\7-Zip\7z.exe") else (shutil.which("7z") or "")
             if seven:
                 # 1) Listar contenido interno para ver si el .pkt interno ya trae la build en su nombre (ej. dump_10.0.0.46340_...)
-                lst = subprocess.run([seven, "l", "-slt", full_path], capture_output=True, text=True, timeout=8)
+                lst = subprocess.run([seven, "l", "-slt", full_path], capture_output=True, text=True, errors="replace", timeout=8)
                 for line in lst.stdout.splitlines():
                     if line.startswith("Path = ") and line.lower().endswith(".pkt"):
                         inner_name = line[7:].strip()
@@ -107,14 +106,18 @@ def _probe_binary_pkt_build(sdir: str, rel_entry: str) -> str:
                         if m_in:
                             return m_in.group(1)
                         # 2) Si el nombre interno tampoco trae build, leer solo los primeros 16 bytes del stream
-                        proc = subprocess.Popen([seven, "e", "-so", full_path, inner_name], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                        proc = subprocess.Popen([seven, "e", "-so", full_path, "*.pkt"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
                         if proc.stdout:
                             header = proc.stdout.read(16)
                         proc.kill()
                         break
-        if len(header) >= 10 and header[:3] == b"PKT":
+        if len(header) >= 10:
+            if header[:3] != b"PKT":
+                return "CORRUPT"
             ver = struct.unpack("<H", header[3:5])[0]
             build_num = struct.unpack("<I", header[6:10])[0] if ver >= 0x0300 else struct.unpack("<H", header[5:7])[0]
+            if build_num == 0 or header[10:14] == b"xxXX":
+                return "CORRUPT"
             if 1000 <= build_num <= 999999:
                 return str(build_num)
     except Exception:
@@ -727,6 +730,9 @@ def reparse_all_build_sniffs(build: str, background_tasks: BackgroundTasks):
     if is_unknown:
         with closing(get_db()) as conn:
             conn.execute("CREATE TABLE IF NOT EXISTS file_build_cache (filename TEXT PRIMARY KEY, build TEXT)")
+        if rescan:
+            with conn:
+                conn.execute("DELETE FROM file_build_cache")
             rows = conn.execute("SELECT DISTINCT filename FROM parse_stats").fetchall()
         seen_paths = set()
         for r in rows:
@@ -769,7 +775,7 @@ class MoveSniffReq(BaseModel):
     target_subdir: str
 
 @build_opcodes_router.get("/api/unknown-build-sniffs")
-def get_unknown_build_sniffs():
+def get_unknown_build_sniffs(rescan: bool = False):
     import re
     from database import load_config
     cfg = load_config()
@@ -788,6 +794,9 @@ def get_unknown_build_sniffs():
     seen = set()
     with closing(get_db()) as conn:
         conn.execute("CREATE TABLE IF NOT EXISTS file_build_cache (filename TEXT PRIMARY KEY, build TEXT)")
+        if rescan:
+            with conn:
+                conn.execute("DELETE FROM file_build_cache")
         rows = conn.execute("SELECT DISTINCT filename FROM parse_stats ORDER BY filename ASC").fetchall()
         for r in rows:
             raw_fn = r["filename"] or ""
@@ -800,6 +809,13 @@ def get_unknown_build_sniffs():
             full_p = os.path.join(sdir, outer)
             exists = os.path.isfile(full_p)
             detected = _resolve_real_build(sdir, raw_fn, conn) if exists else ""
+            if detected == "CORRUPT":
+                with conn:
+                    conn.execute(
+                        "UPDATE parse_stats SET status = 'error' WHERE filename IN (?, ?) OR filename LIKE ? OR filename LIKE ?",
+                        (outer, outer.replace("/", "\\"), outer + " -> %", outer.replace("/", "\\") + " -> %")
+                    )
+                continue
             items.append({
                 "rel_path": outer.replace("\\", "/"),
                 "detected_build": detected,
@@ -845,5 +861,6 @@ def move_sniff_file(req: MoveSniffReq):
                 conn.execute("UPDATE packets_index SET filename = REPLACE(filename, ?, ?) WHERE filename LIKE ?", (old_p + " -> ", new_p + " -> ", old_p + " -> %"))
             except Exception:
                 pass
+    from routers.telemetry import _library_stats
     _library_stats.cache_clear()
     return {"status": "moved", "new_rel_path": new_posix}
