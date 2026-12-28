@@ -38,7 +38,10 @@ for name in ['idx_user_files','idx_live','idx_abandoned']:
     (tmp/name).mkdir()
 (tmp/'idx_live'/'.wpp-index-owner').write_text(str(os.getpid()))
 (tmp/'idx_abandoned'/'.wpp-index-owner').write_text('123456789')
-ram_utils.cleanup_orphan_temps(str(tmp),max_age_sec=0)
+# A fresh Windows timestamp may equal the current clock tick.
+for marker in tmp.glob("idx_*/.wpp-index-owner"):
+    os.utime(marker, (1_700_000_000, 1_700_000_000))
+ram_utils.cleanup_orphan_temps(str(tmp))
 assert (tmp/'idx_live').exists() and (tmp/'idx_user_files').exists()
 assert not (tmp/'idx_abandoned').exists()
 """)
