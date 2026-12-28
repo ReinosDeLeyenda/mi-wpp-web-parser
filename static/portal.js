@@ -1,9 +1,24 @@
 (() => {
   const t = window.WPP_I18N.t;
   const page = location.pathname;
-  const params = new URLSearchParams(location.search);
   const header = document.getElementById('site-header');
   const error = document.getElementById('site-error');
+
+  // Redirects should still work if the browser disallows web storage.
+  let memory;
+  window.loginTarget = {
+    read() {
+      try { return sessionStorage.getItem('returnView'); } catch { return memory; }
+    },
+    set(value) {
+      memory = value;
+      try {
+        if (value) sessionStorage.setItem('returnView', value);
+        else sessionStorage.removeItem('returnView');
+      } catch { /* Use the fallback for this page. */ }
+    }
+  };
+  try { localStorage.removeItem('wpp_programs_cache_v3'); } catch { /* Storage is unavailable. */ }
 
   window.api = async (path, options = {}) => {
     let response;
@@ -16,7 +31,7 @@
     if (response.status === 204) return {};
     const data = await response.json().catch(() => null);
     if (response.status === 401 && page === '/search') {
-      sessionStorage.setItem('returnView', location.search);
+      loginTarget.set(location.search || '?');
       location.assign('/?login=1');
     }
     if (!response.ok || data == null || data.status === 'error') {
@@ -74,7 +89,7 @@
   header.querySelector('#btn-unified-logout').onclick = async () => {
     try {
       await api('/api/auth/logout', {method: 'POST'});
-      sessionStorage.removeItem('returnView');
+      loginTarget.set();
       location.assign('/');
     } catch (err) {
       menu.open = false;
@@ -82,7 +97,7 @@
     }
   };
 
-  if (page === '/upload') header.querySelector('#sign-in').onclick = () => sessionStorage.setItem('returnView', 'upload');
+  if (page === '/upload') header.querySelector('#sign-in').onclick = () => loginTarget.set('upload');
 
   window.portalReady = api('/api/auth/status').then(auth => {
     const role = auth.authenticated ? auth.role : auth.needs_setup ? 'setup' : 'guest';
@@ -94,10 +109,7 @@
     if (auth.authenticated) {
       menu.querySelector('summary span').textContent = auth.username.slice(0, 2).toUpperCase();
       menu.querySelector('.identity').textContent = auth.username;
-      const view = params.get('view');
-      const current = page === '/search' && view
-        ? '/search?view=' + (['programs', 'import', 'config'].includes(view) ? view : 'stats') : page;
-      header.querySelector(`nav a[href="${current}"]`)?.setAttribute('aria-current', 'page');
+      if (page === '/upload') header.querySelector('nav a[href="/upload"]').setAttribute('aria-current', 'page');
     }
     return auth;
   }).catch(err => {

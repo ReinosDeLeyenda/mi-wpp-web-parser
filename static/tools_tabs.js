@@ -21,6 +21,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     const requested = new URLSearchParams(location.search).get('view');
     const view = Object.hasOwn(pages, requested) ? requested : 'search';
     const [title, load, tabs] = pages[view];
+    const current = tabs === 'tools-quick-tabs' ? 'stats' : view;
+    const target = current === 'search' ? '/search' : '/search?view=' + current;
+    document.querySelector(`#site-header nav a[href="${target}"]`)?.setAttribute('aria-current', 'page');
     if (tabs) {
         byId(tabs).classList.remove('hidden');
         byId(tabs).querySelector(`a[href="/search?view=${view}"]`)?.setAttribute('aria-current', 'page');

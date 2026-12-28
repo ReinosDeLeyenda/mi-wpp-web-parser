@@ -6,8 +6,8 @@ portalReady.then(auth => {
   const view = params.get('view');
 
   function returnAfterLogin() {
-    const target = sessionStorage.getItem('returnView');
-    sessionStorage.removeItem('returnView');
+    const target = loginTarget.read();
+    loginTarget.set();
     location.replace(target === 'upload' ? '/upload' : target === '?' ? '/search' : target?.startsWith('?') ? '/search' + target : '/');
   }
 
@@ -70,7 +70,7 @@ portalReady.then(auth => {
     dialog.querySelector('.close').onclick = () => dialog.close();
     dialog.onclose = () => {
       dialog.querySelector('form').reset();
-      sessionStorage.removeItem('returnView');
+      loginTarget.set();
       history.replaceState(null, '', '/');
     };
   });
@@ -89,8 +89,8 @@ portalReady.then(auth => {
       event.preventDefault();
       byId('login-modal').showModal();
     };
-    if (params.has('login') && !params.has('gh_err') && !sessionStorage.getItem('returnView')) {
-      sessionStorage.setItem('returnView', '?');
+    if (params.has('login') && !params.has('gh_err') && !loginTarget.read()) {
+      loginTarget.set('?');
     }
     if (params.has('login') || params.has('gh_err')) byId('login-modal').showModal();
   } else {
@@ -108,7 +108,7 @@ portalReady.then(auth => {
       listUsers().catch(err => byId('users').querySelector('.feedback').textContent = err.message);
     }
     if (WPP_OWNER) api('/api/settings').then(cfg => {
-      byId('setup-guide').hidden = Boolean(cfg.sniffs_dir && cfg.temp_dir && cfg.wpp_path);
+      byId('setup-guide').hidden = Boolean(cfg.sniffs_dir && cfg.temp_dir && !cfg.config_error);
     }).catch(err => byId('site-error').textContent = err.message);
   }
   if (params.has('gh_err')) {
@@ -120,7 +120,7 @@ portalReady.then(auth => {
       already_linked: 'This GitHub account is already linked.'
     }[params.get('gh_err')];
     byId(auth.authenticated ? 'site-error' : 'login-err').textContent = msg || 'GitHub sign-in failed. Please try again.';
-  } else if (auth.authenticated && sessionStorage.getItem('returnView')) {
+  } else if (auth.authenticated && loginTarget.read()) {
     returnAfterLogin();
   }
 });
