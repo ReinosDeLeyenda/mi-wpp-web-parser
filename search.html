@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<title>WPP Sniff Explorer</title>
+<title data-i18n="ui.t0001"></title>
 <link rel="stylesheet" href="/static/styles.css?v=10">
 <style id="nav-hamburger-style">
 .hamb-item {
@@ -88,36 +88,36 @@
 <div class="topbar">
 <div style="display:flex; align-items:center; gap:15px;">
 <div id="nav-hamburger-wrap" style="position:relative;display:inline-flex;align-items:center;margin-right:12px;">
-  <button id="nav-hamburger-btn" type="button" title="Menú"
+  <button id="nav-hamburger-btn" type="button" title="" data-i18n-title="ui.t0002"
     onclick="const m=document.getElementById('nav-hamburger-menu'); m.style.display=(m.style.display==='block'?'none':'block');"
     style="display:inline-flex;align-items:center;justify-content:center;width:36px;height:34px;border-radius:6px;background:#161b22;border:1px solid #30363d;color:#e6edf3;cursor:pointer;font-size:18px;line-height:1;">☰</button>
   <div id="nav-hamburger-menu" style="display:none;position:absolute;left:0;top:calc(100% + 6px);min-width:205px;background:#161b22;border:1px solid #30363d;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,0.55);z-index:9999;overflow:hidden;">
     <div id="nav-hamburger-admin-items" style="display:none;">
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/';" class="hamb-item">🏠 Portada</button>
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/upload';" class="hamb-item">⬆️ Subir Sniffs</button>
-      <button type="button" onclick="closeNavHamburger(); openHambSection('config');" class="hamb-item">⚙️ Configuración</button>
-      <button type="button" onclick="closeNavHamburger(); openHambSection('import');" class="hamb-item">📥 Importación</button>
-      <button type="button" onclick="closeNavHamburger(); openHambSection('stats');" class="hamb-item">📊 Estadísticas</button>
-      <button type="button" onclick="closeNavHamburger(); openHambSection('dups');" class="hamb-item">🔍 Buscar Duplicados</button>
-        <button type="button" onclick="closeNavHamburger(); openHambSection('programs');" class="hamb-item">💻 Programas</button>
-        <button type="button" onclick="closeNavHamburger(); openHambSection('junk');" class="hamb-item">🧹 Limpiar Archivos Basura</button>
-        <button type="button" onclick="closeNavHamburger(); openHambSection('analyze');" class="hamb-item">🔬 Analizar Sniffs</button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/';" class="hamb-item" data-i18n="ui.t0055"></button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/upload';" class="hamb-item" data-i18n="ui.t0015"></button>
+      <button type="button" onclick="closeNavHamburger(); openHambSection('config');" class="hamb-item" data-i18n="ui.t0056"></button>
+      <button type="button" onclick="closeNavHamburger(); openHambSection('import');" class="hamb-item" data-i18n="ui.t0057"></button>
+      <button type="button" onclick="closeNavHamburger(); openHambSection('stats');" class="hamb-item" data-i18n="ui.t0017"></button>
+      <button type="button" onclick="closeNavHamburger(); openHambSection('dups');" class="hamb-item" data-i18n="ui.t0018"></button>
+        <button type="button" onclick="closeNavHamburger(); openHambSection('programs');" class="hamb-item" data-i18n="ui.t0019"></button>
+        <button type="button" onclick="closeNavHamburger(); openHambSection('junk');" class="hamb-item" data-i18n="ui.t0058"></button>
+        <button type="button" onclick="closeNavHamburger(); openHambSection('analyze');" class="hamb-item" data-i18n="ui.t0059"></button>
       <div style="height:1px;background:#30363d;margin:3px 0;"></div>
     </div>
-    <button type="button" onclick="closeNavHamburger(); openSearchProfileModal();" class="hamb-item" style="color:#58a6ff;">👤 Mi Cuenta</button>
+    <button type="button" onclick="closeNavHamburger(); openSearchProfileModal();" class="hamb-item" style="color:#58a6ff;" data-i18n="ui.t0020"></button>
   </div>
-</div><h2 style="margin:0; cursor:pointer;" onclick="showHome()">WoW Packet Parser - Visor Web</h2>
+</div><h2 style="margin:0; cursor:pointer;" onclick="showHome()" data-i18n="ui.t0060"></h2>
 <span id="current-exp-badge" class="badge hidden" style="background:#f8b700; color:#111; font-weight:bold;"></span>
 </div>
 <div class="actions-group">
 
 
-<button id="btn-back-home" class="secondary hidden" onclick="showHome()">Cambiar Expansion</button>
+<button id="btn-back-home" class="secondary hidden" onclick="showHome()" data-i18n="ui.t0061"></button>
 
 
 
 <button class="secondary" style="border-color:#f85149;color:#f85149;" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>window.location.href='/')">Cerrar Sesión</button>
-<button id="btn-owner-shutdown" class="danger" onclick="triggerSafeShutdown()" style="display:none;">Apagar</button>
+<button id="btn-owner-shutdown" class="danger" onclick="triggerSafeShutdown()" style="display:none;" data-i18n="ui.t0062"></button>
 </div>
 </div>
 <div id="stats-panel" class="panel hidden" style="border-color: #4fc3f7; overflow:hidden;">
@@ -155,7 +155,7 @@
   <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
     <div style="display:flex;justify-content:space-between;gap:8px;color:#8b949e;margin-bottom:5px;flex-wrap:wrap;">
       <span>Parseados: <strong id="g-sniffs-parsed" style="color:#3fb950;">--</strong></span>
-      <span id="g-partial-wrap" title="Haz clic para ver los sniffs con errores parciales o incompletos" style="cursor:pointer;" onclick="showPartialErrorsModal()">Errores parciales: <strong id="g-sniffs-partial" style="color:#8b949e;">0</strong></span>
+      <span id="g-partial-wrap" title="" data-i18n-title="ui.t0054" style="cursor:pointer;" onclick="showPartialErrorsModal()">Errores parciales: <strong id="g-sniffs-partial" style="color:#8b949e;">0</strong></span>
       <span>Sin parsear: <strong id="g-sniffs-unparsed" style="color:#d29922;">--</strong></span>
     </div>
     <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
@@ -165,35 +165,35 @@
 </div>
 
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-<h3 style="margin:0; color:#4fc3f7;">Estadisticas Globales de Parseo (WPP)</h3>
+<h3 style="margin:0; color:#4fc3f7;" data-i18n="ui.t0063"></h3>
 <div class="actions-group">
 
-        <button class="secondary" style="border-color:#58a6ff;color:#58a6ff;font-weight:bold;" onclick="window.location.href='/api/export-stats-html'">Exportar Estadísticas (.html)</button>
-        <button class="secondary" onclick="loadGlobalStats()">Actualizar</button>
-<button class="secondary" onclick="document.getElementById('stats-panel').classList.add('hidden')">Cerrar</button>
+        <button class="secondary" style="border-color:#58a6ff;color:#58a6ff;font-weight:bold;" onclick="window.location.href='/api/export-stats-html'" data-i18n="ui.t0064"></button>
+        <button class="secondary" onclick="loadGlobalStats()" data-i18n="ui.t0065"></button>
+<button class="secondary" onclick="document.getElementById('stats-panel').classList.add('hidden')" data-i18n="ui.t0035"></button>
 </div>
 </div>
-<div id="stats-content" style="font-size:13px; color:#ccc;">Cargando estadisticas...</div>
+<div id="stats-content" style="font-size:13px; color:#ccc;" data-i18n="ui.t0066"></div>
 </div>
 
 <div id="duplicates-panel" class="panel hidden" style="border-color: #ff9800;">
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-<h3 style="margin:0; color:#ffb74d;">Detector de Sniffs Duplicados en Base de Datos</h3>
+<h3 style="margin:0; color:#ffb74d;" data-i18n="ui.t0067"></h3>
 <div class="actions-group">
-<button class="danger hidden" id="btn-delete-all-dups" onclick="deleteAllSuggestedDuplicates(this)">Borrar Todos los Sugeridos</button>
-<button class="secondary" onclick="document.getElementById('duplicates-panel').classList.add('hidden')">Cerrar</button>
+<button class="danger hidden" id="btn-delete-all-dups" onclick="deleteAllSuggestedDuplicates(this)" data-i18n="ui.t0068"></button>
+<button class="secondary" onclick="document.getElementById('duplicates-panel').classList.add('hidden')" data-i18n="ui.t0035"></button>
 </div>
 </div>
-<div id="duplicates-list">Analizando base de datos...</div>
+<div id="duplicates-list" data-i18n="ui.t0069"></div>
 </div>
 
 <div id="programs-panel" class="panel hidden">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
     <div>
-      <h3 style="margin:0; color:#58a6ff;">💻 Programas y Herramientas</h3>
-      <div style="font-size:12px; color:#8b949e; margin-top:3px;">Utilidades recomendadas para captura, análisis y parseo de paquetes de World of Warcraft</div>
+      <h3 style="margin:0; color:#58a6ff;" data-i18n="ui.t0070"></h3>
+      <div style="font-size:12px; color:#8b949e; margin-top:3px;" data-i18n="ui.t0071"></div>
     </div>
-    <button class="secondary" onclick="document.getElementById('programs-panel').classList.add('hidden');">Cerrar</button>
+    <button class="secondary" onclick="document.getElementById('programs-panel').classList.add('hidden');" data-i18n="ui.t0035"></button>
   </div>
   <div id="programs-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:14px;"></div>
 </div>
@@ -202,88 +202,88 @@
 <div id="analyze-panel" class="panel hidden">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
     <div>
-      <h3 style="margin:0; color:#f85149;">🔬 Analizar Sniffs Dañados y con Errores</h3>
-      <div id="analyze-summary-sub" style="font-size:12px; color:#8b949e; margin-top:3px;">Haz clic en cualquier sniff para abrir el diagnóstico detallado, intentar repararlo o eliminarlo.</div>
+      <h3 style="margin:0; color:#f85149;" data-i18n="ui.t0072"></h3>
+      <div id="analyze-summary-sub" style="font-size:12px; color:#8b949e; margin-top:3px;" data-i18n="ui.t0073"></div>
     </div>
     <div class="actions-group">
-      <button type="button" class="secondary" onclick="loadAnalyzeSniffsPanel()">Refrescar</button>
-      <button type="button" class="secondary" onclick="document.getElementById('analyze-panel').classList.add('hidden');">Cerrar</button>
+      <button type="button" class="secondary" onclick="loadAnalyzeSniffsPanel()" data-i18n="ui.t0074"></button>
+      <button type="button" class="secondary" onclick="document.getElementById('analyze-panel').classList.add('hidden');" data-i18n="ui.t0035"></button>
     </div>
   </div>
-  <div id="analyze-sniffs-list" class="sniff-list" style="max-height:560px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Cargando sniffs dañados...</div>
+  <div id="analyze-sniffs-list" class="sniff-list" style="max-height:560px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;" data-i18n="ui.t0075"></div>
 </div>
 <div id="junk-panel" class="panel hidden">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
     <div>
-      <h3 style="margin:0; color:#d29922;">🧹 Limpiador de Archivos Basura (No-Sniff)</h3>
-      <div id="junk-summary-sub" style="font-size:12px; color:#8b949e; margin-top:3px;">Analizando archivos no-sniff en la carpeta de destino...</div>
+      <h3 style="margin:0; color:#d29922;" data-i18n="ui.t0076"></h3>
+      <div id="junk-summary-sub" style="font-size:12px; color:#8b949e; margin-top:3px;" data-i18n="ui.t0077"></div>
     </div>
     <div class="actions-group">
-      <button type="button" class="secondary" onclick="loadJunkManager()">Refrescar</button>
-      <button type="button" id="btn-delete-all-junk" class="danger" disabled onclick="deleteAllJunkFromPanel(this)">Eliminar Todos</button>
-      <button type="button" class="secondary" onclick="document.getElementById('junk-panel').classList.add('hidden');">Cerrar</button>
+      <button type="button" class="secondary" onclick="loadJunkManager()" data-i18n="ui.t0074"></button>
+      <button type="button" id="btn-delete-all-junk" class="danger" disabled onclick="deleteAllJunkFromPanel(this)" data-i18n="ui.t0078"></button>
+      <button type="button" class="secondary" onclick="document.getElementById('junk-panel').classList.add('hidden');" data-i18n="ui.t0035"></button>
     </div>
   </div>
   <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:14px; align-items:start;">
-    <div id="junk-files-list" style="max-height:520px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Cargando archivos...</div>
+    <div id="junk-files-list" style="max-height:520px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;" data-i18n="ui.t0079"></div>
     <div style="background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <strong style="color:#58a6ff; font-size:13px;">Vista Previa del Contenido</strong>
+        <strong style="color:#58a6ff; font-size:13px;" data-i18n="ui.t0080"></strong>
         <span id="junk-preview-meta" style="font-family:monospace; font-size:11px; color:#8b949e;"></span>
       </div>
-      <div id="junk-preview-box" style="background:#0d1117; border:1px solid #21262d; border-radius:6px; padding:12px; min-height:220px; max-height:470px; overflow:auto; font-family:monospace; font-size:12px; color:#c9d1d9; white-space:pre-wrap; word-break:break-all;">Haz clic en cualquier archivo de la izquierda para inspeccionar su contenido antes de borrarlo.</div>
+      <div id="junk-preview-box" style="background:#0d1117; border:1px solid #21262d; border-radius:6px; padding:12px; min-height:220px; max-height:470px; overflow:auto; font-family:monospace; font-size:12px; color:#c9d1d9; white-space:pre-wrap; word-break:break-all;" data-i18n="ui.t0081"></div>
     </div>
   </div>
 </div>
 <div id="config-panel" class="panel hidden">
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-<h3 style="margin:0;">Rutas del Sistema</h3>
-<button class="secondary" style="font-size:12px;padding:4px 10px;" onclick="togglePrivacy()" id="privacy-btn">Modo Privacidad: ON</button>
+<h3 style="margin:0;" data-i18n="ui.t0082"></h3>
+<button class="secondary" style="font-size:12px;padding:4px 10px;" onclick="togglePrivacy()" id="privacy-btn" data-i18n="ui.t0083"></button>
 </div>
 <div class="config-grid">
-<div class="field"><label>Ejecutable WowPacketParser.exe</label><div class="input-group"><input type="text" id="cfg_wpp" readonly autocomplete="off" data-lpignore="true"><button class="secondary" onclick="pickFile('cfg_wpp')">Examinar...</button></div></div>
-<div class="field"><label>Carpeta origen de sniffs</label><div class="input-group"><input type="text" id="cfg_sniffs" readonly autocomplete="off" data-lpignore="true"><button class="secondary" onclick="pickFolder('cfg_sniffs')">Examinar...</button></div></div>
-<div class="field"><label>Carpeta destino temporales</label><div class="input-group"><input type="text" id="cfg_temp" readonly autocomplete="off" data-lpignore="true"><button class="secondary" onclick="pickFolder('cfg_temp')">Examinar...</button></div></div>
-<div class="field"><label>Hilos</label><input type="number" id="cfg_workers" min="1" value="8" style="width:100%; box-sizing:border-box;"></div>
-<div class="field"><label>RAM Max (GB)</label><input type="number" id="cfg_ram" min="1" step="0.5" value="8" style="width:100%; box-sizing:border-box;"></div>
-<button onclick="saveSettings()">Guardar</button>
+<div class="field"><label data-i18n="ui.t0084"></label><div class="input-group"><input type="text" id="cfg_wpp" readonly autocomplete="off" data-lpignore="true"><button class="secondary" onclick="pickFile('cfg_wpp')" data-i18n="ui.t0085"></button></div></div>
+<div class="field"><label data-i18n="ui.t0086"></label><div class="input-group"><input type="text" id="cfg_sniffs" readonly autocomplete="off" data-lpignore="true"><button class="secondary" onclick="pickFolder('cfg_sniffs')" data-i18n="ui.t0085"></button></div></div>
+<div class="field"><label data-i18n="ui.t0087"></label><div class="input-group"><input type="text" id="cfg_temp" readonly autocomplete="off" data-lpignore="true"><button class="secondary" onclick="pickFolder('cfg_temp')" data-i18n="ui.t0085"></button></div></div>
+<div class="field"><label data-i18n="ui.t0088"></label><input type="number" id="cfg_workers" min="1" value="8" style="width:100%; box-sizing:border-box;"></div>
+<div class="field"><label data-i18n="ui.t0089"></label><input type="number" id="cfg_ram" min="1" step="0.5" value="8" style="width:100%; box-sizing:border-box;"></div>
+<button onclick="saveSettings()" data-i18n="ui.t0090"></button>
 </div>
 <div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px; margin-bottom:10px;">
-<h3 style="margin:0;">Sniffs disponibles <button class="secondary" style="font-size:12px;padding:4px 8px;margin-left:10px;" onclick="loadLocalSniffs()">Refrescar</button></h3>
+<h3 style="margin:0;"><span data-i18n="ui.sniffs_avail"></span> <button class="secondary" style="font-size:12px;padding:4px 8px;margin-left:10px;" onclick="loadLocalSniffs()" data-i18n="ui.t0074"></button></h3>
 <div class="actions-group">
-<button onclick="parseAll(true, this)">Parsear Nuevos</button>
-<button class="secondary" onclick="parseAll(false, this)">Re-importar Todos</button>
+<button onclick="parseAll(true, this)" data-i18n="ui.t0091"></button>
+<button class="secondary" onclick="parseAll(false, this)" data-i18n="ui.t0092"></button>
 </div>
 </div>
 <div id="parse-progress-box" class="hidden" style="background:#12151c; border:1px solid #2e7d32; border-radius:8px; padding:12px; margin-bottom:12px;">
 <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:6px;">
-<span id="progress-text" style="color:#81c784; font-weight:bold;">Preparando archivos...</span>
+<span id="progress-text" style="color:#81c784; font-weight:bold;" data-i18n="ui.t0093"></span>
 <div style="display:flex; align-items:center; gap:12px;">
 <span id="progress-counter" style="color:#f8b700; font-family:monospace;">0 / 0 (0%)</span>
-<button id="btn-cancel-parse" class="danger" style="padding:3px 10px; font-size:12px;" onclick="cancelParse(this)">Cancelar</button>
+<button id="btn-cancel-parse" class="danger" style="padding:3px 10px; font-size:12px;" onclick="cancelParse(this)" data-i18n="ui.t0094"></button>
 </div>
 </div>
 <div style="width:100%; height:14px; background:#222630; border-radius:7px; overflow:hidden;">
 <div id="progress-fill" style="width:0%; height:100%; background:linear-gradient(90deg, #2e7d32, #66bb6a); transition:width 0.3s ease;"></div>
 </div>
 </div>
-<div id="local-sniffs-list">Cargando...</div>
+<div id="local-sniffs-list" data-i18n="ui.t0095"></div>
 </div>
 
 <div class="panel" style="padding:14px 18px; margin-bottom:18px;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
         <div style="display:flex; align-items:center; gap:10px;">
-            <strong style="color:#f8b700; font-size:14px;">Sniff Search</strong>
-            <button type="button" class="secondary" style="padding:3px 10px; font-size:12px;" onclick="addSearchRow('AND')">+ Add Search</button>
-            <button type="button" class="secondary" style="padding:3px 10px; font-size:12px;" onclick="removeLastSearchRow()">Remove Last</button>
+            <strong style="color:#f8b700; font-size:14px;" data-i18n="ui.t0096"></strong>
+            <button type="button" class="secondary" style="padding:3px 10px; font-size:12px;" onclick="addSearchRow('AND')" data-i18n="ui.t0097"></button>
+            <button type="button" class="secondary" style="padding:3px 10px; font-size:12px;" onclick="removeLastSearchRow()" data-i18n="ui.t0098"></button>
         </div>
         <div class="actions-group">
             <select id="direction" onchange="runSearch()" style="padding:5px 10px; font-size:12px;">
-                <option value="">Todas las direcciones</option>
-                <option value="ServerToClient">ServerToClient (SMSG)</option>
-                <option value="ClientToServer">ClientToServer (CMSG)</option>
+                <option value="" data-i18n="ui.t0110"></option>
+                <option value="ServerToClient" data-i18n="ui.t0111"></option>
+                <option value="ClientToServer" data-i18n="ui.t0112"></option>
             </select>
-            <button type="button" class="secondary" style="padding:5px 12px; font-size:12px;" onclick="clearSearch()">Limpiar filtros</button>
+            <button type="button" class="secondary" style="padding:5px 12px; font-size:12px;" onclick="clearSearch()" data-i18n="ui.t0099"></button>
         </div>
     </div>
     <div id="search-rows-container" style="display:flex; flex-direction:column; gap:8px;"></div>
@@ -292,7 +292,7 @@
 </div>
 
 <div id="home-view">
-<h3 id="home-subtitle" style="color:#aaa; font-weight:normal; margin-top:0;">Selecciona una expansion para explorar sus sniffs:</h3>
+<h3 id="home-subtitle" style="color:#aaa; font-weight:normal; margin-top:0;" data-i18n="ui.t0100"></h3>
 <div class="exp-grid" id="exp-grid"></div>
 </div>
 
@@ -305,13 +305,13 @@
 <div id="packets-section" class="hidden">
 <div style="display:flex; justify-content:space-between; align-items:center; background:#1c2029; padding:10px 14px; border-radius:8px; margin-bottom:12px; border:1px solid #333a48;">
 <span id="selected-file-title" style="font-weight:bold; color:#f8b700;"></span>
-<div class="actions-group"><button id="btn-export-all-opcodes" style="padding:5px 12px; font-size:12px; background:#1565c0; color:#fff; border:none; border-radius:4px; cursor:pointer; margin-right:6px;" onclick="exportOpcodeSniffs('')">Exportar Opcode (Todos los sniffs)</button><button id="btn-download-sniff" style="padding:5px 12px; font-size:12px; background:#2e7d32;" onclick="downloadCurrentSniff()">Descargar Sniff</button><button class="secondary" style="padding:5px 12px; font-size:12px;" onclick="backToFilesList()">Volver a la lista de archivos</button></div>
+<div class="actions-group"><button id="btn-export-all-opcodes" style="padding:5px 12px; font-size:12px; background:#1565c0; color:#fff; border:none; border-radius:4px; cursor:pointer; margin-right:6px;" onclick="exportOpcodeSniffs('')" data-i18n="ui.t0101"></button><button id="btn-download-sniff" style="padding:5px 12px; font-size:12px; background:#2e7d32;" onclick="downloadCurrentSniff()" data-i18n="ui.t0102"></button><button class="secondary" style="padding:5px 12px; font-size:12px;" onclick="backToFilesList()" data-i18n="ui.t0103"></button></div>
 </div>
 <div id="results"></div>
 <div style="margin-top:20px;">
-<button onclick="prevPage()">Anterior</button>
-<span id="page-info" style="margin:0 15px;">Pagina 1</span>
-<button onclick="nextPage()">Siguiente</button>
+<button onclick="prevPage()" data-i18n="ui.t0104"></button>
+<span id="page-info" style="margin:0 15px;" data-i18n="ui.t0105"></span>
+<button onclick="nextPage()" data-i18n="ui.t0106"></button>
 </div>
 </div>
 </div>
@@ -319,15 +319,11 @@
 
 <div id="graceful-shutdown-overlay" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.90);z-index:99999;align-items:center;justify-content:center;padding:20px;">
   <div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:580px;width:100%;padding:24px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.65);">
-    <h3 id="shutdown-modal-title" style="margin:0 0 12px 0;font-size:18px;color:#f0883e;">
-      Esperando a que acabe el parseo de los siguientes sniffs:
-    </h3>
+    <h3 id="shutdown-modal-title" style="margin:0 0 12px 0;font-size:18px;color:#f0883e;" data-i18n="ui.t0107"></h3>
     <ul id="shutdown-sniffs-list" style="margin:0 0 16px 0;padding-left:20px;max-height:260px;overflow-y:auto;color:#c9d1d9;font-family:monospace;font-size:13px;line-height:1.6;">
-      <li>Detectando archivos en proceso...</li>
+      <li data-i18n="ui.t0108"></li>
     </ul>
-    <div id="shutdown-modal-footer" style="font-size:13px;color:#8b949e;">
-      No se iniciarán nuevos sniffs de la cola. El servidor se cerrará automáticamente al terminar estos archivos.
-    </div>
+    <div id="shutdown-modal-footer" style="font-size:13px;color:#8b949e;" data-i18n="ui.t0109"></div>
   </div>
 </div>
 
@@ -1334,9 +1330,9 @@
   <script src="/static/ai_guess/V5/16057/SMSG/SMSG_SPELL_START.js?v=24"></script>
   <script src="/static/ai_guess/V5/16057/SMSG/SMSG_UPDATE_OBJECT.js?v=24"></script>
   <script src="/static/ai_guess/V5/16357/SMSG/SMSG_PLAY_SPELL_VISUAL_KIT.js?v=24"></script>
-  <script src="/static/app.js?v=16"></script>
+  <script src="/static/app.js?v=18"></script>
   <script src="/static/duplicates_ui.js?v=1"></script>
-  <script src="/static/errors_modal.js?v=40"></script>
+  <script src="/static/errors_modal.js?v=38"></script>
 <script id="owner-role-check">
 fetch("/api/auth/status").then(r=>r.json()).then(d=>{
   const btn = document.getElementById("btn-owner-shutdown");
@@ -1345,15 +1341,15 @@ fetch("/api/auth/status").then(r=>r.json()).then(d=>{
 </script><div id="profile-modal" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.84);z-index:10002;align-items:center;justify-content:center;padding:20px;">
   <div class="auth-box">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-      <h3 style="margin:0;color:#58a6ff;font-size:18px;">Mi Cuenta — Correo y Contraseña</h3>
-      <button class="secondary" style="padding:4px 10px;" onclick="document.getElementById('profile-modal').style.display='none'">Cerrar</button>
+      <h3 style="margin:0;color:#58a6ff;font-size:18px;" data-i18n="ui.t0039"></h3>
+      <button class="secondary" style="padding:4px 10px;" onclick="document.getElementById('profile-modal').style.display='none'" data-i18n="ui.t0035"></button>
     </div>
     <div id="prof-current-info" style="font-size:12.5px;color:#8b949e;margin-bottom:12px;"></div>
-    <input id="prof-cur-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="Contraseña actual (obligatoria)">
-    <input id="prof-new-email" class="auth-input" type="email" placeholder="Nuevo correo electrónico (o vacío para mantener)">
-    <input id="prof-new-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="Nueva contraseña (mín. 10 caracteres, o vacío)">
+    <input id="prof-cur-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="" data-i18n-placeholder="ui.t0008">
+    <input id="prof-new-email" class="auth-input" type="email" placeholder="" data-i18n-placeholder="ui.t0009">
+    <input id="prof-new-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="" data-i18n-placeholder="ui.t0010">
     <div id="prof-msg" style="display:none;font-size:12.5px;margin-bottom:10px;"></div>
-    <button onclick="submitProfileUpdate()" style="width:100%;padding:10px;background:#238636;border:1px solid #2ea043;color:#fff;font-weight:bold;border-radius:8px;cursor:pointer;">Guardar Cambios</button>
+    <button onclick="submitProfileUpdate()" style="width:100%;padding:10px;background:#238636;border:1px solid #2ea043;color:#fff;font-weight:bold;border-radius:8px;cursor:pointer;" data-i18n="ui.t0040"></button>
   </div>
 </div>
 <script id="navHamburgerLogic">
@@ -1588,12 +1584,14 @@ window.addEventListener('DOMContentLoaded', () => {
 </script>
 
   <script src="/static/i18n_dict.js"></script>
-  <script src="/static/i18n.js"></script>
+  <script src="/static/i18n_es.js?v=3"></script>
+  <script src="/static/i18n.js?v=11"></script>
+  <script src="/static/i18n_extra.js?v=4"></script>
   <script src="/static/junk_tool.js"></script>
   <script src="/static/analyze_tool.js"></script>
   <script src="/static/nav_menu.js"></script>
   <script src="/static/programs_manager.js?v=10"></script>
-  <script src="/static/guest_guard.js"></script>
+  <script src="/static/guest_guard.js?v=10"></script>
 
   <script src="/static/notifications_manager.js?v=10"></script>
   <script src="/static/config_tabs.js?v=10"></script>

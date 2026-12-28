@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<title>Subir Sniffs - WPP Explorer</title>
+<title data-i18n="ui.t0113"></title>
 <link rel="stylesheet" href="/static/styles.css?v=10">
 <style id="nav-hamburger-style">
 #nav-hamburger-btn {
@@ -93,56 +93,54 @@
 <div class="topbar">
   <div style="display:flex; align-items:center; gap:15px;">
     <div id="nav-hamburger-wrap" style="position:relative;display:none;align-items:center;margin-right:12px;vertical-align:middle;">
-  <button id="nav-hamburger-btn" type="button" title="Menú"
+  <button id="nav-hamburger-btn" type="button" title="" data-i18n-title="ui.t0002"
     onclick="const m=document.getElementById('nav-hamburger-menu'); m.style.display=(m.style.display==='block'?'none':'block');"
     style="display:inline-flex;align-items:center;justify-content:center;width:36px;height:34px;border-radius:6px;background:#161b22;border:1px solid #30363d;color:#e6edf3;cursor:pointer;font-size:18px;line-height:1;">☰</button>
   <div id="nav-hamburger-menu" style="display:none;position:absolute;left:0;top:calc(100% + 6px);min-width:215px;background:#161b22;border:1px solid #30363d;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,0.55);z-index:9999;overflow:hidden;font-weight:normal;text-align:left;">
     <div id="nav-hamburger-admin-items" style="display:none;">
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/';" class="hamb-item">🏠 Portada</button>
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/search';" class="hamb-item">🔎 Buscar Sniffs</button>
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=config';" class="hamb-item">⚙️ Configuración e Importación</button>
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=stats';" class="hamb-item">📊 Estadísticas</button>
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=duplicates';" class="hamb-item">🔍 Buscar Duplicados</button>
-        <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=junk';" class="hamb-item">🧹 Limpiar Archivos Basura</button>
-        <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=analyze';" class="hamb-item">🔬 Analizar Sniffs</button>
-        <button type="button" onclick="closeNavHamburger(); window.location.href=\'/search?view=programs\';" class="hamb-item">💻 Programas</button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/';" class="hamb-item" data-i18n="ui.t0055"></button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/search';" class="hamb-item" data-i18n="ui.t0014"></button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=config';" class="hamb-item" data-i18n="ui.t0016"></button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=stats';" class="hamb-item" data-i18n="ui.t0017"></button>
+      <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=duplicates';" class="hamb-item" data-i18n="ui.t0018"></button>
+        <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=junk';" class="hamb-item" data-i18n="ui.t0058"></button>
+        <button type="button" onclick="closeNavHamburger(); window.location.href='/search?view=analyze';" class="hamb-item" data-i18n="ui.t0059"></button>
+        <button type="button" onclick="closeNavHamburger(); window.location.href=\'/search?view=programs\';" class="hamb-item" data-i18n="ui.t0019"></button>
       <div style="height:1px;background:#30363d;margin:3px 0;"></div>
     </div>
-    <button type="button" onclick="closeNavHamburger(); openUploadProfileModal();" class="hamb-item" style="color:#58a6ff;">👤 Mi Cuenta</button>
+    <button type="button" onclick="closeNavHamburger(); openUploadProfileModal();" class="hamb-item" style="color:#58a6ff;" data-i18n="ui.t0020"></button>
   </div>
 </div>
-<h2 style="margin:0; cursor:pointer;" onclick="window.location.href='/'">WoW Packet Parser — Subir Sniffs</h2>
+<h2 style="margin:0; cursor:pointer;" onclick="window.location.href='/'" data-i18n="ui.t0114"></h2>
   </div>
   <div class="actions-group">
-    <button class="secondary" onclick="window.location.href='/'">Portada</button>
-    <button id="btn-up-search-auth" class="secondary" style="display:none;border-color:#58a6ff;color:#58a6ff;font-weight:bold;" onclick="window.location.href='/search'">Ir a Buscar Sniffs</button>
+    <button class="secondary" onclick="window.location.href='/'" data-i18n="ui.t0115"></button>
+    <button id="btn-up-search-auth" class="secondary" style="display:none;border-color:#58a6ff;color:#58a6ff;font-weight:bold;" onclick="window.location.href='/search'" data-i18n="ui.t0116"></button>
 <script>fetch("/api/auth/status").then(r=>r.json()).then(d=>{if(d.authenticated) document.getElementById("btn-up-search-auth").style.display="inline-block";});</script>
   </div>
 </div>
 
 <div style="max-width:920px;margin:28px auto;padding:24px;background:#161b22;border:1px solid #30363d;border-radius:14px;color:#e6edf3;box-shadow:0 12px 32px rgba(0,0,0,0.5);">
-  <h2 style="margin:0 0 6px 0;font-size:20px;color:#3fb950;">Subir y Validar Sniffs</h2>
-  <div style="font-size:12.5px;color:#8b949e;margin-bottom:18px;">
-    Acepta <strong>.pkt</strong>, <strong>.txt</strong> (parseados WPP), <strong>.awps</strong>, <strong>.sqlite</strong>, <strong>.7z</strong>, <strong>.zip</strong>, <strong>.gz</strong>, <strong>.rar</strong> &bull; Mínimo 100 paquetes &bull; Rechaza SQL, imágenes, vídeos y links
-  </div>
+  <h2 style="margin:0 0 6px 0;font-size:20px;color:#3fb950;" data-i18n="ui.t0118"></h2>
+  <div style="font-size:12.5px;color:#8b949e;margin-bottom:18px;" data-i18n="ui.upload_formats"></div>
 
   <div style="margin-bottom:16px;">
-    <label style="display:block;font-size:12px;color:#8b949e;margin-bottom:5px;">Subcarpeta destino opcional (vacío = autodetección automática por Build):</label>
-    <input id="upload-target-subdir" type="text" placeholder="Ej: V12\V12_0_0_67186 (opcional)" style="width:100%;max-width:440px;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;font-size:13px;">
+    <label style="display:block;font-size:12px;color:#8b949e;margin-bottom:5px;" data-i18n="ui.t0127"></label>
+    <input id="upload-target-subdir" type="text" placeholder="" data-i18n-placeholder="ui.t0117" style="width:100%;max-width:440px;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3;font-size:13px;">
   </div>
 
   <div id="wpp-dropzone" style="border:2px dashed #30363d;border-radius:12px;padding:42px 20px;text-align:center;background:#0d1117;cursor:pointer;transition:border-color 0.2s;">
     <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#3fb950" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom:10px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-    <div style="font-size:15.5px;font-weight:bold;color:#e6edf3;margin-bottom:8px;">Arrastra tus archivos aquí o haz clic para seleccionarlos</div>
+    <div style="font-size:15.5px;font-weight:bold;color:#e6edf3;margin-bottom:8px;" data-i18n="ui.t0128"></div>
     <div style="font-size:12.5px;color:#8b949e;line-height:1.5;">
-      &bull; Comprimidos con <strong>1 solo sniff</strong>: se guardan intactos sin recomprimir<br>
-      &bull; Comprimidos con <strong>varios sniffs</strong>: se extraen y comprimen individualmente en <strong>.7z</strong><br>
-      &bull; Archivos <strong>sin comprimir</strong>: se validan y comprimen automáticamente con <strong>7-Zip</strong>
+      <div data-i18n="ui.upload_rule1"></div>
+      <div data-i18n="ui.upload_rule2"></div>
+      <div data-i18n="ui.upload_rule3"></div>
     </div>
     <input id="wpp-upload-input" type="file" multiple style="display:none;">
   </div>
 
-  <div id="wpp-upload-progress" style="display:none;margin-top:16px;padding:12px;background:#0d1117;border:1px solid #388bfd;border-radius:8px;color:#79c0ff;font-size:13px;">Subiendo y validando archivos...</div>
+  <div id="wpp-upload-progress" style="display:none;margin-top:16px;padding:12px;background:#0d1117;border:1px solid #388bfd;border-radius:8px;color:#79c0ff;font-size:13px;" data-i18n="ui.t0133"></div>
   <div id="wpp-upload-results" style="margin-top:16px;"></div>
 </div>
 
@@ -238,9 +236,11 @@ fetch("/api/auth/status").then(r => r.json()).then(d => {
   }
 });
 </script>  <script src="/static/i18n_dict.js"></script>
-  <script src="/static/i18n.js"></script>
+  <script src="/static/i18n_es.js?v=5"></script>
+  <script src="/static/i18n.js?v=11"></script>
+  <script src="/static/i18n_extra.js?v=6"></script>
   <script src="/static/nav_menu.js"></script>
-  <script src="/static/guest_guard.js"></script>
+  <script src="/static/guest_guard.js?v=10"></script>
 
 
 

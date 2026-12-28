@@ -11,17 +11,24 @@
       DICT[code] = Object.assign(DICT[code] || {}, translations);
       renderLangSelector();
     },
-    t(text) {
-      if (!text || this.current === "es") return text;
-      const table = DICT[this.current];
-      return (table && table[text]) ? table[text] : text;
+    t(keyOrText) {
+      if (!keyOrText) return "";
+      const esTable = DICT.es || {};
+      const curTable = DICT[this.current] || {};
+      if (this.current === "es") {
+        return esTable[keyOrText] || keyOrText;
+      }
+      if (curTable[keyOrText]) return curTable[keyOrText];
+      const baseEs = esTable[keyOrText];
+      if (baseEs && curTable[baseEs]) return curTable[baseEs];
+      return baseEs || keyOrText;
     },
     setLang(lang) {
       if (!LANG_META[lang]) return;
       this.current = lang;
       localStorage.setItem("wpp_lang", lang);
       document.documentElement.lang = lang;
-      applyTranslations(document.body);
+      applyTranslations(document.documentElement);
       renderLangSelector();
     }
   };
@@ -103,7 +110,27 @@
     let curr;
     while ((curr = walker.nextNode())) translateTextNode(curr);
 
+    root.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (k) {
+        const val = window.WPP_I18N.t(k);
+        if (el.tagName === "TITLE") document.title = val;
+        else el.textContent = val;
+      }
+    });
+
+    root.querySelectorAll("[data-i18n-placeholder]").forEach(el => {
+      const k = el.getAttribute("data-i18n-placeholder");
+      if (k) el.placeholder = window.WPP_I18N.t(k);
+    });
+
+    root.querySelectorAll("[data-i18n-title]").forEach(el => {
+      const k = el.getAttribute("data-i18n-title");
+      if (k) el.title = window.WPP_I18N.t(k);
+    });
+
     root.querySelectorAll("input[placeholder], textarea[placeholder]").forEach(el => {
+      if (el.hasAttribute("data-i18n-placeholder")) return;
       if (el.dataset.origPh === undefined) el.dataset.origPh = el.placeholder;
       el.placeholder = window.WPP_I18N.t(el.dataset.origPh);
     });
@@ -137,7 +164,7 @@
   let _obsPaused = false;
   window.addEventListener("DOMContentLoaded", () => {
     renderLangSelector();
-    if (window.WPP_I18N.current !== "es") applyTranslations(document.body);
+    if (window.WPP_I18N.current !== "es") applyTranslations(document.documentElement);
     const obs = new MutationObserver((mutations) => {
       if (_obsPaused || window.WPP_I18N.current === "es") return;
       _obsPaused = true;

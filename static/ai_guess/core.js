@@ -564,7 +564,7 @@
     const loaderEl = document.createElement("div");
     loaderEl.className = "wpp-ai-guess-loading";
     loaderEl.style.cssText = "margin:6px 10px 10px 10px;background:rgba(163,113,247,0.08);border:1px dashed rgba(163,113,247,0.45);border-left:4px solid #a371f7;border-radius:8px;padding:8px 14px;font-family:monospace;font-size:12px;color:#d2a8ff;white-space:normal;";
-    loaderEl.textContent = `\u{23F3} AI Guess: Analizando paquete (${meta.opcode})...`;
+    loaderEl.textContent = window._t ? _t('⏳ AI Guess: Analizando paquete ({opcode})...', { opcode: meta.opcode }) : `⏳ AI Guess: Analizando paquete (${meta.opcode})...`;
     containerEl.appendChild(loaderEl);
 
     try {
@@ -574,7 +574,7 @@
 
       let bytes = extractHex(rawText);
       if (!bytes && (fileId || filename) && pktNum !== "") {
-        loaderEl.textContent = `\u{23F3} AI Guess: Extrayendo bytes crudos del sniff para ${meta.opcode}...`;
+        loaderEl.textContent = window._t ? _t('⏳ AI Guess: Extrayendo bytes crudos del sniff para {opcode}...', { opcode: meta.opcode }) : `⏳ AI Guess: Extrayendo bytes crudos del sniff para ${meta.opcode}...`;
         const q = fileId ? `file_id=${encodeURIComponent(fileId)}` : `filename=${encodeURIComponent(filename)}`;
         const r = await fetch(`/api/packet-raw-hex?${q}&packet_number=${encodeURIComponent(pktNum)}&opcode_hex=${encodeURIComponent(opcodeHex || "")}`);
         if (r.ok) {

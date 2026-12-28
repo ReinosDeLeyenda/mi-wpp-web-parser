@@ -176,9 +176,9 @@ async function loadSettings() {
         setFieldPath('cfg_wpp', d.wpp_path); setFieldPath('cfg_sniffs', d.sniffs_dir); setFieldPath('cfg_temp', d.temp_dir);
         const wEl = document.getElementById('cfg_workers'); if (wEl) wEl.value = d.workers || 8; const rEl = document.getElementById('cfg_ram'); if (rEl) rEl.value = d.max_ram_gb || 8;
         loadLocalSniffs('');
-    } catch (e) { showToast('Error cargando configuracion: ' + e, 'error'); }
+    } catch (e) { showToast((window._t ? _t('Error cargando configuracion: ') : 'Error: ') + e, 'error'); }
 }
-async function saveSettings() { await fetch('/api/settings', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ wpp_path: realPaths.cfg_wpp, sniffs_dir: realPaths.cfg_sniffs, temp_dir: realPaths.cfg_temp, workers: parseInt(document.getElementById('cfg_workers')?.value || '8', 10), max_ram_gb: parseFloat(document.getElementById('cfg_ram')?.value || '8') }) }); showToast('Configuracion guardada'); loadLocalSniffs(''); }
+async function saveSettings() { await fetch('/api/settings', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ wpp_path: realPaths.cfg_wpp, sniffs_dir: realPaths.cfg_sniffs, temp_dir: realPaths.cfg_temp, workers: parseInt(document.getElementById('cfg_workers')?.value || '8', 10), max_ram_gb: parseFloat(document.getElementById('cfg_ram')?.value || '8') }) }); showToast(window._t ? _t('Configuracion guardada') : 'Configuracion guardada'); loadLocalSniffs(''); }
 async function changeFileExpansion(fileId, newExp) { await fetch(`/api/files/${fileId}/expansion?expansion=${newExp}`, { method: 'PATCH' }); renderExpansions(); if (selectedExpansion) loadMatchingFiles(); }
 function goUpFolder() { if (!currentSubpath) return; const parts = currentSubpath.split(/[\\/]/); parts.pop(); loadLocalSniffs(parts.join('\\')); }
 function updateSelectionUI() { const checked = document.querySelectorAll('.item-chk:checked'); const btn = document.getElementById('btn-parse-selected'); if (btn) { btn.disabled = checked.length === 0; btn.innerText = checked.length > 0 ? `Parsear Seleccionados (${checked.length})` : 'Parsear Seleccionados'; } }
@@ -186,7 +186,7 @@ function toggleSelectAll(master) { document.querySelectorAll('.item-chk').forEac
 
 async function loadLocalSniffs(subpath = currentSubpath) {
     currentSubpath = subpath;
-    const c = document.getElementById('local-sniffs-list'); c.innerHTML = 'Cargando directorio...';
+    const c = document.getElementById('local-sniffs-list'); c.innerHTML = window._t ? _t('Cargando directorio...') : 'Loading...';
     try {
         const r = await fetch('/api/local-sniffs?subpath=' + encodeURIComponent(currentSubpath) + '&t=' + Date.now(), { cache: 'no-store' });
         const d = await r.json();
@@ -198,9 +198,9 @@ async function loadLocalSniffs(subpath = currentSubpath) {
         const upBtn = currentSubpath ? `<button class="secondary" style="padding:5px 10px; font-size:12px;" onclick="goUpFolder()">Subir nivel</button>` : '';
         const curSort = window._localSniffsSort || 'name_asc';
         const sortSel = `<select id="cfg-sort-sniffs" style="padding:4px 8px; font-size:12px; background:#161b22; color:#e6edf3; border:1px solid #30363d; border-radius:6px; cursor:pointer;" onchange="changeLocalSniffsSort(this.value)">
-          <option value="name_asc" ${curSort === 'name_asc' ? 'selected' : ''}>Ordenar: Nombre (A → Z)</option>
-          <option value="size_desc" ${curSort === 'size_desc' ? 'selected' : ''}>Tamaño: Mayor a menor</option>
-          <option value="size_asc" ${curSort === 'size_asc' ? 'selected' : ''}>Tamaño: Menor a mayor</option>
+          <option value="name_asc" ${curSort === 'name_asc' ? 'selected' : ''}>${window._t ? _t('Ordenar: Nombre (A → Z)') : 'Ordenar: Nombre (A → Z)'}</option>
+          <option value="size_desc" ${curSort === 'size_desc' ? 'selected' : ''}>${window._t ? _t('Tamaño: Mayor a menor') : 'Tamaño: Mayor a menor'}</option>
+          <option value="size_asc" ${curSort === 'size_asc' ? 'selected' : ''}>${window._t ? _t('Tamaño: Menor a mayor') : 'Tamaño: Menor a mayor'}</option>
         </select>`;
         navBar.innerHTML = `<div style="display:flex; align-items:center; gap:12px;"><label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:13px; color:#ccc;"><input type="checkbox" id="chk-select-all" onchange="toggleSelectAll(this)"> Todo</label><span style="font-size:13px; color:#f8b700; font-weight:bold;">Ubicacion: ${pathLabel}</span></div><div class="actions-group">${sortSel}<button id="btn-parse-selected" style="padding:5px 12px; font-size:12px; background:#2e7d32;" disabled onclick="parseSelected(this)">Parsear Seleccionados</button>${upBtn}</div>`;
         c.appendChild(navBar);
@@ -709,7 +709,7 @@ async function loadGlobalStats() {
             ` : ''}
         `;
     } catch (e) {
-        box.innerHTML = 'Error cargando estadisticas: ' + e;
+        box.innerHTML = (window._t ? _t('Error cargando estadisticas: ') : 'Error: ') + e;
     }
 }
 

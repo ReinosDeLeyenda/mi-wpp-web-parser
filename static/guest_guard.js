@@ -22,10 +22,11 @@
     });
     sel.onchange = () => {
       localStorage.setItem('wpp_lang', sel.value);
-      if (window.WPP_I18N && typeof window.WPP_I18N.setLanguage === 'function') {
-        window.WPP_I18N.setLanguage(sel.value);
+      if (window.WPP_I18N && typeof window.WPP_I18N.setLang === 'function') {
+        window.WPP_I18N.setLang(sel.value);
+      } else {
+        window.location.reload();
       }
-      window.location.reload();
     };
     actionsEl.insertBefore(sel, actionsEl.firstChild);
   }
