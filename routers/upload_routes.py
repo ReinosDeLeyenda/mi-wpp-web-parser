@@ -166,7 +166,27 @@ def _publish(source, folder, name):
                     n += 1
         finally:
             staged.close()
-            Path(staged.name).unlink(missing_ok=True)
+            try:
+                Path(staged.name).unlink(missing_ok=True)
+            except OSError:
+                log.warning("Cannot remove upload staging file", exc_info=True)
+
+
+def _save_capture(item, work, sdir, subdir, intact):
+    dest = _detect_destination_folder(sdir, item.name, subdir)
+    relative = Path(dest).relative_to(sdir)
+    if intact:
+        return str(relative / _publish(item, dest, item.name).name)
+    with tempfile.TemporaryDirectory(dir=work, ignore_cleanup_errors=True) as scratch:
+        archive = Path(scratch) / "capture.7z"
+        if SEVEN_ZIP_EXE:
+            subprocess.run([SEVEN_ZIP_EXE, "a", "-t7z", "-mx=5", "-spd", "--", str(archive), str(item)],
+                           check=True, timeout=600, capture_output=True)
+        else:
+            import py7zr
+            with py7zr.SevenZipFile(archive, "w") as z:
+                z.write(item, arcname=item.name)
+        return str(relative / _publish(archive, dest, item.stem + ".7z").name)
 
 
 def _process_upload(up, work, sdir, subdir):
@@ -180,7 +200,7 @@ def _process_upload(up, work, sdir, subdir):
         shutil.copyfileobj(up.file, out, length=1024**2)
     packed = name.lower().endswith(ARCHIVE_EXTS)
     if packed:
-        extracted = Path(work) / "extracted"
+        extracted = Path(work).resolve() / "extracted"
         extracted.mkdir()
         contents = [Path(p) for p in extract_all_nested(source, extracted)]
     else:
@@ -191,30 +211,27 @@ def _process_upload(up, work, sdir, subdir):
     for path in contents:
         count = packet_count(path)
         if count >= 100:
-            accepted.append((path, count))
+            member = path.relative_to(extracted / "step_0").as_posix() if packed else name
+            accepted.append((path, count, member))
     if not accepted:
         raise HTTPException(422, "No supported captures with at least 100 valid packets.")
     intact = packed and len(contents) == 1
     saved = []
-    for path, count in accepted:
-        item = source if intact else path
-        dest = _detect_destination_folder(sdir, item.name, subdir)
-        if intact:
-            output = _publish(item, dest, name)
-        else:
-            with tempfile.TemporaryDirectory(dir=work) as scratch:
-                archive = Path(scratch) / "capture.7z"
-                if SEVEN_ZIP_EXE:
-                    subprocess.run([SEVEN_ZIP_EXE, "a", "-t7z", "-mx=5", "-spd", "--", str(archive), str(item)],
-                                   check=True, timeout=600, capture_output=True)
-                else:
-                    import py7zr
-                    with py7zr.SevenZipFile(archive, "w") as z:
-                        z.write(item, arcname=item.name)
-                output = _publish(archive, dest, item.stem + ".7z")
-        saved.append(os.path.relpath(output, sdir))
-    return {"file": name, "status": "accepted", "packets": sum(n for _, n in accepted),
-            "saved_as": saved, "skipped": len(contents) - len(saved)}
+    for path, count, _ in accepted:
+        try:
+            output = _save_capture(source if intact else path, work, sdir, subdir, intact)
+        except Exception:
+            if not saved:
+                raise
+            log.exception("Stopped after saving %d archive members", len(saved))
+            break
+        saved.append((output, count))
+    result = {"file": name, "status": "accepted", "packets": sum(n for _, n in saved),
+              "saved_as": [relative for relative, _ in saved], "skipped": len(contents) - len(accepted)}
+    if len(saved) < len(accepted):
+        result.update(status="partial", reason="Could not save all captures. Check storage and permissions.",
+                      not_saved=[member for _, _, member in accepted[len(saved):]])
+    return result, saved
 
 
 @upload_router.post("/api/upload-sniffs")
@@ -224,35 +241,34 @@ def upload_sniffs(request: Request, background: BackgroundTasks, files: list[Upl
     sdir = cfg.get("sniffs_dir", "")
     if not sdir or not os.path.isdir(sdir):
         raise HTTPException(503, "The owner must configure a capture folder first.")
+    sdir = str(Path(sdir).resolve())
     if len(files) > MAX_FILES:
         raise HTTPException(413, f"Upload at most {MAX_FILES} files per batch.")
     try:
         os.makedirs(cfg["temp_dir"], exist_ok=True)
     except OSError as exc:
         raise HTTPException(503, "Temporary storage is unavailable.") from exc
-    results = []
+    u = auth_routes.get_current_user(request)
+    uploader_name = u["username"] if u else "Guest"
+    results, accepted_rel_paths = [], []
     active = {name.casefold() for up in files if (name := sidecar_owner(up.filename or ""))}
     for up in files:
         try:
             if sidecar_owner(up.filename or "") or (up.filename or "").casefold() in active:
                 raise HTTPException(409, SIDECAR_HINT)
-            with tempfile.TemporaryDirectory(dir=cfg["temp_dir"]) as work:
-                results.append(_process_upload(up, work, sdir, target_subdir))
+            with tempfile.TemporaryDirectory(dir=cfg["temp_dir"], ignore_cleanup_errors=True) as work:
+                result, saved = _process_upload(up, work, sdir, target_subdir)
+            results.append(result)
+            accepted_rel_paths.extend(saved)
         except HTTPException as exc:
             results.append({"file": up.filename, "status": "rejected", "reason": exc.detail})
         except Exception:
             log.exception("Failed to process uploaded capture")
             results.append({"file": up.filename, "status": "rejected", "reason": "Cannot process this capture."})
 
-    u = auth_routes.get_current_user(request)
-    uploader_name = u["username"] if u else "Guest"
-    accepted_rel_paths = []
-    for r_item in results:
-        if r_item.get("status") == "accepted":
-            for rel_p in (r_item.get("saved_as") or []):
-                accepted_rel_paths.append((rel_p, r_item.get("packets", 0)))
-                record_sniff_uploader(rel_p, uploader_name)
-                log_audit_event(request, "upload_sniff", uploader_name, (u.get("role") if u else "guest"), rel_p)
+    for rel_p, _ in accepted_rel_paths:
+        record_sniff_uploader(rel_p, uploader_name)
+        log_audit_event(request, "upload_sniff", uploader_name, (u.get("role") if u else "guest"), rel_p)
 
     if accepted_rel_paths:
         ncfg = load_notif_config()
@@ -262,10 +278,16 @@ def upload_sniffs(request: Request, background: BackgroundTasks, files: list[Upl
             fields = [{"name": "👤 Uploader", "value": uploader_name, "inline": True}]
             for rel_p, pkts in accepted_rel_paths:
                 full_p = os.path.join(sdir, rel_p)
-                sz_mb = round(os.path.getsize(full_p) / (1024 * 1024), 2) if os.path.isfile(full_p) else 0
+                try:
+                    sz_mb = round(os.path.getsize(full_p) / (1024 * 1024), 2)
+                except OSError:
+                    sz_mb = "?"
                 lines.append(f"• `{rel_p}` ({pkts:,} paq. | {sz_mb} MB)")
             msg_txt = f"Subido por: **{uploader_name}**\n" + "\n".join(lines)
-            notify_event("on_upload", "⬆️ Nuevo Sniff Subido", msg_txt, fields=fields, color=3066993)
+            try:
+                notify_event("on_upload", "⬆️ Nuevo Sniff Subido", msg_txt, fields=fields, color=3066993)
+            except Exception:
+                log.exception("Unable to send upload notification")
 
         if ev.get("auto_parse_on_upload", False):
             def _bg_auto_parse(paths_list, cfg_snapshot):

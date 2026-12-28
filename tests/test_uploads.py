@@ -77,6 +77,35 @@ with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) a
         bundle.writestr("readme.txt", "unrelated")
     clean = upload("bundle.zip", z.getvalue())
     assert clean["skipped"] == 1 and clean["saved_as"][0].endswith(".7z"), clean
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w") as bundle:
+        bundle.writestr("one.txt", data * 101)
+        bundle.writestr("two.txt", data * 102)
+        bundle.writestr("z/three.txt", data * 103)
+        bundle.writestr("skip.txt", "unrelated")
+    real_publish = upload_routes._publish
+    def fail_second(source, folder, name):
+        if name == "two.7z":
+            raise OSError("simulated disk full")
+        return real_publish(source, folder, name)
+    events = {"events":{"on_upload":True}}
+    with (patch.object(upload_routes, "_publish", side_effect=fail_second),
+          patch.object(upload_routes.log, "exception") as logged,
+          patch.object(upload_routes, "record_sniff_uploader") as recorded,
+          patch.object(upload_routes, "load_notif_config", return_value=events),
+          patch.object(upload_routes, "notify_event", side_effect=RuntimeError("offline")) as notified):
+        partially_saved = upload("partial.zip", z.getvalue())
+        assert logged.call_count == 2
+        assert partially_saved["status"] == "partial" and partially_saved["packets"] == 101, partially_saved
+        assert partially_saved["skipped"] == 1 and partially_saved["not_saved"] == ["two.txt", "z/three.txt"]
+        [published] = partially_saved["saved_as"]
+        assert (library / published).is_file() and not list(library.rglob("two*.7z"))
+        recorded.assert_called_once_with(published, "Guest")
+        assert "101" in notified.call_args.args[2] and "two.7z" not in notified.call_args.args[2]
+        assert not list(Path("temp").iterdir())
+    with (patch.object(upload_routes, "_publish", side_effect=OSError("storage unavailable")),
+          patch.object(upload_routes.log, "exception")):
+        assert upload("failed.zip", z.getvalue())["status"] == "rejected"
 """], check=True, timeout=45, cwd=work,
                            env=dict(os.environ, PYTHONPATH=str(root), WPP_MODE="local",
                                     WPP_ORIGIN="", WPP_TRUSTED_PROXIES=""))

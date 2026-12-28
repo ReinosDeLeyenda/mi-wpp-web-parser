@@ -582,4 +582,7 @@ window.WPP_LABELS = [
   ["• Uncompressed:", "• Sin comprimir:", "• Non compressés :"],
   ["← Back to all", "← Volver a todos", "← Retour à la liste"],
   ["SQLite sidecar found. Close the capture tool, then export a complete SQLite backup and retry.", "Se encontró un archivo auxiliar de SQLite. Cierra la herramienta de captura, exporta una copia de seguridad completa de SQLite y vuelve a intentarlo.", "Un fichier auxiliaire SQLite a été détecté. Fermez l’outil de capture, exportez une sauvegarde SQLite complète et réessayez."],
+  ["Partially saved · {count} packets", "Guardado parcial · {count} paquetes", "Enregistrement partiel · {count} paquets"],
+  ["Could not save all captures. Check storage and permissions.", "No se pudieron guardar todas las capturas. Comprueba el almacenamiento y los permisos.", "Impossible d’enregistrer toutes les captures. Vérifiez le stockage et les autorisations."],
+  ["Retry only these unsaved captures.", "Vuelve a subir solo estas capturas pendientes.", "Renvoyez uniquement ces captures non enregistrées."],
 ];

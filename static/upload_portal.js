@@ -44,9 +44,10 @@
         name.textContent = item.file;
         row.append(name);
         const status = document.createElement('p');
-        status.textContent = accepted
-          ? t('Accepted · {count} packets', {count: item.packets?.toLocaleString()})
-          : t('Rejected');
+        const packets = {count: item.packets?.toLocaleString()};
+        status.textContent = item.status === 'partial'
+          ? t('Partially saved · {count} packets', packets)
+          : accepted ? t('Accepted · {count} packets', packets) : t('Rejected');
         row.append(status);
         if (item.skipped) {
           const skipped = document.createElement('p');
@@ -59,6 +60,17 @@
           line.dataset.raw = '';
           line.textContent = item.saved_as?.includes(message) ? message : t(message);
           row.append(line);
+        }
+        if (item.not_saved?.length) {
+          const retry = document.createElement('strong');
+          retry.textContent = t('Retry only these unsaved captures.');
+          row.append(retry);
+          for (const path of item.not_saved) {
+            const line = document.createElement('p');
+            line.dataset.raw = '';
+            line.textContent = path;
+            row.append(line);
+          }
         }
         results.append(row);
       }
