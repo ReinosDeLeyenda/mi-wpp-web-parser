@@ -1,3 +1,4 @@
+from routers.library import library_change, library_busy
 import json
 import logging
 import time
@@ -48,7 +49,7 @@ def get_real_active_tasks(temp_dir: str) -> list[str]:
     except Exception:
         pass
     if not batch_items and not items:
-        return []
+        return ["Library update"] if library_busy() else []
     if not items:
         items = batch_items
     return list(dict.fromkeys(items))
@@ -303,6 +304,7 @@ def get_timeout_sniffs():
     return {"count": len(items), "items": items}
 
 @telemetry_router.post("/api/force-parse-timeout")
+@library_change()
 def force_parse_timeout_sniff(req: ForceTimeoutReq):
     from fastapi import HTTPException
     from parser_engine import process_single_entry
@@ -349,6 +351,7 @@ def _find_repaired_sibling(sdir: str, rel_path: str, inner_fn: str = ""):
     return None
 
 @telemetry_router.post("/api/diagnose-sniff")
+@library_change()
 def diagnose_sniff_error(req: ForceTimeoutReq):
     import tempfile, shutil, subprocess
     from fastapi import HTTPException
@@ -508,6 +511,7 @@ class DeleteErrorSniffReq(BaseModel):
     delete_disk: bool = False
 
 @telemetry_router.post("/api/delete-error-sniff")
+@library_change()
 def delete_error_sniff(req: DeleteErrorSniffReq):
     cfg = load_config()
     sdir = cfg.get("sniffs_dir", "")

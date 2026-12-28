@@ -1,3 +1,4 @@
+from routers.library import library_change
 import os, struct, shutil, tempfile
 from pathlib import Path
 from paths import within_root
@@ -101,6 +102,7 @@ def get_corrupt_sniffs():
     return {"count": len(valid_items), "items": valid_items}
 
 @repair_router.post("/api/repair-corrupt")
+@library_change()
 def repair_corrupt_sniff(req: RepairRequest):
     cfg = load_config()
     sdir = cfg.get("sniffs_dir", "")

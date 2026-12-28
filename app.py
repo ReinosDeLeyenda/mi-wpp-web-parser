@@ -17,7 +17,9 @@ import asyncio
 import sys
 import os
 
-from database import load_config, save_config
+from contextlib import closing
+from database import get_db, load_config, save_config
+from routers.library import library_change
 from parsers.versions import load_wow_versions
 from routers import parse_routes, search_routes, upload_routes, auth_routes
 from fastapi import Request
@@ -97,6 +99,7 @@ def api_get_settings():
     return {key: config[key] for key in (*SettingsModel.model_fields, "config_error") if key in config}
 
 @app.post("/api/settings")
+@library_change(settings=True)
 def api_save_settings(settings: SettingsModel):
     if settings.full_text_index:
         from database import full_text_available
@@ -109,13 +112,29 @@ def api_save_settings(settings: SettingsModel):
         raise HTTPException(422, "Choose an existing capture directory.")
     if settings.wpp_path and not os.path.isfile(settings.wpp_path):
         raise HTTPException(422, "Cannot find the WowPacketParser executable.")
+    updated = load_config()
+    previous = updated.get("sniffs_dir", "")
+    root = os.path.normcase(os.path.realpath(settings.sniffs_dir))
+    if not previous or root != os.path.normcase(os.path.realpath(previous)):
+        from parsers.archives import SNIFF_EXTS, ARCHIVE_EXTS
+        with closing(get_db()) as conn:
+            indexed = conn.execute("SELECT 1 FROM sniff_files UNION ALL SELECT 1 FROM parse_stats LIMIT 1").fetchone()
+        if indexed or (previous and any(
+            ".wpp-quarantine" in dirs or any(name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) for name in files)
+            for _, dirs, files in os.walk(previous)
+        )):
+            raise HTTPException(409, "The current library still has captures or index records. Use a separate installation for another library.")
+    temp = os.path.normcase(os.path.realpath(settings.temp_dir))
+    try:
+        shared = os.path.commonpath([root, temp])
+    except ValueError:
+        shared = None  # Different Windows drives.
+    if shared in (root, temp):
+        raise HTTPException(422, "Choose separate capture and temporary directories without nesting them.")
     try:
         os.makedirs(settings.temp_dir, exist_ok=True)
     except OSError as exc:
         raise HTTPException(422, "Cannot create the temporary directory.") from exc
-    if os.path.realpath(settings.sniffs_dir) == os.path.realpath(settings.temp_dir):
-        raise HTTPException(422, "Choose a separate temporary directory.")
-    updated = load_config()
     updated.pop("config_error", None)
     updated.update(settings.model_dump())
     save_config(**updated)

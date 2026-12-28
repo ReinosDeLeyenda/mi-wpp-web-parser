@@ -1,4 +1,5 @@
-﻿from audit_logger import log_audit_event
+﻿from routers.library import library_change
+from audit_logger import log_audit_event
 from routers import auth_routes
 import re, os, time, shutil, threading
 import tempfile
@@ -101,6 +102,7 @@ def list_local_sniffs(subpath: str = Query("")):
     return {"current_subpath": subpath, "folders": folders, "files": files}
 
 @router.post("/api/parse")
+@library_change()
 def parse_sniff(filename: str = Query(...)):
     cfg = load_config()
     t0 = datetime.now()
@@ -136,6 +138,7 @@ def detect_sniff_format_label(rel_path: str, status_str: str = "") -> str:
     return "PKT/ARCH"
 
 @router.post("/api/parse-selected")
+@library_change()
 def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(True)):
     global CANCEL_REQUESTED
     if PARSE_PROGRESS.get("active"):
@@ -365,6 +368,7 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
     }
 
 @router.post("/api/parse-all")
+@library_change()
 def parse_all_sniffs(only_new: bool = Query(True), subpath: str = Query("")):
     cfg = load_config()
     target_dir = within_root(cfg["sniffs_dir"], subpath, allow_root=True)
@@ -420,6 +424,7 @@ def download_sniff_file(file_id: int, request: Request):
 
 
 @router.delete("/api/files/{file_id}")
+@library_change()
 def delete_sniff_file(file_id: int):
     ON_DEMAND_CACHE.pop(file_id, None)
     conn = get_db()
@@ -432,6 +437,7 @@ def delete_sniff_file(file_id: int):
     return {"status": "ok"}
 
 @router.patch("/api/files/{file_id}/expansion")
+@library_change()
 def update_file_expansion(file_id: int, expansion: str = Query(...)):
     conn = get_db()
     conn.execute("UPDATE sniff_files SET expansion = ? WHERE id = ?", (expansion, file_id))
@@ -445,6 +451,7 @@ class BatchDeleteRequest(BaseModel):
     delete_disk_files: bool = False
 
 @router.post("/api/delete-files-batch")
+@library_change()
 def delete_sniff_files_batch(req: BatchDeleteRequest):
     if not req.delete_db:
         raise HTTPException(400, "Duplicate cleanup requires removing the selected index entries.")

@@ -88,9 +88,10 @@ with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) a
         if name == "two.7z":
             raise OSError("simulated disk full")
         return real_publish(source, folder, name)
-    events = {"events":{"on_upload":True}}
+    events = {"events":{"on_upload":True, "auto_parse_on_upload":True}}
     with (patch.object(upload_routes, "_publish", side_effect=fail_second),
           patch.object(upload_routes.log, "exception") as logged,
+          patch("parser_engine.process_single_entry") as indexed,
           patch.object(upload_routes, "record_sniff_uploader") as recorded,
           patch.object(upload_routes, "load_notif_config", return_value=events),
           patch.object(upload_routes, "notify_event", side_effect=RuntimeError("offline")) as notified):
@@ -101,6 +102,7 @@ with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) a
         [published] = partially_saved["saved_as"]
         assert (library / published).is_file() and not list(library.rglob("two*.7z"))
         recorded.assert_called_once_with(published, "Guest")
+        indexed.assert_called_once_with(published, "", str(library), str(Path("temp").resolve()))
         assert "101" in notified.call_args.args[2] and "two.7z" not in notified.call_args.args[2]
         assert not list(Path("temp").iterdir())
     with (patch.object(upload_routes, "_publish", side_effect=OSError("storage unavailable")),

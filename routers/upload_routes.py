@@ -19,6 +19,7 @@ import tempfile
 import subprocess
 from fastapi import APIRouter, UploadFile, File, Form
 from database import load_config
+from routers.library import capture_upload, library_change
 from parsers.archives import ARCHIVE_EXTS, SNIFF_EXTS, SQLITE_EXTS, SEVEN_ZIP_EXE, extract_all_nested
 from parsers.awps_converter import awps_records
 from parsers.sqlite_handler import SIDECAR_HINT, open_capture, sidecar_owner
@@ -235,6 +236,7 @@ def _process_upload(up, work, sdir, subdir):
 
 
 @upload_router.post("/api/upload-sniffs")
+@capture_upload()
 def upload_sniffs(request: Request, background: BackgroundTasks, files: list[UploadFile] = File(...),
                   target_subdir: str = Form("")):
     cfg = load_config()
@@ -290,19 +292,20 @@ def upload_sniffs(request: Request, background: BackgroundTasks, files: list[Upl
                 log.exception("Unable to send upload notification")
 
         if ev.get("auto_parse_on_upload", False):
-            def _bg_auto_parse(paths_list, cfg_snapshot):
-                try:
-                    from parser_engine import process_single_entry
-                    wpp_exe = cfg_snapshot.get("wpp_path", "")
-                    t_dir = cfg_snapshot.get("temp_dir", "")
-                    for rp, _ in paths_list:
-                        try:
-                            process_single_entry(rp, wpp_exe, sdir, t_dir)
-                        except Exception:
-                            log.exception("Automatic indexing failed")
-                except Exception:
-                    log.exception("Cannot start automatic indexing")
-            background.add_task(_bg_auto_parse, accepted_rel_paths, cfg)
+            @library_change(wait=True)
+            def _bg_auto_parse(paths_list):
+                from parser_engine import process_single_entry
+                current = load_config()
+                if not current["sniffs_dir"] or Path(current["sniffs_dir"]).resolve() != Path(sdir):
+                    log.warning("Library changed. Import the uploaded captures manually.")
+                    return
+                for rp, _ in paths_list:
+                    try:
+                        process_single_entry(rp, current["wpp_path"], sdir, current["temp_dir"])
+                    except Exception:
+                        log.exception("Automatic indexing failed")
+
+            background.add_task(_bg_auto_parse, accepted_rel_paths)
 
     return {"status": "ok", "results": results}
 

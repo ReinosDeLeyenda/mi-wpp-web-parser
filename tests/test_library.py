@@ -14,11 +14,22 @@ settings = dict(wpp_path="", sniffs_dir=str(root), temp_dir=str(tmp), workers=1)
 with client() as owner:
     assert owner.post("/api/auth/setup", json=account("first")).status_code == 200
     assert owner.post("/api/settings", json={**settings, "workers":0}).status_code == 422
+    from routers.library import capture_upload, library_change
+    with capture_upload():
+        assert owner.post("/api/settings", json=settings).status_code == 409
+    with library_change():
+        assert owner.post("/api/settings", json=settings).status_code == 409
+        assert owner.post("/api/parse",params={"filename":"one.txt"}).status_code == 409
+    assert owner.post("/api/settings", json={**settings, "temp_dir": str(root / "nested")}).status_code == 422
+    assert not (root / "nested").exists()
     assert owner.post("/api/settings", json=settings).status_code == 200
     actual = owner.get("/api/settings").json()
     assert tmp.is_dir() and not actual["full_text_index"] and not actual["auto_delete_verified"]
     sample = b"ServerToClient: SMSG_TEST (0x10) Time: 01/01/2020 00:00:00 Number: 1\n"
     (root / "loose.txt").write_bytes(sample + b"loose")
+    other = Path("other").resolve()
+    other.mkdir()
+    assert owner.post("/api/settings", json={**settings, "sniffs_dir":str(other)}).status_code == 409
     with zipfile.ZipFile(root / "two.zip","w") as archive:
         for key in ["left","right"]:
             archive.writestr(key + "/member.txt", sample + key.encode())
@@ -28,6 +39,9 @@ with client() as owner:
     assert owner.post("/api/parse",params={"filename":"two.zip"}).status_code == 200
     rows = owner.get("/api/search-files").json()["files"]
     assert len(rows)==2
+    assert owner.post("/api/settings", json={**settings,"sniffs_dir":str(other)}).status_code == 409
+    assert owner.post("/api/settings", json={**settings,"sniffs_dir":str(root)+"/."}).status_code == 200
+    assert Path(owner.get("/api/settings").json()["sniffs_dir"]).resolve() == root
     for row in rows:
         key = row["filename"].split(" -> ")[1].split("/")[0]
         content = owner.get("/api/download/"+str(row["id"]))

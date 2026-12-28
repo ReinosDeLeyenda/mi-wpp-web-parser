@@ -1,3 +1,4 @@
+from routers.library import library_change
 import json
 import os
 from pathlib import Path
@@ -72,6 +73,7 @@ class RestoreRequest(BaseModel):
 
 
 @junk_router.post("/api/restore-file")
+@library_change()
 def restore_file(req: RestoreRequest):
     with CLEANUP_LOCK:
         root = load_config()["sniffs_dir"]
@@ -143,6 +145,7 @@ class CleanupRequest(BaseModel):
 
 
 @junk_router.post("/api/delete-junk-files")
+@library_change()
 def delete_junk_files(req: CleanupRequest):
     removed, skipped = [], []
     with CLEANUP_LOCK:
