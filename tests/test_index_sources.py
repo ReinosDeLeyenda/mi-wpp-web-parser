@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -62,6 +63,19 @@ class IndexFixture(unittest.TestCase):
 
 
 class SourceTests(IndexFixture):
+    def test_index_directory_marks_owner_and_cleans_up_on_error(self):
+        (self.root / "example.txt").write_text(packet_text("one"), encoding="utf8")
+
+        def fail(*args):
+            marks = list(Path(self.temp).glob("idx_*/.wpp-index-owner"))
+            self.assertEqual(len(marks), 1)
+            self.assertEqual(int(marks[0].read_text()), os.getpid())
+            raise RuntimeError
+
+        with patch.object(engine, "index_txt_to_db", fail), self.assertRaises(RuntimeError):
+            self.parse("example.txt")
+        self.assertEqual(list(Path(self.temp).iterdir()), [])
+
     def test_failed_decoder_never_deletes_sqlite_or_outer_archive(self):
         self.configure(auto_delete_verified=True)
         source = self.raw_db()

@@ -6,7 +6,6 @@ import tempfile
 import zipfile
 from contextlib import closing
 from pathlib import Path
-import uuid
 import threading
 import shutil
 import re
@@ -248,13 +247,14 @@ def _raw_process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, tem
         raise HTTPException(400, "Capture names cannot contain the archive separator.")
     if not os.path.isfile(src_file):
         raise HTTPException(status_code=404, detail=f"Archivo {rel_path} no encontrado.")
-    work_dir = os.path.join(temp_dir, f"idx_{threading.get_ident()}_{uuid.uuid4().hex[:8]}")
-    os.makedirs(work_dir, exist_ok=True)
+    os.makedirs(temp_dir, exist_ok=True)
+    work_dir = tempfile.mkdtemp(dir=temp_dir, prefix="idx_")
     total = 0
     is_single_call = not PARSE_PROGRESS["active"]
     if is_single_call:
         PARSE_PROGRESS.update({"active": True, "current": 1, "total": 1, "sub_pct": 0.05, "current_file": rel_path, "packets": 0})
     try:
+        (Path(work_dir) / ".wpp-index-owner").write_text(str(os.getpid()), encoding="ascii")
         if rel_path.lower().endswith(ARCHIVE_EXTS):
             indexed = set()
             extracted = extract_sniffs_from_archive(src_file, work_dir)
