@@ -4,7 +4,40 @@ Search a World of Warcraft packet library by expansion, patch, direction, opcode
 
 **Upgrading an existing server?** [Back up the library and local settings first](#upgrade-an-existing-library). This version stops tracking four runtime files in Git.
 
-## Start locally
+## Start with Docker Compose
+
+From the repository root, use Docker with Linux containers and a current Compose plugin. The first build needs internet access and takes a few minutes to compile the [pinned WowPacketParser decoder](https://github.com/TrinityCore/WowPacketParser/tree/ba4741b85cc5eea440e0c7662caea80418241cda). Python, .NET and archive tools are included.
+
+```sh
+docker compose up -d --build --wait
+docker compose exec web cat /tmp/wpp-setup-token
+```
+
+Open [the local portal](http://127.0.0.1:8000), paste the token into **Setup token** and create the owner account. The generated token changes on restart until setup succeeds, then the file disappears.
+
+If you set `WPP_SETUP_TOKEN` yourself, skip the second command and use your value. Docker stores supplied environment variables in the container configuration. Remove the variable after setup and rerun `docker compose up -d --wait`.
+
+The decoder and folders are already configured. Try **Upload** with a small capture, then **Import** and **Search**.
+
+- Compose publishes only on localhost. To change ports, put `WPP_PORT=8080` in `.env`, repeat the first command and open `http://127.0.0.1:8080`.
+- The `state` volume holds accounts, settings and indexes under `/var/lib/wpp`. The `captures` volume holds the library under `/captures`. This starts a fresh installation. Your native installation stays separate.
+- Stop with `docker compose down`. Restart with `docker compose up -d --wait`. After updating the code, repeat the build command. Back up both volumes with the service stopped. **`docker compose down -v` deletes both volumes.**
+- For startup errors, run `docker compose logs --tail 80 web`.
+
+### Use an existing capture folder
+
+Before the first start, optionally create `compose.override.yaml` beside `compose.yaml`. Replace the example path with a dedicated, backed-up directory. The app runs as UID 1654 and needs read and write access. Keep the path in **Settings** set to `/captures`.
+
+```yaml
+services:
+  web:
+    volumes:
+      - /absolute/path/to/captures:/captures
+```
+
+With this override, `docker compose down -v` leaves the host folder intact but still deletes the named volume holding accounts, settings and indexes.
+
+## Start locally with Python
 
 Use Python 3.10 or newer from the repository root. On Windows, `start.bat` checks dependencies, opens the browser and runs a local server. For an isolated environment, run these commands in PowerShell.
 
@@ -94,7 +127,9 @@ python -m unittest discover -s tests
 node --test "tests/*.cjs"
 ```
 
-CI runs these checks on Windows and Linux with Python 3.10 and 3.14 and Node 24. For optional browser checks, install Playwright and Chromium in the virtual environment.
+CI runs these checks on Windows and Linux with Python 3.10 and 3.14 and Node 24. With Docker running, `python tests/compose_smoke.py` also checks setup, binary decoding, persistence and downloads in a disposable Compose project.
+
+For optional browser checks, install Playwright and Chromium in the virtual environment.
 
 ```sh
 python -m pip install playwright
