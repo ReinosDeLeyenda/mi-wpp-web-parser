@@ -44,6 +44,16 @@ with client() as owner:
     with zipfile.ZipFile(root / "pair.zip","w") as z:
         z.writestr("left/a.pkt", valid)
         z.writestr("right/a.pkt", b"bad header")
+    from parsers.txt_pkt_handler import run_wpp_decodifier
+    import subprocess
+    test_pkt = Path("test.pkt")
+    test_pkt.write_bytes(valid)
+    with patch("parsers.txt_pkt_handler._run_wpp_safe", return_value=subprocess.CompletedProcess([],1,"SniffFile.cs","")):
+        try:
+            run_wpp_decodifier(str(test_pkt), "pair.zip -> left/a.pkt", "sample.awps")
+        except HTTPException as exc:
+            assert exc.status_code == 422
+    assert owner.get("/api/corrupt-sniffs").json()["items"][0]["rel_path"] == "pair.zip -> left/a.pkt"
     assert repair("pair.zip -> left/a.pkt").status_code == 409
     with patch("parser_engine.process_single_entry",return_value=1):
         response = owner.post("/api/repair-corrupt",json={"rel_path":"pair.zip -> right/a.pkt"})
