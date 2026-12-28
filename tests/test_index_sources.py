@@ -165,6 +165,26 @@ class SourceTests(IndexFixture):
         self.parse(archive.name)
         self.assertEqual(list(self.files()), ["captures.zip"])
 
+    def test_awps_conversion_does_not_overwrite_a_sibling_packet_file(self):
+        archive = self.root / "pair.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("sample.awps", "Time: 12345;OpcodeValue: 10;Packet: 0102\n")
+            zf.writestr("sample_from_awps.pkt", b"PKT-sibling")
+
+        def decode(path, name, *args, **kwargs):
+            raw = Path(path).read_bytes()
+            if name.endswith(".awps"):
+                self.assertTrue(raw.startswith(b"PKT\x01\x03"))
+            else:
+                self.assertEqual(raw, b"PKT-sibling")
+            Path(path).rename(Path(path).with_suffix(".working"))
+            return self.decode()
+
+        with patch.object(engine, "run_wpp_decodifier", decode):
+            self.assertEqual(self.parse(archive.name), 2)
+            for file_id in self.files().values():
+                self.assertEqual(len(engine.load_packets_list_on_demand(file_id)), 1)
+
     def test_legacy_ambiguous_basename_requires_reindex(self):
         files = ["work/step_0/a/same.txt", "work/step_0/b/same.txt"]
         self.assertEqual(engine.choose_archive_member(files[:1], "work", "same.txt"), files[0])

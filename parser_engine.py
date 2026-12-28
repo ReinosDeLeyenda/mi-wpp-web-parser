@@ -241,6 +241,21 @@ def extract_sniffs_from_archive(archive_path: str, work_dir: str) -> list:
             res.append(fp)
     return res
 
+
+def _decode_binary(source, name, wpp_path, work, force_no_timeout=False):
+    # Both the converter and WPP write or rename files beside their input.
+    # Use a separate workspace so generated names can never shadow sibling captures.
+    extension = os.path.splitext(source)[1].lower()
+    if extension == ".awps":
+        pkt = os.path.join(work, "input.pkt")
+        if not convert_awps_to_pkt(source, pkt, name):
+            raise HTTPException(422, "AWPS conversion produced no packets.")
+    else:
+        pkt = os.path.join(work, "input" + extension)
+        shutil.copyfile(source, pkt)
+    return run_wpp_decodifier(pkt, name, wpp_path, force_no_timeout=force_no_timeout)
+
+
 def _raw_process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir: str, force_no_timeout: bool = False) -> int:
     src_file = within_root(sniffs_dir, rel_path)
     if " -> " in rel_path:
@@ -269,15 +284,11 @@ def _raw_process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, tem
                 elif item.lower().endswith(".txt"): pkts = index_txt_to_db(item, db_name)
                 else:
                     PARSE_PROGRESS["sub_pct"] = 0.25
-                    if item.lower().endswith(".awps"):
-                        LAST_PROCESSED_FORMAT[rel_path] = "AWPS"
-                        conv_pkt = os.path.splitext(item)[0] + "_from_awps.pkt"
-                        if convert_awps_to_pkt(item, conv_pkt, db_name):
-                            item = conv_pkt
                     LAST_PROCESSED_FORMAT.setdefault(rel_path, os.path.splitext(item)[1].lstrip(".").upper() or "PKT")
-                    txt = run_wpp_decodifier(item, db_name, wpp_path, force_no_timeout=force_no_timeout)
-                    PARSE_PROGRESS["sub_pct"] = 0.50
-                    pkts = index_txt_to_db(txt, db_name)
+                    with tempfile.TemporaryDirectory(dir=work_dir) as decode_dir:
+                        txt = _decode_binary(item, db_name, wpp_path, decode_dir, force_no_timeout)
+                        PARSE_PROGRESS["sub_pct"] = 0.50
+                        pkts = index_txt_to_db(txt, db_name)
                 total += pkts
             if total:
                 _remove_stale_rows(rel_path, indexed)
@@ -287,14 +298,8 @@ def _raw_process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, tem
         elif rel_path.lower().endswith(".txt"):
             total += index_txt_to_db(src_file, rel_path)
         else:
-            temp_pkt = os.path.join(work_dir, "input" + os.path.splitext(src_file)[1].lower())
-            shutil.copy2(src_file, temp_pkt)
             PARSE_PROGRESS["sub_pct"] = 0.25
-            if temp_pkt.lower().endswith(".awps"):
-                conv_pkt = os.path.splitext(temp_pkt)[0] + "_from_awps.pkt"
-                if convert_awps_to_pkt(temp_pkt, conv_pkt, rel_path):
-                    temp_pkt = conv_pkt
-            txt = run_wpp_decodifier(temp_pkt, rel_path, wpp_path, force_no_timeout=force_no_timeout)
+            txt = _decode_binary(src_file, rel_path, wpp_path, work_dir, force_no_timeout)
             PARSE_PROGRESS["sub_pct"] = 0.50
             total += index_txt_to_db(txt, rel_path)
         if total == 0:
@@ -328,19 +333,15 @@ def _iter_source(src_path, inner_name, db_filename, cfg):
         if src_path.lower().endswith(".txt"):
             yield from iter_packets_from_txt(src_path)
             return
-        temp_pkt = os.path.join(work, "input.pkt")
         if src_path.lower().endswith(SQLITE_EXTS):
             if not is_raw_binary_sqlite(src_path):
                 yield from _sqlite_packets(src_path)
                 return
+            temp_pkt = os.path.join(work, "input.pkt")
             convert_raw_sqlite_to_pkt(src_path, temp_pkt)
-        elif src_path.lower().endswith(".awps"):
-            if not convert_awps_to_pkt(src_path, temp_pkt, db_filename):
-                raise HTTPException(422, "AWPS conversion produced no packets.")
+            txt = run_wpp_decodifier(temp_pkt, db_filename, cfg["wpp_path"])
         else:
-            temp_pkt = os.path.join(work, "input" + os.path.splitext(src_path)[1].lower())
-            shutil.copy2(src_path, temp_pkt)
-        txt = run_wpp_decodifier(temp_pkt, db_filename, cfg["wpp_path"])
+            txt = _decode_binary(src_path, db_filename, cfg["wpp_path"], work)
         yield from iter_packets_from_txt(txt)
 
 
