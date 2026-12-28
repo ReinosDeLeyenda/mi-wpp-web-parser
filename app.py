@@ -5,7 +5,8 @@ if sys.platform == "win32":
 from routers.notifications_routes import notifications_router
 from routers.programs_routes import programs_router
 from datetime import datetime
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+import re
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -272,7 +273,6 @@ async def auth_guard_middleware(request: Request, call_next):
         from audit_logger import is_request_banned
         banned, ban_msg = is_request_banned(request)
         if banned:
-            from fastapi.responses import JSONResponse
             return JSONResponse(status_code=403, content={"detail": f"Access denied: {ban_msg}"})
     except Exception:
         pass

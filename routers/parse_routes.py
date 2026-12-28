@@ -4,7 +4,7 @@ import re, os, time, shutil, threading
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -20,25 +20,6 @@ from routers.telemetry import (
 router = APIRouter()
 router.include_router(telemetry_router)
 CANCEL_REQUESTED = False
-
-def detect_sniff_format_label(rel_path: str, status_str: str = "") -> str:
-    if status_str.startswith("OK:"):
-        _ps = status_str.split(":")
-        if len(_ps) >= 3 and _ps[2]:
-            return _ps[2]
-    low = (rel_path or "").lower()
-    if ".awps" in low:
-        return "AWPS"
-    if ".sqlite" in low or ".db" in low:
-        return "SQLITE"
-    if ".bin" in low:
-        return "BIN"
-    if ".txt" in low:
-        return "TXT"
-    if ".pkt" in low:
-        return "PKT"
-    return "PKT/ARCH"
-
 
 def _is_cancelled() -> bool:
     return CANCEL_REQUESTED or SHUTDOWN_FLAG["requested"]
