@@ -1,0 +1,41 @@
+import unittest
+from test_access_accounts import run_in_app
+
+
+class LibraryTests(unittest.TestCase):
+    def test_settings_member_download_and_export(self):
+        run_in_app(r"""
+from pathlib import Path
+import zipfile
+root = Path("library").resolve()
+root.mkdir()
+tmp = Path("work").resolve()
+settings = dict(wpp_path="", sniffs_dir=str(root), temp_dir=str(tmp), workers=1)
+with client() as owner:
+    assert owner.post("/api/auth/setup", json=account("first")).status_code == 200
+    assert owner.post("/api/settings", json={**settings, "workers":0}).status_code == 422
+    assert owner.post("/api/settings", json=settings).status_code == 200
+    actual = owner.get("/api/settings").json()
+    assert tmp.is_dir() and not actual["full_text_index"] and not actual["auto_delete_verified"]
+    sample = b"ServerToClient: SMSG_TEST (0x10) Time: 01/01/2020 00:00:00 Number: 1\n"
+    (root / "loose.txt").write_bytes(sample + b"loose")
+    with zipfile.ZipFile(root / "two.zip","w") as archive:
+        for key in ["left","right"]:
+            archive.writestr(key + "/member.txt", sample + key.encode())
+    files = owner.get("/api/local-sniffs").json()["files"]
+    assert {f["filename"] for f in files} == {"loose.txt", "two.zip"}
+    assert owner.get("/api/local-sniffs",params={"subpath":".."}).status_code == 400
+    assert owner.post("/api/parse",params={"filename":"two.zip"}).status_code == 200
+    rows = owner.get("/api/search-files").json()["files"]
+    assert len(rows)==2
+    for row in rows:
+        key = row["filename"].split(" -> ")[1].split("/")[0]
+        content = owner.get("/api/download/"+str(row["id"]))
+        assert content.content == sample + key.encode()
+        ranged = owner.get("/api/download/"+str(row["id"]), headers={"Range":"bytes=99999-"})
+        assert ranged.status_code == 416
+        assert not list(tmp.glob("download_*"))
+        export = owner.get("/api/export-opcode",params={"file_id":row["id"],"opcode":"SMSG_TEST"})
+        assert export.status_code == 200 and key in export.text
+    assert owner.get("/api/download/9999").status_code == 404
+""")
