@@ -17,6 +17,7 @@ from database import get_db, load_config
 from parser_engine import SQLITE_EXTS, _has_sidecars, _same_source, iter_packets_on_demand
 
 router = APIRouter()
+MAX_PACKET_BYTES = 64 * 1024**2
 
 @lru_cache(maxsize=64)
 def _terms(query: str):
@@ -181,7 +182,7 @@ def search_files_with_matches(expansion: str = Query(""), patch: str = Query("")
 def search_packets(file_id: int | None = Query(None, gt=0), opcode: str = Query(""), search: str = Query(""),
                    direction: str = Query(""), limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)):
     packets = []
-    total = matched = 0
+    total = matched = page_bytes = 0
     if file_id:
         for pkt in iter_packets_on_demand(int(file_id)):
             total += 1
@@ -189,6 +190,9 @@ def search_packets(file_id: int | None = Query(None, gt=0), opcode: str = Query(
                     and match_boolean_text(opcode, f"{pkt['opcode']} {pkt['opcode_hex']}")
                     and match_boolean_text(search, pkt["payload"])):
                 if offset <= matched < offset + limit:
+                    page_bytes += len(pkt["payload"].encode("utf-8"))
+                    if page_bytes > MAX_PACKET_BYTES:
+                        raise HTTPException(413, "Packet page exceeds 64 MiB. Narrow the filters or request fewer packets.")
                     packets.append(pkt)
                 matched += 1
     return {"packets": packets, "total_in_file": total, "total_matched": matched}

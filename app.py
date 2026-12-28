@@ -399,41 +399,40 @@ def export_opcode_packets(
 
     conn.close()
 
-    lines = []
+    from io import BytesIO
     op_label = opcode.strip() or "ALL_OPCODES"
     scope_label = f"file_id={file_id}" if file_id else f"expansion={expansion or 'ALL'} patch={patch or 'ALL'}"
+    output = BytesIO()
+    output.write(f"# WPP Web Parser | Filter: {op_label} | Scope: {scope_label}\n".encode())
     total_exported = 0
-
+    stop_reason = ""
     for frow in file_rows:
-        fid = frow["id"]
-        matched = (
-            pkt for pkt in iter_packets_on_demand(fid)
-            if match_boolean_text(opcode, f"{pkt['opcode']} {pkt['opcode_hex']}")
-            and (not direction or pkt["direction"] == direction)
-            and match_boolean_text(search, pkt["payload"])
-        )
-        for pkt in matched:
-            total_exported += 1
-            lines.append(
-                f"[{frow['filename']}] (Build: {frow['patch'] or '?'}) "
-                f"Packet #{pkt['packet_number']} | {pkt['direction']} | {pkt['opcode']} ({pkt['opcode_hex']}) | {pkt['timestamp']}"
-            )
-            lines.append(pkt["payload"] or "")
-            lines.append("-" * 90)
-            if total_exported >= 25000:
-                break
-        if total_exported >= 25000:
+        with closing(iter_packets_on_demand(frow["id"])) as packets:
+            for pkt in packets:
+                if (direction and pkt["direction"] != direction
+                        or not match_boolean_text(opcode, f"{pkt['opcode']} {pkt['opcode_hex']}")
+                        or not match_boolean_text(search, pkt["payload"])):
+                    continue
+                heading = (f"[{frow['filename']}] (Build: {frow['patch'] or '?'}) "
+                           f"Packet #{pkt['packet_number']} | {pkt['direction']} | {pkt['opcode']} "
+                           f"({pkt['opcode_hex']}) | {pkt['timestamp']}\n").encode()
+                payload = (pkt["payload"] or "").encode()
+                if output.tell() + len(payload) + len(heading) + 256 > search_routes.MAX_PACKET_BYTES:
+                    stop_reason = "# Export size limit reached. Narrow the filters.\n"
+                    break
+                output.write(heading)
+                output.write(payload)
+                output.write(b"\n" + b"-" * 90 + b"\n")
+                total_exported += 1
+                if total_exported >= 25000:
+                    stop_reason = "# Export limited to the first 25,000 matches.\n"
+                    break
+        if stop_reason:
             break
-
-    header = [
-        f"# Exportacion WPP Web Parser | Filtro: {op_label} | Alcance: {scope_label} | Total paquetes: {total_exported}",
-        "=" * 90
-    ]
-    if total_exported == 25000:
-        header.insert(1, "# Export limited to the first 25,000 matches.")
-    safe_op = re.sub(r"[^A-Za-z0-9_-]+", "_", op_label)
+    output.write(f"# Packets exported: {total_exported}\n{stop_reason}".encode())
+    safe_op = re.sub(r"[^A-Za-z0-9_-]+", "_", op_label)[:80]
     fname = f"export_{safe_op}_{'file_' + str(file_id) if file_id else 'all_sniffs'}.txt"
-    content = chr(10).join(header + lines)
+    content = output.getvalue()
     return Response(
         content=content,
         media_type="text/plain; charset=utf-8",

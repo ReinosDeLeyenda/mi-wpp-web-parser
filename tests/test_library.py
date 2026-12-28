@@ -51,5 +51,10 @@ with client() as owner:
         assert not list(tmp.glob("download_*"))
         export = owner.get("/api/export-opcode",params={"file_id":row["id"],"opcode":"SMSG_TEST"})
         assert export.status_code == 200 and key in export.text
+    with patch("routers.search_routes.MAX_PACKET_BYTES", 2):
+        assert owner.get("/api/packets",params={"file_id":rows[0]["id"]}).status_code == 413
+    with patch("routers.search_routes.MAX_PACKET_BYTES", 300):
+        limited = owner.get("/api/export-opcode",params={"file_id":rows[0]["id"]})
+        assert "size limit" in limited.text and "Packets exported: 0" in limited.text
     assert owner.get("/api/download/9999").status_code == 404
 """)
