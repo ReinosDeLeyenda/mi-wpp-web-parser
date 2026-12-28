@@ -89,3 +89,26 @@ input[type=checkbox] { min-height: auto; width: 20px; height: 20px; flex: none; 
 #notification-form legend { color: var(--gold); font-weight: 600; padding-inline: 8px }
 #notification-form button { justify-self: start }
 #notif-feedback { margin-top: 14px }
+
+#local-sniffs-list .sniff-item {
+  display: grid !important;
+  grid-template-columns: 28px 1fr auto;
+  align-items: center;
+  gap: 12px;
+}
+#local-sniffs-list .sniff-item > button:first-of-type {
+  justify-self: start;
+  margin: 0 !important;
+}
+#local-sniffs-list .sniff-item > span[data-raw] {
+  justify-self: start;
+  margin: 0 !important;
+}
+#local-sniffs-list .folder-meta {
+  justify-self: end;
+  text-align: right;
+  color: var(--muted);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+

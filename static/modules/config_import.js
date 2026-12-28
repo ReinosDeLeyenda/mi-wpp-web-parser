@@ -59,8 +59,11 @@ async function loadLocalSniffs(subpath = currentSubpath) {
             link.dataset.raw = '';
             link.textContent = '▸ ' + folder.name;
             link.onclick = () => loadLocalSniffs(folder.rel_path);
-            row.append(link, translate('{done} of {count} indexed', {done: folder.imported_count, count: folder.items_count}));
-            if (folder.extra_in_archives) row.append(translate('Additional archive entries: {count}', {count: folder.extra_in_archives}));
+            const meta = document.createElement('span');
+            meta.className = 'folder-meta';
+            meta.textContent = translate('{done} of {count} indexed', {done: folder.imported_count, count: folder.items_count}) +
+                (folder.extra_in_archives ? ' · ' + translate('Additional archive entries: {count}', {count: folder.extra_in_archives}) : '');
+            row.append(link, meta);
             list.append(row);
         }
         const entries = [];
