@@ -82,6 +82,23 @@ def exercise(browser, url, work, screenshots):
     for view in ["stats", "duplicates", "junk", "analyze", "audit", "programs", "notifications", "github"]:
         page.goto(url + "/search?view=" + view)
         check(view)
+    page.goto(url + "/search?view=dups")
+    page.wait_for_selector("#duplicates-panel")
+
+    folder = library / "order"
+    folder.mkdir()
+    # All three files round to the same displayed size.
+    for name, count in [("a.txt", 140), ("b.txt", 120), ("c.txt", 160)]:
+        (folder / name).write_bytes(data * count)
+    page.goto(url + "/search?view=import")
+    page.get_by_role("button", name="▸ order", exact=True).click()
+    selected = page.get_by_role("checkbox", name="a.txt", exact=True)
+    selected.check()
+    for mode, order in [("size_desc", "cab"), ("size_asc", "bac"), ("name_asc", "abc")]:
+        page.select_option("#cfg-sort-sniffs", mode)
+        files = page.locator(".item-chk").evaluate_all("boxes => boxes.map(box => box.value)")
+        assert files == [os.path.join("order", letter + ".txt") for letter in order]
+        assert selected.is_checked()
     assert not errors, errors
 
 

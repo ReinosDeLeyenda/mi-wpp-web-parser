@@ -18,7 +18,8 @@ window.addEventListener('DOMContentLoaded', async () => {
         notifications: ['Notifications', loadNotificationsConfig, 'cfg-subtabs-bar'],
         github: ['GitHub', () => configureGitHub(auth), 'cfg-subtabs-bar']
     });
-    const requested = new URLSearchParams(location.search).get('view');
+    const route = new URLSearchParams(location.search).get('view');
+    const requested = route === 'dups' ? 'duplicates' : route;
     const view = Object.hasOwn(pages, requested) ? requested : 'search';
     const [title, load, tabs] = pages[view];
     const current = tabs === 'tools-quick-tabs' ? 'stats' : view;

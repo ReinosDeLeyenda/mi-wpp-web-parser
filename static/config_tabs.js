@@ -97,6 +97,8 @@ async function loadLocalSniffs(subpath = currentSubpath) {
     const {signal} = folderRequest = new AbortController();
     currentSubpath = subpath;
     const list = byId('local-sniffs-list');
+    const sort = byId('cfg-sort-sniffs');
+    sort.onchange = null;
     list.textContent = 'Loading…';
     try {
         const [data, meta] = await Promise.all([api('/api/local-sniffs?subpath=' + encodeURIComponent(subpath), {signal}), getVersions()]);
@@ -131,7 +133,6 @@ async function loadLocalSniffs(subpath = currentSubpath) {
             box.dataset.raw = '';
             box.onchange = updateSelectionUI;
             row.append(box);
-            list.append(row);
             return row;
         }
         for (const folder of data.folders) {
@@ -142,7 +143,9 @@ async function loadLocalSniffs(subpath = currentSubpath) {
             link.onclick = () => loadLocalSniffs(folder.rel_path);
             row.append(link, translate('{done} of {count} indexed', {done: folder.imported_count, count: folder.items_count}));
             if (folder.extra_in_archives) row.append(translate('Additional archive entries: {count}', {count: folder.extra_in_archives}));
+            list.append(row);
         }
+        const entries = [];
         for (const file of data.files) {
             const row = makeRow(file, file.filename);
             const name = document.createElement('span');
@@ -179,7 +182,18 @@ async function loadLocalSniffs(subpath = currentSubpath) {
             parse.textContent = file.imported ? 'Reimport' : 'Import';
             parse.onclick = () => importCaptures(parse, '/api/parse?filename=' + encodeURIComponent(file.filename));
             row.append(parse);
+            entries.push({file, row});
         }
+        // Move the existing rows so checked files and expansion controls keep their state.
+        sort.onchange = () => {
+            const direction = sort.value === 'size_desc' ? -1 : sort.value === 'size_asc' ? 1 : 0;
+            entries.sort(({file: a}, {file: b}) =>
+                direction * (a.size_bytes - b.size_bytes) || a.name.localeCompare(b.name));
+            const fragment = document.createDocumentFragment();
+            for (const {row} of entries) fragment.append(row);
+            list.append(fragment);
+        };
+        sort.onchange();
         if (!data.files.length && !data.folders.length) list.append(translate('No supported captures in this folder.'));
     } catch (err) { if (!signal.aborted) list.textContent = err.message; }
 }

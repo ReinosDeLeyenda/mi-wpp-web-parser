@@ -195,6 +195,11 @@
       <div class="heading">
         <h2>Available captures</h2>
         <div class="actions-group">
+          <select id="cfg-sort-sniffs" aria-label="Sort files">
+            <option value="name_asc">Sort: Name (A → Z)</option>
+            <option value="size_desc">Size: Largest first</option>
+            <option value="size_asc">Size: Smallest first</option>
+          </select>
           <button onclick="loadLocalSniffs()">Refresh</button>
           <button data-local data-require="owner" onclick="openCurrentSniffFolder()">Open folder</button>
           <button class="main-action" onclick="parseAll(true, this)">Import new</button>

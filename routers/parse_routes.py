@@ -93,10 +93,11 @@ def list_local_sniffs(subpath: str = Query("")):
         elif entry.is_file() and entry.name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in entry.name.lower():
             is_arch = entry.name.lower().endswith(ARCHIVE_EXTS)
             info = imported.get(rel_path)
+            size = entry.stat().st_size
             files.append({
                 "name": entry.name, "filename": rel_path, "is_archive": is_arch,
                 "archive_summary": inspect_archive_contents(entry.path) if is_arch else "",
-                "size_mb": round(entry.stat().st_size / (1024 * 1024), 2),
+                "size_bytes": size, "size_mb": round(size / (1024 * 1024), 2),
                 "imported": rel_path in imported_bases, "file_id": info["id"] if info else None,
                 "expansion": info["expansion"] if info else "all",
             })
