@@ -152,6 +152,7 @@
   "ui.g_max": "Máximo:",
   "ui.g_parsed": "Parseados:",
   "ui.g_partial": "Errores parciales:",
-  "ui.g_unparsed": "Sin parsear:"
+  "ui.g_unparsed": "Sin parsear:",
+  "ui.programs_title": "Programas y Herramientas"
 });
 })();
