@@ -1,11 +1,15 @@
+import stat
+from pathlib import Path
+from fastapi import HTTPException
+from parsers.sqlite_handler import SIDECAR_HINT, SQLITE_EXTS, sidecar_owner
+from paths import within_root
 import zipfile
 import gzip
 import shutil
 import os
 
-SQLITE_EXTS = (".db", ".sqlite", ".sqlite3")
 RAW_SNIFF_EXTS = (".pkt", ".awps", ".bin")
-SNIFF_EXTS = RAW_SNIFF_EXTS + SQLITE_EXTS
+SNIFF_EXTS = RAW_SNIFF_EXTS + SQLITE_EXTS + (".txt",)
 ARCHIVE_EXTS = (".zip", ".7z", ".rar", ".gz")
 
 def inspect_archive_contents(file_path: str) -> str:
@@ -35,87 +39,106 @@ def inspect_archive_contents(file_path: str) -> str:
         return "Comprimido"
     return ", ".join(f"{v} {k}" for k, v in sorted(counts.items())) if counts else "0 sniffs"
 
-def extract_single_archive(archive_path: str, dest_dir: str):
-    low = archive_path.lower()
-    os.makedirs(dest_dir, exist_ok=True)
-    if low.endswith(".zip"):
-        with zipfile.ZipFile(archive_path, "r") as zf:
-            for m in zf.infolist():
-                if not m.is_dir():
-                    try: zf.extract(m, dest_dir)
-                    except Exception: pass
-    elif low.endswith(".gz"):
-        out_name = os.path.splitext(os.path.basename(archive_path))[0]
-        if not out_name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
-            out_name += ".pkt"
-        with gzip.open(archive_path, "rb") as f_in, open(os.path.join(dest_dir, out_name), "wb") as f_out:
-            shutil.copyfileobj(f_in, f_out)
-    elif low.endswith(".7z"):
-        import py7zr
-        with py7zr.SevenZipFile(archive_path, mode="r") as z:
-            z.extractall(path=dest_dir)
-    elif low.endswith(".rar"):
-        import rarfile
-        with rarfile.RarFile(archive_path) as rf:
-            for m in rf.infolist():
-                if not m.isdir():
-                    try: rf.extract(m, dest_dir)
-                    except Exception: pass
-
-def extract_all_nested(archive_path: str, work_dir: str) -> list:
-    extract_single_archive(archive_path, os.path.join(work_dir, "step_0"))
-    step = 1
-    while step <= 10:
-        nested = [os.path.join(r, f) for r, _, fs in os.walk(work_dir) for f in fs if f.lower().endswith(ARCHIVE_EXTS)]
-        if not nested:
-            break
-        for arch in nested:
-            extract_single_archive(arch, os.path.join(work_dir, f"step_{step}_{abs(hash(arch))}"))
-            os.remove(arch)
-        step += 1
-    return [os.path.join(r, f) for r, _, fs in os.walk(work_dir) for f in sorted(fs)]
-
-import subprocess
-import io
-
 def find_7z_exe() -> str:
     for p in (r"C:\Program Files\7-Zip\7z.exe", r"C:\Program Files (x86)\7-Zip\7z.exe"):
         if os.path.isfile(p):
             return p
-    import shutil as _sh
-    return _sh.which("7z") or ""
+    return shutil.which("7z") or ""
 
 SEVEN_ZIP_EXE = find_7z_exe()
 
-def extract_to_ram_dict(archive_path: str) -> dict[str, bytes] | None:
-    """Descomprime archivos en un diccionario {nombre: bytes} 100% en RAM usando 7z.exe nativo o zipfile/gzip."""
-    low = archive_path.lower()
-    out = {}
+MAX_EXPANDED = int(os.getenv("WPP_MAX_EXPANDED_MIB", "4096")) * 1024**2
+MAX_MEMBERS = int(os.getenv("WPP_MAX_MEMBERS", "2048"))
+
+
+def extract_all_nested(archive_path: str, work_dir: str) -> list[str]:
+    """Use one expansion budget across every layer of a single archive."""
+    remaining = MAX_EXPANDED
+    members = MAX_MEMBERS
+    result = []
+
+    def extract(source, directory, depth):
+        if depth > 10:
+            raise HTTPException(413, "Too many nested archives.")
+        directory.mkdir()
+        outputs = {}
+
+        def reserve(name, size, is_dir=False):
+            nonlocal remaining, members
+            members -= 1
+            if members < 0 or size > remaining:
+                raise HTTPException(413, "Archive exceeds the extraction budget.")
+            target = Path(within_root(str(directory), name.rstrip("/\\") if is_dir else name))
+            if is_dir:
+                return
+            if sidecar_owner(target.name):
+                raise HTTPException(409, SIDECAR_HINT)
+            if target in outputs or " -> " in name:
+                raise HTTPException(422, "Ambiguous archive member name.")
+            outputs[target] = size
+            remaining -= size
+            return target
+
+        def copy(reader, target):
+            nonlocal remaining
+            available = remaining + outputs[target]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            written = 0
+            with reader, target.open("xb") as out:
+                while chunk := reader.read(1024**2):
+                    written += len(chunk)
+                    if written > available:
+                        raise HTTPException(413, "Archive exceeds the extraction budget.")
+                    out.write(chunk)
+            remaining = available - written
+
+        suffix = source.suffix.lower()
+        if suffix == ".gz":
+            name = source.stem
+            if not sidecar_owner(name) and not name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+                name += ".pkt"
+            target = reserve(name, 0)
+            copy(gzip.open(source, "rb"), target)
+        elif suffix == ".7z":
+            import py7zr
+            if remaining <= 0:
+                raise HTTPException(413, "Archive exceeds the extraction budget.")
+            with py7zr.SevenZipFile(source, max_extract_size=remaining) as archive:
+                for item in archive.list():
+                    if not (item.is_directory or item.is_file):
+                        raise HTTPException(422, "Unsupported archive entry.")
+                    reserve(item.filename, item.uncompressed, item.is_directory)
+                archive.extractall(path=directory, enable_symlink=False)
+            if any(p.is_symlink() or not p.is_file() or p.stat().st_size != size for p, size in outputs.items()):
+                raise HTTPException(422, "Incomplete archive extraction.")
+        else:
+            if suffix == ".zip":
+                opener = zipfile.ZipFile
+            elif suffix == ".rar":
+                import rarfile
+                opener = rarfile.RarFile
+            else:
+                raise HTTPException(422, "Unsupported archive type.")
+            with opener(source) as archive:
+                for item in archive.infolist():
+                    if suffix == ".zip" and stat.S_ISLNK(item.external_attr >> 16):
+                        raise HTTPException(422, "Archive links are not supported.")
+                    if suffix == ".rar" and (item.is_symlink() or item.file_redir):
+                        raise HTTPException(422, "Archive links are not supported.")
+                    target = reserve(item.filename, item.file_size, item.is_dir())
+                    if target:
+                        copy(archive.open(item), target)
+
+        for path in sorted(outputs):
+            if path.suffix.lower() in ARCHIVE_EXTS:
+                extract(path, path.with_name(path.name + ".contents"), depth + 1)
+            else:
+                result.append(str(path))
+
     try:
-        if low.endswith(".zip"):
-            with zipfile.ZipFile(archive_path, "r") as zf:
-                for m in zf.infolist():
-                    if not m.is_dir():
-                        out[os.path.basename(m.filename)] = zf.read(m.filename)
-            return out
-        elif low.endswith(".gz"):
-            inner = os.path.splitext(os.path.basename(archive_path))[0]
-            if not inner.lower().endswith(SNIFF_EXTS + (".txt",)):
-                inner += ".pkt"
-            with gzip.open(archive_path, "rb") as f:
-                out[inner] = f.read()
-            return out
-        elif SEVEN_ZIP_EXE and low.endswith((".7z", ".rar")):
-            # Listar contenido rapido con 7z.exe
-            lst = subprocess.run([SEVEN_ZIP_EXE, "l", "-ba", "-slt", archive_path], capture_output=True, text=True, errors="replace")
-            names = [line.split(" = ", 1)[1].strip() for line in lst.stdout.splitlines() if line.startswith("Path = ")]
-            valid_names = [n for n in names if n.lower().endswith(SNIFF_EXTS + (".txt",))]
-            if len(valid_names) == 1:
-                # Extraer directamente a RAM via stdout (-so) en C++ nativo
-                res = subprocess.run([SEVEN_ZIP_EXE, "e", "-so", archive_path, valid_names[0]], capture_output=True)
-                if res.returncode == 0 and res.stdout:
-                    out[os.path.basename(valid_names[0])] = res.stdout
-                    return out
-    except Exception:
-        return None
-    return None
+        extract(Path(archive_path), Path(work_dir) / "step_0", 0)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(422, "Cannot read this archive. Check the format and extraction tools.") from exc
+    return result

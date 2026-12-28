@@ -1,127 +1,231 @@
-<!DOCTYPE html>
-<html lang="es">
+<!doctype html>
+<html lang="en">
 <head>
-<meta charset="UTF-8">
-<title data-i18n="ui.t0001"></title>
-<link rel="stylesheet" href="/static/styles.css?v=10">
-<style id="nav-hamburger-style">
-.hamb-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 9px 14px;
-  background: none;
-  border: none;
-  color: #e6edf3;
-  cursor: pointer;
-  font-size: 13px;
-}
-.hamb-item:hover { background: #21262d; }
-</style>
-
-
-<style id="stats-bottom-stretch">
-  #stats-bottom-two-col {
-    align-items: stretch !important;
-  }
-  #stats-left-col,
-  #stats-right-col {
-    display: flex !important;
-    flex-direction: column !important;
-  }
-  #stats-left-col > div {
-    flex: 1 !important;
-    display: flex !important;
-    flex-direction: column !important;
-  }
-  #stats-left-col .sniff-list,
-  #stats-left-col > div > div:last-child {
-    max-height: 560px !important;
-    height: 560px !important;
-    flex: 1 !important;
-    overflow-y: auto !important;
-  }
-</style>
-
-<style>.packet:not(.open) .wpp-ai-guess-box { display: none; }</style>
-<script id="wpp-early-view-guard">
-(function() {
-  var v = new URLSearchParams(window.location.search).get('view');
-  if (v && v !== 'search') {
-    document.documentElement.classList.add('wpp-direct-view');
-    var map = {
-      stats: '#stats-panel',
-      duplicates: '#duplicates-panel',
-      dups: '#duplicates-panel',
-      programs: '#programs-panel',
-      audit: '#audit-panel',
-      analyze: '#analyze-panel',
-      junk: '#junk-panel',
-      config: '#config-panel',
-      notifications: '#config-panel',
-      import: '#import-panel'
-    };
-    var targetSel = map[v] || ('#' + v + '-panel');
-    var st = document.createElement('style');
-    st.id = 'wpp-direct-view-style';
-    st.textContent =
-      'html.wpp-direct-view body > div:not(.topbar):not(' + targetSel + ') { display: none !important; }' +
-      'html.wpp-direct-view ' + targetSel + ' { display: block !important; }';
-    document.head.appendChild(st);
-
-    // Quitar el bloqueo CSS en cuanto el usuario haga clic en el menu hamburguesa para cambiar de vista
-    document.addEventListener('click', function(e) {
-      if (e.target.closest('#nav-hamburger-menu, #btn-back-home')) {
-        document.documentElement.classList.remove('wpp-direct-view');
-        var el = document.getElementById('wpp-direct-view-style');
-        if (el) el.remove();
-      }
-    }, true);
-  }
-})();
-</script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Explore · WoW Packet Parser</title>
+  <link rel="stylesheet" href="/static/portal.css">
+  <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-
-
-
-<div class="topbar">
-<div style="display:flex; align-items:center; gap:15px;">
-<div id="nav-hamburger-wrap" style="position:relative;display:inline-flex;align-items:center;margin-right:12px;">
-  <button id="nav-hamburger-btn" type="button" title="" data-i18n-title="ui.t0002"
-    onclick="const m=document.getElementById('nav-hamburger-menu'); m.style.display=(m.style.display==='block'?'none':'block');"
-    style="display:inline-flex;align-items:center;justify-content:center;width:36px;height:34px;border-radius:6px;background:#161b22;border:1px solid #30363d;color:#e6edf3;cursor:pointer;font-size:18px;line-height:1;">☰</button>
-  <div id="nav-hamburger-menu" style="display:none;position:absolute;left:0;top:calc(100% + 6px);min-width:205px;background:#161b22;border:1px solid #30363d;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,0.55);z-index:9999;overflow:hidden;">
-    <div id="nav-hamburger-admin-items" style="display:none;">
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/';" class="hamb-item" data-i18n="ui.t0055"></button>
-      <button type="button" onclick="closeNavHamburger(); window.location.href='/upload';" class="hamb-item" data-i18n="ui.t0015"></button>
-      <button type="button" onclick="closeNavHamburger(); openHambSection('config');" class="hamb-item" data-i18n="ui.t0056"></button>
-      <button type="button" onclick="closeNavHamburger(); openHambSection('import');" class="hamb-item" data-i18n="ui.t0057"></button>
-      <button type="button" onclick="closeNavHamburger(); openHambSection('stats');" class="hamb-item" data-i18n="ui.t0017"></button>
-      <button type="button" onclick="closeNavHamburger(); openHambSection('dups');" class="hamb-item" data-i18n="ui.t0018"></button>
-        <button type="button" onclick="closeNavHamburger(); openHambSection('programs');" class="hamb-item" data-i18n="ui.t0019"></button>
-        <button type="button" onclick="closeNavHamburger(); openHambSection('junk');" class="hamb-item" data-i18n="ui.t0058"></button>
-        <button type="button" onclick="closeNavHamburger(); openHambSection('analyze');" class="hamb-item" data-i18n="ui.t0059"></button>
-      <div style="height:1px;background:#30363d;margin:3px 0;"></div>
+  <header id="site-header"></header>
+  <p id="site-error" role="alert"></p>
+  <main class="workspace">
+    <div class="heading">
+      <div>
+        <span class="kicker">Capture library</span>
+        <h1 id="view-title"></h1>
+      </div>
+      <a class="button" id="btn-back-home" hidden href="/search">All expansions</a>
     </div>
-    <button type="button" onclick="closeNavHamburger(); openSearchProfileModal();" class="hamb-item" style="color:#58a6ff;" data-i18n="ui.t0020"></button>
-  </div>
-</div><h2 style="margin:0; cursor:pointer;" onclick="showHome()" data-i18n="ui.t0060"></h2>
-<span id="current-exp-badge" class="badge hidden" style="background:#f8b700; color:#111; font-weight:bold;"></span>
+    <nav id="tools-quick-tabs" class="tabs hidden" aria-label="Tools">
+      <a id="btn-tooltab-stats" href="/search?view=stats">Statistics</a>
+      <a id="btn-tooltab-dups" data-require="admin" href="/search?view=duplicates">Duplicates</a>
+      <a id="btn-tooltab-junk" data-require="admin" href="/search?view=junk">Cleanup</a>
+      <a id="btn-tooltab-analyze" data-require="admin" href="/search?view=analyze">Diagnostics</a>
+      <a id="btn-tooltab-audit" data-require="admin" href="/search?view=audit">Audit</a>
+    </nav>
+    <nav id="cfg-subtabs-bar" class="tabs hidden" aria-label="Settings">
+      <a id="btn-subtab-routes" href="/search?view=config">Paths and performance</a>
+      <a id="btn-subtab-notifs" href="/search?view=notifications">Notifications</a>
+      <a href="/search?view=github">GitHub</a>
+    </nav>
+
+    <section id="search-panel" class="hidden">
+      <div class="panel">
+        <div class="heading">
+          <h2>Search filters</h2>
+          <div class="actions-group">
+            <select id="direction" onchange="runSearch()" aria-label="Direction">
+              <option value="">All directions</option>
+              <option value="ServerToClient">Server → Client (SMSG)</option>
+              <option value="ClientToServer">Client → Server (CMSG)</option>
+            </select>
+            <button type="button" onclick="clearSearch()" class="secondary">Clear filters</button>
+          </div>
+        </div>
+        <div id="search-rows-container"></div>
+        <input type="hidden" id="opcode">
+        <input type="hidden" id="search">
+        <div class="actions-group">
+          <button onclick="addSearchRow()">+ Add filter</button>
+          <button id="remove-filter" onclick="removeLastSearchRow()" disabled>Remove last</button>
+        </div>
+        <p id="index-mode" class="help"></p>
+      </div>
+      <section id="home-view">
+        <h2 id="home-subtitle" aria-live="polite">Choose an expansion</h2>
+        <aside hidden class="notice" id="empty-library">
+          <strong>No indexed captures yet</strong>
+          <p data-require="admin">Import captures from the server or upload a file to get started.</p>
+          <p data-require="owner"><a href="/search?view=config">Check library settings</a></p>
+          <a class="button" data-require="admin" href="/search?view=import">Import</a>
+          <a class="button" href="/upload">Upload captures</a>
+        </aside>
+        <div id="exp-grid" class="exp-grid"></div>
+      </section>
+      <section id="explorer-view" class="hidden">
+        <h2 id="current-exp-badge"></h2>
+        <div id="patch-bar" class="actions-group"></div>
+        <section id="files-list-section">
+          <div class="heading">
+            <h3 id="files-summary" role="status"></h3>
+            <button onclick="exportOpcodeSniffs()">Export filtered packets</button>
+          </div>
+          <div id="parsed-files-list"></div>
+        </section>
+        <section id="packets-section" class="hidden">
+          <div class="heading">
+            <h3 id="selected-file-title" data-raw></h3>
+            <div class="actions-group">
+              <button id="btn-export-all-opcodes" onclick="exportOpcodeSniffs(selectedFileId)">Export packets</button>
+              <button id="btn-download-sniff" onclick="downloadCurrentSniff()">Download capture</button>
+              <button onclick="backToFilesList()">Back to files</button>
+            </div>
+          </div>
+          <div id="results"></div>
+          <div class="actions-group pager">
+            <button id="prev-page" onclick="prevPage()">Previous</button>
+            <span id="page-info" role="status"></span>
+            <button id="next-page" onclick="nextPage()">Next</button>
+          </div>
+        </section>
+      </section>
+    </section>
+
+    <section id="config-panel" class="panel hidden">
+      <div class="heading">
+        <h2>Server folders</h2>
+        <button type="button" id="privacy-btn" onclick="togglePrivacy()">Show paths</button>
+      </div>
+      <p>Enter paths on the server. The parser is optional for already decoded captures.</p>
+      <form id="server-config" class="fields">
+        <div class="field">
+          <label for="cfg_wpp">WowPacketParser executable</label>
+          <div class="input-group"><input id="cfg_wpp" type="password" autocomplete="off"><button data-local type="button" onclick="pickPath('cfg_wpp')">Browse</button></div>
+        </div>
+        <div class="field">
+          <label for="cfg_sniffs">Capture folder</label>
+          <div class="input-group"><input id="cfg_sniffs" type="password" required autocomplete="off"><button data-local type="button" onclick="pickPath('cfg_sniffs')">Browse</button></div>
+        </div>
+        <div class="field">
+          <label for="cfg_temp">Temporary folder</label>
+          <div class="input-group"><input id="cfg_temp" type="password" required autocomplete="off"><button data-local type="button" onclick="pickPath('cfg_temp')">Browse</button></div>
+        </div>
+        <p>Use a separate temporary folder with space for expanded captures.</p>
+        <div class="form-grid">
+          <label>Parallel workers<input id="cfg_workers" type="number" min="1" required></label>
+          <label>RAM target (GB)<input id="cfg_ram" type="number" min="1" step="any" required></label>
+        </div>
+        <label class="check"><input id="full_text_index" type="checkbox">Index full packet text (FTS5)</label>
+        <p>Uses additional disk space and stores packet content. Reimport existing files to include them.</p>
+        <label class="check"><input id="auto_delete_verified" type="checkbox">Automatically replace verified raw SQLite captures</label>
+        <p>After successful indexing and verification, the original standalone database and converted PKT are kept in a ZIP. Leave this off to keep sources untouched.</p>
+        <div class="actions-group">
+          <button id="save-settings" class="main-action" disabled>Save settings</button>
+          <a href="/search?view=import">Open import</a>
+        </div>
+        <p id="settings-result" role="status"></p>
+      </form>
+      <div class="server-controls">
+        <h3>Server controls</h3>
+        <button id="btn-owner-shutdown" class="danger" onclick="confirmShutdown()">Shut down server</button>
+      </div>
+    </section>
+
+    <section id="notifications-panel" class="panel hidden">
+      <h2>Delivery settings</h2>
+      <p>Masked values are stored on the server. Leave them unchanged to keep them.</p>
+      <form id="notification-form" class="fields" autocomplete="off">
+        <fieldset disabled class="fields">
+          <legend>Events</legend>
+          <label class="check"><input name="events.on_upload" id="notif-ev-upload" type="checkbox">Capture uploaded</label>
+          <label class="check"><input name="events.on_parse_start" id="notif-ev-start" type="checkbox">Import started</label>
+          <label class="check"><input name="events.on_parse_done" id="notif-ev-parsed" type="checkbox">Import completed</label>
+          <label class="check"><input name="events.on_parse_error" id="notif-ev-error" type="checkbox">Import failed</label>
+          <label class="check"><input name="events.auto_parse_on_upload" id="notif-ev-autoparse" type="checkbox">Automatically import uploaded captures</label>
+          <p>This also processes uploads from guests. Enable only if server resources allow.</p>
+        </fieldset>
+        <fieldset disabled class="fields">
+          <legend>Telegram</legend>
+          <label class="check"><input name="telegram.enabled" id="notif-tg-enabled" type="checkbox">Enabled</label>
+          <label>Bot token<input name="telegram.bot_token" id="notif-tg-token" type="password" autocomplete="new-password"></label>
+          <label>Chat ID<input name="telegram.chat_id" id="notif-tg-chat" type="password" autocomplete="new-password"></label>
+          <button type="button" data-test="telegram">Save all and test Telegram</button>
+        </fieldset>
+        <fieldset disabled class="fields">
+          <legend>Discord</legend>
+          <label class="check"><input name="discord.enabled" id="notif-dc-enabled" type="checkbox">Enabled</label>
+          <label>Webhook URL<input name="discord.webhook_url" id="notif-dc-url" type="password" autocomplete="new-password"></label>
+          <label>Bot name<input name="discord.username" id="notif-dc-user"></label>
+          <button type="button" data-test="discord">Save all and test Discord</button>
+        </fieldset>
+        <fieldset disabled class="fields">
+          <legend>Custom webhook</legend>
+          <label class="check"><input name="custom.enabled" id="notif-cu-enabled" type="checkbox">Enabled</label>
+          <label>Method<select name="custom.method" id="notif-cu-method"><option value="POST">POST</option><option value="PUT">PUT</option><option value="GET">GET</option></select></label>
+          <label>HTTPS endpoint<input name="custom.url" id="notif-cu-url" type="password" autocomplete="new-password" pattern="https://.+|[*]{8}"></label>
+          <p>Changing the endpoint resets masked headers and payload to their defaults.</p>
+          <label>Headers (JSON)<input name="custom.headers_json" id="notif-cu-headers" type="password" autocomplete="new-password"></label>
+          <label>Payload template<textarea name="custom.payload_template" id="notif-cu-payload" rows="3"></textarea></label>
+          <code>{event}, {title}, {message}, {timestamp}</code>
+          <button type="button" data-test="custom">Save all and test webhook</button>
+        </fieldset>
+        <p>Each test saves all changes and sends a real message to the selected channel.</p>
+        <button id="btn-save-notifs" class="main-action" disabled>Save changes</button>
+      </form>
+      <p role="status" id="notif-feedback"></p>
+    </section>
+
+    <section id="github-panel" class="panel hidden">
+      <h2>GitHub sign-in</h2>
+      <p>Set the callback URL in your GitHub OAuth app.</p>
+      <code id="callback-url"></code>
+      <form class="fields" id="github-form">
+        <label>Client ID<input name="client_id" autocomplete="off" required></label>
+        <label>Client secret<input name="client_secret" autocomplete="new-password" type="password" required></label>
+        <div class="actions-group">
+          <button class="main-action">Save credentials</button>
+          <button class="danger" type="button" id="github-disable">Remove stored credentials</button>
+        </div>
+        <p role="status" id="github-status"></p>
+      </form>
+    </section>
+    <section id="import-panel" class="panel hidden">
+      <div class="heading">
+        <h2>Available captures</h2>
+        <div class="actions-group">
+          <select id="cfg-sort-sniffs" aria-label="Sort files">
+            <option value="name_asc">Sort: Name (A → Z)</option>
+            <option value="size_desc">Size: Largest first</option>
+            <option value="size_asc">Size: Smallest first</option>
+          </select>
+          <button onclick="loadLocalSniffs()">Refresh</button>
+          <button data-local data-require="owner" onclick="openCurrentSniffFolder()">Open folder</button>
+          <button class="main-action" onclick="parseAll(true, this)">Import new</button>
+          <button onclick="parseAll(false, this)">Reimport folder</button>
+        </div>
+      </div>
+      <div class="notice hidden" id="parse-summary-box" role="status">
+        <div id="parse-summary-stats"></div>
+        <details><summary>Import details</summary><div id="parse-summary-details" data-raw></div></details>
+      </div>
+<div id="parse-progress-box" class="hidden" style="background:#12151c; border:1px solid #2e7d32; border-radius:8px; padding:12px; margin-bottom:12px;">
+<div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:6px;">
+<span id="progress-text" style="color:#81c784; font-weight:bold;">Preparing import…</span>
+<div style="display:flex; align-items:center; gap:12px;">
+<span id="progress-counter" style="color:#f8b700; font-family:monospace;">0 / 0 (0%)</span>
+<button id="btn-cancel-parse" class="danger" style="padding:3px 10px; font-size:12px;" onclick="cancelParse(this)">Cancelar</button>
 </div>
-<div class="actions-group">
-
-
-<button id="btn-back-home" class="secondary hidden" onclick="showHome()" data-i18n="ui.t0061"></button>
-
-
-
-<button class="secondary" style="border-color:#f85149;color:#f85149;" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>window.location.href='/')">Cerrar Sesión</button>
-<button id="btn-owner-shutdown" class="danger" onclick="triggerSafeShutdown()" style="display:none;" data-i18n="ui.t0062"></button>
+</div>
+<div style="width:100%; height:14px; background:#222630; border-radius:7px; overflow:hidden;">
+<div id="progress-fill" style="width:0%; height:100%; background:linear-gradient(90deg, #2e7d32, #66bb6a); transition:width 0.3s ease;"></div>
 </div>
 </div>
+<div id="local-sniffs-list">Loading…</div>
+    </section>
 <div id="stats-panel" class="panel hidden" style="border-color: #4fc3f7; overflow:hidden;">
-<div id="live-telemetry-bar" style="margin-bottom:16px;background:#0d1117;border-bottom:1px solid #30363d;padding:10px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;font-size:12.5px;position:sticky;top:0;z-index:999;">
+<div id="live-telemetry-bar" data-require="admin" style="margin-bottom:16px;background:#0d1117;border-bottom:1px solid #30363d;padding:10px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;font-size:12.5px;position:sticky;top:0;z-index:999;">
   <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
     <div style="display:flex;justify-content:space-between;color:#8b949e;margin-bottom:5px;">
       <span>RAM: <strong id="g-ram-used" style="color:#e6edf3;">--</strong> GB</span>
@@ -134,8 +238,8 @@
 
   <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
     <div style="display:flex;justify-content:space-between;color:#8b949e;margin-bottom:5px;">
-      <span><span data-i18n="ui.g_threads"></span> <strong id="g-workers-active" style="color:#e6edf3;">0</strong></span>
-      <span><span data-i18n="ui.g_max"></span> <strong id="g-workers-max" style="color:#58a6ff;">--</strong></span>
+      <span>Hilos activos: <strong id="g-workers-active" style="color:#e6edf3;">0</strong></span>
+      <span>Máximo: <strong id="g-workers-max" style="color:#58a6ff;">--</strong></span>
     </div>
     <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
       <div id="bar-workers" style="height:100%;width:0%;background:linear-gradient(90deg,#d29922,#f0883e);transition:width .35s ease;"></div>
@@ -154,9 +258,9 @@
 
   <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
     <div style="display:flex;justify-content:space-between;gap:8px;color:#8b949e;margin-bottom:5px;flex-wrap:wrap;">
-      <span><span data-i18n="ui.g_parsed"></span> <strong id="g-sniffs-parsed" style="color:#3fb950;">--</strong></span>
-      <span id="g-partial-wrap" title="" data-i18n-title="ui.t0054" style="cursor:pointer;" onclick="showPartialErrorsModal()"><span data-i18n="ui.g_partial"></span> <strong id="g-sniffs-partial" style="color:#8b949e;">0</strong></span>
-      <span><span data-i18n="ui.g_unparsed"></span> <strong id="g-sniffs-unparsed" style="color:#d29922;">--</strong></span>
+      <span>Parseados: <strong id="g-sniffs-parsed" style="color:#3fb950;">--</strong></span>
+      <button id="g-partial-wrap" title="View captures with partial errors" style="cursor:pointer;" onclick="showPartialErrorsModal()">Errores parciales: <strong id="g-sniffs-partial" style="color:#8b949e;">0</strong></button>
+      <span>Sin parsear: <strong id="g-sniffs-unparsed" style="color:#d29922;">--</strong></span>
     </div>
     <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
       <div id="bar-sniffs" style="height:100%;width:0%;background:linear-gradient(90deg,#238636,#3fb950);transition:width .35s ease;"></div>
@@ -165,35 +269,35 @@
 </div>
 
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-<h3 style="margin:0; color:#4fc3f7;" data-i18n="ui.t0063"></h3>
+<h3 style="margin:0; color:#4fc3f7;">Packet statistics</h3>
 <div class="actions-group">
 
-        <button class="secondary" style="border-color:#58a6ff;color:#58a6ff;font-weight:bold;" onclick="window.location.href='/api/export-stats-html'" data-i18n="ui.t0064"></button>
-        <button class="secondary" onclick="loadGlobalStats()" data-i18n="ui.t0065"></button>
-<button class="secondary" onclick="document.getElementById('stats-panel').classList.add('hidden')" data-i18n="ui.t0035"></button>
+        <button class="secondary" data-require="admin" onclick="window.location.href='/api/export-stats-html'">Exportar Estadísticas (.html)</button>
+        <button class="secondary" onclick="loadGlobalStats()">Actualizar</button>
+
 </div>
 </div>
-<div id="stats-content" style="font-size:13px; color:#ccc;" data-i18n="ui.t0066"></div>
+<div id="stats-content" style="font-size:13px; color:#ccc;">Loading…</div>
 </div>
 
 <div id="duplicates-panel" class="panel hidden" style="border-color: #ff9800;">
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-<h3 style="margin:0; color:#ffb74d;" data-i18n="ui.t0067"></h3>
+<h3 style="margin:0; color:#ffb74d;">Compare captures</h3>
 <div class="actions-group">
-<button class="danger hidden" id="btn-delete-all-dups" onclick="deleteAllSuggestedDuplicates(this)" data-i18n="ui.t0068"></button>
-<button class="secondary" onclick="document.getElementById('duplicates-panel').classList.add('hidden')" data-i18n="ui.t0035"></button>
+
+
 </div>
 </div>
-<div id="duplicates-list" data-i18n="ui.t0069"></div>
+<div id="duplicates-list">Loading…</div>
 </div>
 
 <div id="programs-panel" class="panel hidden">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
     <div>
-      <h3 style="margin:0; color:#58a6ff;" data-i18n="ui.t0070">💻 <span data-i18n="ui.programs_title"></span></h3>
-      <div style="font-size:12px; color:#8b949e; margin-top:3px;" data-i18n="ui.t0071"></div>
+      <h3 style="margin:0; color:#58a6ff;">Programs</h3>
+      <div style="font-size:12px; color:#8b949e; margin-top:3px;">Utilidades recomendadas para captura, análisis y parseo de paquetes de World of Warcraft</div>
     </div>
-    <button class="secondary" onclick="document.getElementById('programs-panel').classList.add('hidden');" data-i18n="ui.t0035"></button>
+
   </div>
   <div id="programs-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:14px;"></div>
 </div>
@@ -202,1503 +306,67 @@
 <div id="analyze-panel" class="panel hidden">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
     <div>
-      <h3 style="margin:0; color:#f85149;" data-i18n="ui.t0072"></h3>
-      <div id="analyze-summary-sub" style="font-size:12px; color:#8b949e; margin-top:3px;" data-i18n="ui.t0073"></div>
+      <h3 style="margin:0; color:#f85149;">Inspect damaged captures</h3>
+      <div id="analyze-summary-sub" style="font-size:12px; color:#8b949e; margin-top:3px;">Haz clic en cualquier sniff para abrir el diagnóstico detallado, intentar repararlo o eliminarlo.</div>
     </div>
     <div class="actions-group">
-      <button type="button" class="secondary" onclick="loadAnalyzeSniffsPanel()" data-i18n="ui.t0074"></button>
-      <button type="button" class="secondary" onclick="document.getElementById('analyze-panel').classList.add('hidden');" data-i18n="ui.t0035"></button>
+      <button type="button" class="secondary" onclick="loadAnalyzeSniffsPanel()">Refrescar</button>
     </div>
   </div>
-  <div id="analyze-sniffs-list" class="sniff-list" style="max-height:560px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;" data-i18n="ui.t0075"></div>
+  <div id="analyze-sniffs-list" class="sniff-list" style="max-height:560px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Loading…</div>
 </div>
 <div id="junk-panel" class="panel hidden">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
     <div>
-      <h3 style="margin:0; color:#d29922;" data-i18n="ui.t0076"></h3>
-      <div id="junk-summary-sub" style="font-size:12px; color:#8b949e; margin-top:3px;" data-i18n="ui.t0077"></div>
+      <h3 style="margin:0; color:#d29922;">Review non-capture files</h3>
+      <div id="junk-summary-sub" style="font-size:12px; color:#8b949e; margin-top:3px;">Analizando archivos no-sniff en la carpeta de destino...</div>
     </div>
     <div class="actions-group">
-      <button type="button" class="secondary" onclick="loadJunkManager()" data-i18n="ui.t0074"></button>
-      <button type="button" id="btn-delete-all-junk" class="danger" disabled onclick="deleteAllJunkFromPanel(this)" data-i18n="ui.t0078"></button>
-      <button type="button" class="secondary" onclick="document.getElementById('junk-panel').classList.add('hidden');" data-i18n="ui.t0035"></button>
+      <button type="button" class="secondary" onclick="loadJunkManager()">Refrescar</button>
+      <button type="button" id="btn-delete-all-junk" class="danger" disabled onclick="deleteAllJunkFromPanel(this)">Quarantine selected files</button>
     </div>
   </div>
   <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:14px; align-items:start;">
-    <div id="junk-files-list" style="max-height:520px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;" data-i18n="ui.t0079"></div>
+    <div id="junk-files-list" style="max-height:520px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Loading…</div>
     <div style="background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <strong style="color:#58a6ff; font-size:13px;" data-i18n="ui.t0080"></strong>
+        <strong style="color:#58a6ff; font-size:13px;">Vista Previa del Contenido</strong>
         <span id="junk-preview-meta" style="font-family:monospace; font-size:11px; color:#8b949e;"></span>
       </div>
-      <div id="junk-preview-box" style="background:#0d1117; border:1px solid #21262d; border-radius:6px; padding:12px; min-height:220px; max-height:470px; overflow:auto; font-family:monospace; font-size:12px; color:#c9d1d9; white-space:pre-wrap; word-break:break-all;" data-i18n="ui.t0081"></div>
+      <div id="junk-preview-box" style="background:#0d1117; border:1px solid #21262d; border-radius:6px; padding:12px; min-height:220px; max-height:470px; overflow:auto; font-family:monospace; font-size:12px; color:#c9d1d9; white-space:pre-wrap; word-break:break-all;">Haz clic en cualquier archivo de la izquierda para inspeccionar su contenido antes de borrarlo.</div>
     </div>
   </div>
 </div>
-<div id="config-panel" class="panel hidden">
-<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-<h3 style="margin:0;" data-i18n="ui.t0082"></h3>
-<button class="secondary" style="font-size:12px;padding:4px 10px;" onclick="togglePrivacy()" id="privacy-btn" data-i18n="ui.t0083"></button>
-</div>
-<div class="config-grid">
-<div class="field"><label data-i18n="ui.t0084"></label><div class="input-group"><input type="text" id="cfg_wpp" readonly autocomplete="off" data-lpignore="true"><button class="secondary" onclick="pickFile('cfg_wpp')" data-i18n="ui.t0085"></button></div></div>
-<div class="field"><label data-i18n="ui.t0086"></label><div class="input-group"><input type="text" id="cfg_sniffs" readonly autocomplete="off" data-lpignore="true"><button class="secondary" onclick="pickFolder('cfg_sniffs')" data-i18n="ui.t0085"></button></div></div>
-<div class="field"><label data-i18n="ui.t0087"></label><div class="input-group"><input type="text" id="cfg_temp" readonly autocomplete="off" data-lpignore="true"><button class="secondary" onclick="pickFolder('cfg_temp')" data-i18n="ui.t0085"></button></div></div>
-<div class="field"><label data-i18n="ui.t0088"></label><input type="number" id="cfg_workers" min="1" value="8" style="width:100%; box-sizing:border-box;"></div>
-<div class="field"><label data-i18n="ui.t0089"></label><input type="number" id="cfg_ram" min="1" step="0.5" value="8" style="width:100%; box-sizing:border-box;"></div>
-<button onclick="saveSettings()" data-i18n="ui.t0090"></button>
-</div>
-<div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px; margin-bottom:10px;">
-<h3 style="margin:0;"><span data-i18n="ui.sniffs_avail"></span> <button class="secondary" style="font-size:12px;padding:4px 8px;margin-left:10px;" onclick="loadLocalSniffs()" data-i18n="ui.t0074"></button></h3>
-<div class="actions-group">
-<button onclick="parseAll(true, this)" data-i18n="ui.t0091"></button>
-<button class="secondary" onclick="parseAll(false, this)" data-i18n="ui.t0092"></button>
-</div>
-</div>
-<div id="parse-progress-box" class="hidden" style="background:#12151c; border:1px solid #2e7d32; border-radius:8px; padding:12px; margin-bottom:12px;">
-<div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:6px;">
-<span id="progress-text" style="color:#81c784; font-weight:bold;" data-i18n="ui.t0093"></span>
-<div style="display:flex; align-items:center; gap:12px;">
-<span id="progress-counter" style="color:#f8b700; font-family:monospace;">0 / 0 (0%)</span>
-<button id="btn-cancel-parse" class="danger" style="padding:3px 10px; font-size:12px;" onclick="cancelParse(this)" data-i18n="ui.t0094"></button>
-</div>
-</div>
-<div style="width:100%; height:14px; background:#222630; border-radius:7px; overflow:hidden;">
-<div id="progress-fill" style="width:0%; height:100%; background:linear-gradient(90deg, #2e7d32, #66bb6a); transition:width 0.3s ease;"></div>
-</div>
-</div>
-<div id="local-sniffs-list" data-i18n="ui.t0095"></div>
-</div>
-
-<div class="panel" style="padding:14px 18px; margin-bottom:18px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-        <div style="display:flex; align-items:center; gap:10px;">
-            <strong style="color:#f8b700; font-size:14px;" data-i18n="ui.t0096"></strong>
-            <button type="button" class="secondary" style="padding:3px 10px; font-size:12px;" onclick="addSearchRow('AND')" data-i18n="ui.t0097"></button>
-            <button type="button" class="secondary" style="padding:3px 10px; font-size:12px;" onclick="removeLastSearchRow()" data-i18n="ui.t0098"></button>
-        </div>
-        <div class="actions-group">
-            <select id="direction" onchange="runSearch()" style="padding:5px 10px; font-size:12px;">
-                <option value="" data-i18n="ui.t0110"></option>
-                <option value="ServerToClient" data-i18n="ui.t0111"></option>
-                <option value="ClientToServer" data-i18n="ui.t0112"></option>
-            </select>
-            <button type="button" class="secondary" style="padding:5px 12px; font-size:12px;" onclick="clearSearch()" data-i18n="ui.t0099"></button>
-        </div>
+  </main>
+  <div id="toast-container" aria-live="polite"></div>
+  <div id="graceful-shutdown-overlay" style="display:none" role="status">
+    <div class="sheet">
+      <h2 id="shutdown-modal-title">Finishing active imports</h2>
+      <ul id="shutdown-sniffs-list" data-raw></ul>
+      <p id="shutdown-modal-footer">The server will stop after active jobs finish.</p>
     </div>
-    <div id="search-rows-container" style="display:flex; flex-direction:column; gap:8px;"></div>
-    <input type="hidden" id="opcode" value="">
-    <input type="hidden" id="search" value="">
-</div>
-
-<div id="home-view">
-<h3 id="home-subtitle" style="color:#aaa; font-weight:normal; margin-top:0;" data-i18n="ui.t0100"></h3>
-<div class="exp-grid" id="exp-grid"></div>
-</div>
-
-<div id="explorer-view" class="hidden">
-<div id="patch-bar" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:15px;"></div>
-<div id="files-list-section">
-<div id="files-summary" style="color:#aaa; font-size:13px; margin-bottom:10px;"></div>
-<div id="parsed-files-list"></div>
-</div>
-<div id="packets-section" class="hidden">
-<div style="display:flex; justify-content:space-between; align-items:center; background:#1c2029; padding:10px 14px; border-radius:8px; margin-bottom:12px; border:1px solid #333a48;">
-<span id="selected-file-title" style="font-weight:bold; color:#f8b700;"></span>
-<div class="actions-group"><button id="btn-export-all-opcodes" style="padding:5px 12px; font-size:12px; background:#1565c0; color:#fff; border:none; border-radius:4px; cursor:pointer; margin-right:6px;" onclick="exportOpcodeSniffs('')" data-i18n="ui.t0101"></button><button id="btn-download-sniff" style="padding:5px 12px; font-size:12px; background:#2e7d32;" onclick="downloadCurrentSniff()" data-i18n="ui.t0102"></button><button class="secondary" style="padding:5px 12px; font-size:12px;" onclick="backToFilesList()" data-i18n="ui.t0103"></button></div>
-</div>
-<div id="results"></div>
-<div style="margin-top:20px;">
-<button onclick="prevPage()" data-i18n="ui.t0104"></button>
-<span id="page-info" style="margin:0 15px;" data-i18n="ui.t0105"></span>
-<button onclick="nextPage()" data-i18n="ui.t0106"></button>
-</div>
-</div>
-</div>
-<div id="toast-container"></div>
-
-<div id="graceful-shutdown-overlay" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.90);z-index:99999;align-items:center;justify-content:center;padding:20px;">
-  <div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:580px;width:100%;padding:24px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.65);">
-    <h3 id="shutdown-modal-title" style="margin:0 0 12px 0;font-size:18px;color:#f0883e;" data-i18n="ui.t0107"></h3>
-    <ul id="shutdown-sniffs-list" style="margin:0 0 16px 0;padding-left:20px;max-height:260px;overflow-y:auto;color:#c9d1d9;font-family:monospace;font-size:13px;line-height:1.6;">
-      <li data-i18n="ui.t0108"></li>
-    </ul>
-    <div id="shutdown-modal-footer" style="font-size:13px;color:#8b949e;" data-i18n="ui.t0109"></div>
   </div>
-</div>
-  <script src="/static/ai_guess/core.js?v=12"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12397.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12403.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12419.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12666.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12676.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12686.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12687.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12696.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12817.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12819.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12821.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12906.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12912.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12913.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12915.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12917.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12950.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12954.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_12958.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13449.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13451.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13459.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13460.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13468.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13469.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13506.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13525.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13550.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13551.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13568.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13608.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13609.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13615.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13661.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13797.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13805.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13817.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13878.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13910.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13963.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13967.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_13980.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14007.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14033.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14076.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14140.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14184.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14186.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14193.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14194.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14285.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14311.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14313.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14318.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14743.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14746.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14820.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14821.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14822.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14823.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14824.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14825.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14826.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14828.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14829.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14830.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14842.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14843.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14857.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14858.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14859.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14860.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14861.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14862.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14863.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14864.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14872.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14875.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14887.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14889.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14890.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14893.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14907.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14908.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14909.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14913.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/CMSG/OP_14943.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10003.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10005.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10006.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10014.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10015.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10038.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10039.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10051.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10057.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10058.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10071.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10074.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10075.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10076.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10077.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10082.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10093.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10094.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10096.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10113.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10115.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10116.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10132.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10171.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10173.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10175.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10178.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10253.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10254.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10266.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10289.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10317.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10376.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10379.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10380.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10510.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10521.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10552.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10555.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10570.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10576.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10683.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10686.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10689.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10696.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10718.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10720.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10725.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10735.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10743.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10897.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10902.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_10907.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11201.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11284.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11290.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11291.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11292.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11293.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11295.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11296.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11297.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11299.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11311.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11313.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11316.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11317.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11318.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11319.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11320.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11326.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11327.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11328.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11333.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11337.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11341.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11342.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11347.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11349.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11352.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11685.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11730.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11734.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11735.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11736.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11737.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11739.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11743.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11744.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11745.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11746.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11751.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11752.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11753.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11755.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11757.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11760.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11761.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11762.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11764.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11769.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11770.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11780.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11795.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11801.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11802.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11803.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11804.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11807.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_11819.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_12287.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_12315.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_12361.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_12366.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9586.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9588.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9591.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9592.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9619.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9625.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9634.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9643.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9644.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9648.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9659.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9669.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9670.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9674.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9681.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9697.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9718.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9719.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9720.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9721.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9722.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9750.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9751.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9758.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9765.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9777.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9778.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9779.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9782.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9797.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9801.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9842.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9852.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9889.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9890.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9893.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9896.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9897.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9900.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9907.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9915.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9916.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9936.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9940.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9952.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9955.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9977.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/OP_9979.js?v=24"></script>
-  <script src="/static/ai_guess/V3/48632/SMSG/SMSG_ATTACKER_STATE_UPDATE.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12397.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12403.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12636.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12639.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12666.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12686.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12687.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12696.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12822.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12885.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12886.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12912.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12913.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12915.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12917.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12927.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12928.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12950.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12954.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_12958.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13449.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13459.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13468.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13469.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13480.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13525.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13550.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13551.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13568.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13608.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13609.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13615.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13625.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13661.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13797.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13805.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13817.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13910.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13955.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13962.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13963.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13967.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_13980.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14007.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14076.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14140.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14184.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14186.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14193.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14194.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14285.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14288.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14311.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14315.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14318.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14820.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14821.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14822.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14823.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14824.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14825.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14826.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14828.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14829.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14830.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14843.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14857.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14858.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14859.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14860.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14861.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14862.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14863.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14864.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14875.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14887.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14888.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14889.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14890.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14893.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14896.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14907.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14909.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14913.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/CMSG/OP_14943.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10003.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10005.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10006.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10014.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10015.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10038.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10051.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10057.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10058.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10071.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10073.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10074.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10075.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10076.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10077.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10082.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10093.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10094.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10096.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10113.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10115.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10116.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10127.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10132.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10171.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10173.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10175.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10253.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10254.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10266.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10289.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10317.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10376.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10379.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10380.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10510.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10515.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10521.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10552.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10555.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10570.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10683.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10686.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10689.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10696.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10725.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10735.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10897.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10902.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_10907.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11182.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11201.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11283.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11284.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11290.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11291.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11292.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11293.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11295.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11296.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11297.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11299.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11311.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11313.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11316.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11317.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11318.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11319.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11320.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11323.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11326.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11327.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11328.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11329.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11333.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11337.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11341.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11342.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11347.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11349.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11352.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11730.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11734.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11735.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11736.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11737.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11739.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11743.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11744.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11745.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11746.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11751.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11752.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11753.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11755.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11757.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11760.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11761.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11762.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11764.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11769.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11770.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11795.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11801.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11802.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11803.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11804.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11807.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_11819.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_12287.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_12315.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_12361.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_12366.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9586.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9588.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9591.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9592.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9601.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9612.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9616.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9619.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9625.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9626.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9634.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9643.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9644.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9648.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9659.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9669.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9670.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9674.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9681.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9688.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9718.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9719.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9721.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9758.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9759.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9760.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9762.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9764.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9765.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9777.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9779.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9797.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9842.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9854.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9889.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9890.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9893.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9896.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9897.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9900.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9907.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9915.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9916.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9936.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9940.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9952.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9955.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9958.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9977.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9979.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/OP_9990.js?v=24"></script>
-  <script src="/static/ai_guess/V3/49345/SMSG/SMSG_ATTACKER_STATE_UPDATE.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/CMSG_LOG_DISCONNECT.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/MSG_MOVE_HEARTBEAT.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_1.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_10273.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_10501.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_10528.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_10561.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_10660.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_10721.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_10724.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_10912.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_11201.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_11585.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_11593.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_11701.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_11763.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_1363.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_1365.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_1367.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_13701.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_15629.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_16458.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_17681.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_17717.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_17723.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_17763.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_17821.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_17905.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_18441.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_19725.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_19761.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_19783.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_19787.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_19825.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_19875.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_19939.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_19949.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_2049.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_20544.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_2129.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_22528.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_2305.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_2308.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_2336.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_2404.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_2433.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_2496.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_25883.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_27951.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_27957.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_27967.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_27977.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_27989.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_28057.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_28133.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_2848.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_2852.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_2881.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_293.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_29965.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_3040.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_3361.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_3391.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_3407.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_3431.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_353.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_3573.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_385.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_449.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_480.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_484.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_75.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_805.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_8480.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_8545.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_8548.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_8640.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_865.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_8677.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_8736.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_8965.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_897.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_8997.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_9028.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_9092.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_9121.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_9188.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_9525.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_9553.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/CMSG/OP_961.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1024.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1104.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1105.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1125.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_11523.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_11565.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_11597.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_11605.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_11643.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_11667.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_11703.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_11707.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_11713.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_11747.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_11761.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1220.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1248.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1307.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1333.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1335.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1395.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1453.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1455.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1465.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1495.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1505.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1511.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1552.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1584.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1601.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1729.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1748.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1765.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_17689.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_17737.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_1780.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_17809.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_17843.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_17853.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_17863.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_17887.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_17889.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_17901.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_17903.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_17913.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19715.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19729.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19741.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19749.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19767.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19775.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19821.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19857.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19863.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19869.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19887.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19903.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19923.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_19943.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_25867.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_25901.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_25911.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_25915.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_25921.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_25947.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_25961.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_25969.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_25987.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_26061.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_26111.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_264.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_27945.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_27961.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_27993.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_27995.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_28011.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_28021.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_28035.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_28131.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_28151.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_28153.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3072.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3089.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3104.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3168.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3169.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3189.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3200.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3204.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3237.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3249.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3281.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3345.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3347.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3355.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3357.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3363.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3383.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3409.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3429.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3457.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3487.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3519.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3531.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3579.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3581.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3583.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3588.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3600.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3617.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3653.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3697.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3700.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3729.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3760.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3761.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3809.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_3829.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5124.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5157.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5172.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5201.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5217.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5332.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5333.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5360.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5365.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5632.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5685.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5792.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5841.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_5872.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7169.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7172.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7204.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7316.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7344.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7348.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7365.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7680.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7713.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7744.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7793.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7797.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7813.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7824.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7825.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7860.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7873.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_7925.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_9503.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_9541.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_9555.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_9567.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_9627.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_9661.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/OP_9701.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/SMSG_DB_REPLY.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/SMSG_ON_MONSTER_MOVE.js?v=24"></script>
-  <script src="/static/ai_guess/V4/15211/SMSG/SMSG_UPDATE_OBJECT.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1008.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1016.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1060.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1098.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1102.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1109.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_115.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1203.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1245.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1259.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1273.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1404.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1461.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1552.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1573.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1584.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1603.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1617.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1622.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1716.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1725.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1776.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_178.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1789.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_181.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1833.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_19.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_1973.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_2075.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_209.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_2104.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_2159.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_2175.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_2177.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_2204.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_222.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_2225.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_2268.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_2321.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_2374.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_2556.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_2557.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_277.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_304.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_3136.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_3180.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_3192.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_3213.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_3232.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_3291.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_3387.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_345.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_3455.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_3463.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_3488.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_3519.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_3520.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_3533.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_380.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_41.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_464.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_546.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_566.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_622.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_626.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_668.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_686.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_689.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_692.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_777.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_849.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_853.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/CMSG/OP_984.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_1122.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2050.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2083.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2088.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2089.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2097.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2113.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2119.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2120.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2122.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2130.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2134.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2136.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2140.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2148.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2163.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2169.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2176.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2186.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2190.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2192.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2200.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2220.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2221.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2235.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2237.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2250.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2257.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2285.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2313.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2317.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2322.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2328.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2329.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2332.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2353.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2370.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2378.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2385.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2409.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2423.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2442.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2447.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2450.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2462.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2483.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2495.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2496.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2497.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2503.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2517.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2537.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2543.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2548.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2576.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2595.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2596.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2597.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2639.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2642.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2646.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2662.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2671.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2677.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2681.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2688.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2689.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2716.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2729.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2732.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2734.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2788.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2801.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2804.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2833.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2856.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2878.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2895.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2905.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2933.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2942.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2955.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2959.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2968.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2992.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_2993.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3008.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3038.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3044.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3069.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3086.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3090.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3095.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3110.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3114.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3125.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3127.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3134.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3141.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3158.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3171.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3172.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3186.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3188.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3193.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3227.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3235.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3241.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3254.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3258.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3279.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3309.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3321.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3354.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3372.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3395.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3406.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3413.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3421.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3428.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3437.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3458.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3459.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3475.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3493.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3504.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3512.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3515.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3521.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3524.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3540.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3557.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3593.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3608.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3627.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3646.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3648.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3654.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3669.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3677.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3690.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3704.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3716.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3740.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3752.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3796.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3814.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3832.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3850.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3864.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3881.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3919.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3929.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3933.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3937.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3940.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3955.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_3978.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_4008.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_4010.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_4013.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/OP_4015.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_AURA_UPDATE.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_AURA_UPDATE_ALL.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_CHAT.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_GOSSIP_MESSAGE.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_GUILD_EVENT.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_GUILD_ROSTER.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_PHASE_SHIFT_CHANGE.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_QUERY_CREATURE_RESPONSE.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_QUERY_GAME_OBJECT_RESPONSE.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_QUERY_GUILD_INFO_RESPONSE.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_QUEST_COMPLETION_NPC_RESPONSE.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_QUEST_POI_QUERY_RESPONSE.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_SPELL_GO.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_SPELL_START.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16057/SMSG/SMSG_UPDATE_OBJECT.js?v=24"></script>
-  <script src="/static/ai_guess/V5/16357/SMSG/SMSG_PLAY_SPELL_VISUAL_KIT.js?v=24"></script>
-  <script src="/static/i18n/es.js?v=28"></script>
-  <script src="/static/i18n/en.js?v=28"></script>
-  <script src="/static/i18n/fr.js?v=28"></script>
-  <script src="/static/i18n/core.js?v=28"></script>
-  <script src="/static/modules/utils.js?v=3"></script>
-  <script src="/static/modules/explorer.js?v=6"></script>
-  <script src="/static/modules/config_import.js?v=3"></script>
-  <script src="/static/modules/stats_dups.js?v=3"></script>
-
-<script src="/static/modules/telemetry/gauges_and_shutdown.js?v=1"></script>
-  <script src="/static/modules/telemetry/stats_cards.js?v=3"></script>
-  <script src="/static/modules/telemetry/builds_table.js?v=1"></script>
-  <script src="/static/modules/telemetry/dups_batch.js?v=1"></script>
-  <script src="/static/duplicates_ui.js?v=2"></script>
-  <script src="/static/errors_modal.js?v=48"></script>
-<script id="owner-role-check">
-fetch("/api/auth/status").then(r=>r.json()).then(d=>{
-  const btn = document.getElementById("btn-owner-shutdown");
-  const _role = (d && d.user && d.user.role) ? d.user.role : (d && d.role); if (btn) btn.style.display = (_role === "owner") ? "inline-block" : "none";
-});
-</script><div id="profile-modal" style="display:none;position:fixed;inset:0;background:rgba(1,4,9,0.84);z-index:10002;align-items:center;justify-content:center;padding:20px;">
-  <div class="auth-box">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-      <h3 style="margin:0;color:#58a6ff;font-size:18px;" data-i18n="ui.t0039"></h3>
-      <button class="secondary" style="padding:4px 10px;" onclick="document.getElementById('profile-modal').style.display='none'" data-i18n="ui.t0035"></button>
-    </div>
-    <div id="prof-current-info" style="font-size:12.5px;color:#8b949e;margin-bottom:12px;"></div>
-    <input id="prof-cur-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="" data-i18n-placeholder="ui.t0008">
-    <input id="prof-new-email" class="auth-input" type="email" placeholder="" data-i18n-placeholder="ui.t0009">
-    <input id="prof-new-pass" class="auth-input" type="password" autocomplete="new-password" placeholder="" data-i18n-placeholder="ui.t0010">
-    <div id="prof-msg" style="display:none;font-size:12.5px;margin-bottom:10px;"></div>
-    <button onclick="submitProfileUpdate()" style="width:100%;padding:10px;background:#238636;border:1px solid #2ea043;color:#fff;font-weight:bold;border-radius:8px;cursor:pointer;" data-i18n="ui.t0040"></button>
-  </div>
-</div>
-<script id="navHamburgerLogic">
-let SEARCH_AUTH_USER = null;
-function closeNavHamburger() {
-  const m = document.getElementById("nav-hamburger-menu");
-  if (m) m.style.display = "none";
-}
-function openSearchProfileModal() {
-  const modal = document.getElementById("profile-modal");
-  if (!modal) { window.location.href = "/"; return; }
-  modal.style.display = "flex";
-  const info = document.getElementById("prof-current-info");
-  if (info && SEARCH_AUTH_USER) {
-    info.textContent = "Usuario: " + (SEARCH_AUTH_USER.username || "") + " | Rol: " + (SEARCH_AUTH_USER.role || "user").toUpperCase() + " | Correo actual: " + (SEARCH_AUTH_USER.email || "(sin correo)");
-  }
-  const msg = document.getElementById("prof-msg");
-  if (msg) msg.style.display = "none";
-}
-async function submitProfileUpdate() {
-  const msgEl = document.getElementById('prof-msg');
-  const res = await fetch('/api/auth/update-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ current_password: document.getElementById('prof-cur-pass').value, new_email: document.getElementById('prof-new-email').value, new_password: document.getElementById('prof-new-pass').value }) });
-  const d = await res.json();
-  msgEl.style.display = 'block';
-  if (!res.ok) { msgEl.style.color = '#f85149'; msgEl.textContent = d.detail || 'Error'; return; }
-  msgEl.style.color = '#3fb950'; msgEl.textContent = '¡Datos actualizados correctamente!';
-  document.getElementById('prof-cur-pass').value = ''; document.getElementById('prof-new-email').value = ''; document.getElementById('prof-new-pass').value = '';
-  initPortalAuth();
-}
-document.addEventListener("click", function(e) {
-  const wrap = document.getElementById("nav-hamburger-wrap");
-  const menu = document.getElementById("nav-hamburger-menu");
-  if (wrap && menu && !wrap.contains(e.target)) menu.style.display = "none";
-});
-fetch("/api/auth/status").then(r => r.json()).then(d => {
-  const u = (d && d.user) ? d.user : d;
-  SEARCH_AUTH_USER = u;
-  const adminItems = document.getElementById("nav-hamburger-admin-items");
-  if (adminItems && u && (u.role === "owner" || u.role === "admin")) {
-    adminItems.style.display = "block";
-  }
-});
-</script><script id="clearAutofilledUsername">
-window.addEventListener("load", () => {
-  setTimeout(() => {
-    const u = (typeof SEARCH_AUTH_USER !== "undefined" && SEARCH_AUTH_USER) ? SEARCH_AUTH_USER.username : "";
-    if (!u) return;
-    document.querySelectorAll('input[type="text"]').forEach(inp => {
-      if (inp.value === u && !new URLSearchParams(window.location.search).toString()) {
-        inp.value = "";
-      }
-    });
-  }, 120);
-});
-</script><script id="autoOpenViewParam">
-(function() {
-  const v = new URLSearchParams(window.location.search).get("view");
-  if (!v) return;
-  let tries = 0;
-  const timer = setInterval(() => {
-    tries++;
-    const _pp = document.getElementById("programs-panel"); if (_pp && v !== "programs") _pp.classList.add("hidden"); if (v === "config" && typeof toggleConfig === "function") {
-      clearInterval(timer);
-      toggleConfig();
-      const cp = document.getElementById("config-panel");
-      if (cp) cp.scrollIntoView({ behavior: "smooth" });
-    } else if (v === "programs") { clearInterval(timer); openHambSection("programs"); } else if (v === "stats" && typeof toggleStatsModal === "function") {
-      clearInterval(timer);
-      toggleStatsModal();
-    } else if (v === "duplicates" && typeof checkDuplicates === "function") {
-      clearInterval(timer);
-      checkDuplicates();
-    } else if (tries > 60) {
-      clearInterval(timer);
-    }
-  }, 50);
-})();
-</script><script id="statsExclusiveView">
-(function() {
-  let prevHomeDisplay = "";
-  let prevExplorerDisplay = "";
-
-  function isVisible(el) {
-    return !!(el && el.style.display !== "none" && getComputedStyle(el).display !== "none");
-  }
-
-  function getOuterSearchBox() {
-    const home = document.getElementById("home-view");
-    if (!home) return null;
-    // Localizar el nodo exacto con texto 'Sniff Search'
-    const label = Array.from(document.querySelectorAll("span, div, label, strong, b, h3, h4"))
-      .find(el => el.children.length === 0 && (el.textContent || "").trim() === "Sniff Search");
-    if (!label) return null;
-    // Subir hasta el contenedor hermano directo de #home-view
-    let box = label;
-    while (box.parentElement && !box.parentElement.contains(home)) {
-      box = box.parentElement;
-    }
-    return (box !== home && !box.contains(home)) ? box : null;
-  }
-
-  function syncPanelsVisibility() {
-      const curV = new URLSearchParams(window.location.search).get('view');
-      if (curV && curV !== 'search') {
-        const hv = document.getElementById('home-view');
-        const ev = document.getElementById('explorer-view');
-        if (hv) { hv.classList.add('hidden'); hv.style.setProperty('display', 'none', 'important'); }
-        if (ev) { ev.classList.add('hidden'); ev.style.setProperty('display', 'none', 'important'); }
-        return;
-      }
-    const stats = document.getElementById("stats-panel");
-    const config = document.getElementById("config-panel");
-    const dups = document.getElementById("duplicates-panel"); const prog = document.getElementById("programs-panel"); const jnk = document.getElementById("junk-panel"); const anyPanelOpen = isVisible(stats) || isVisible(config) || isVisible(dups) || isVisible(prog) || isVisible(jnk) || isVisible(document.getElementById("analyze-panel")) || isVisible(document.getElementById("notifications-panel")) || isVisible(document.getElementById("audit-panel"));
-
-    const home = document.getElementById("home-view");
-    const explorer = document.getElementById("explorer-view");
-    const searchBox = getOuterSearchBox();
-
-    if (anyPanelOpen) {
-      if (home && home.style.display !== "none") {
-        prevHomeDisplay = home.style.display || "block";
-        home.style.display = "none";
-      }
-      if (explorer && explorer.style.display !== "none") {
-        prevExplorerDisplay = explorer.style.display || "block";
-        explorer.style.display = "none";
-      }
-      if (searchBox) {
-        searchBox.style.setProperty("display", "none", "important");
-      }
-    } else {
-      if (searchBox) {
-        searchBox.style.removeProperty("display");
-      }
-      if (explorer && prevExplorerDisplay && prevExplorerDisplay !== "none") {
-        explorer.style.display = prevExplorerDisplay;
-        prevExplorerDisplay = "";
-      } else if (home && home.style.display === "none") {
-        home.style.display = prevHomeDisplay || "block";
-      }
-    }
-  }
-
-  window.addEventListener("DOMContentLoaded", () => {
-    ["stats-panel", "config-panel", "duplicates-panel", "programs-panel", "audit-panel", "junk-panel", "analyze-panel", "notifications-panel", "audit-panel"].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) {
-        new MutationObserver(syncPanelsVisibility).observe(el, { attributes: true, attributeFilter: ["style", "class"] });
-      }
-    });
-    syncPanelsVisibility();
-  });
-})();
-</script>
-<script>
-function openHambSection(section) {
-  const cfg = document.getElementById('config-panel');
-  const stats = document.getElementById('stats-panel');
-  const dups = document.getElementById('duplicates-panel');
-  const prog = document.getElementById('programs-panel');
-
-  if (section === 'config' || section === 'import') {
-    if (stats) stats.classList.add('hidden');
-    if (dups) dups.classList.add('hidden');
-    if (prog) prog.classList.add('hidden');
-    if (cfg && cfg.classList.contains('hidden') && typeof toggleConfig === 'function') {
-      toggleConfig();
-    } else if (cfg && typeof loadSettings === 'function') {
-      cfg.classList.remove('hidden');
-      loadSettings();
-    }
-    const target = (section === 'import')
-      ? (document.getElementById('local-sniffs-list') || cfg)
-      : cfg;
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  } else if (section === 'stats') {
-    if (cfg) cfg.classList.add('hidden');
-    if (dups) dups.classList.add('hidden');
-    if (prog) prog.classList.add('hidden');
-    if (stats && stats.classList.contains('hidden') && typeof toggleStatsModal === 'function') {
-      toggleStatsModal();
-    } else if (stats && typeof loadGlobalStats === 'function') {
-      stats.classList.remove('hidden');
-      loadGlobalStats();
-    }
-    if (stats) stats.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  } else if (section === 'dups') {
-    if (cfg) cfg.classList.add('hidden');
-    if (stats) stats.classList.add('hidden');
-    if (typeof checkDuplicates === 'function') checkDuplicates(); if (typeof syncPanelsVisibility === 'function') syncPanelsVisibility();
-    if (dups) dups.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-else if (section === 'programs') {
-    if (cfg) cfg.classList.add('hidden');
-    if (stats) stats.classList.add('hidden');
-    if (dups) dups.classList.add('hidden');
-    if (prog) {
-      prog.classList.remove('hidden');
-      prog.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-    if (typeof syncPanelsVisibility === 'function') syncPanelsVisibility();
-  }
-}
-</script>
-
-
-<script>
-window.addEventListener('DOMContentLoaded', () => {
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('view') === 'programs') {
-    setTimeout(() => {
-      if (typeof openHambSection === 'function') {
-        openHambSection('programs');
-      } else {
-        const p = document.getElementById('programs-panel');
-        if (p) p.classList.remove('hidden');
-      }
-    }, 150);
-  }
-});
-</script>
-
-
-<script>
-window.addEventListener('DOMContentLoaded', () => {
-  if (typeof window.checkDuplicates === 'function' && !window.checkDuplicates._wrappedExclusive) {
-    const _origCheckDups = window.checkDuplicates;
-    window.checkDuplicates = function() {
-      ['programs-panel', 'stats-panel', 'config-panel'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.classList.add('hidden');
-      });
-      const res = _origCheckDups.apply(this, arguments);
-      if (typeof syncPanelsVisibility === 'function') syncPanelsVisibility();
-      return res;
-    };
-    window.checkDuplicates._wrappedExclusive = true;
-  }
-});
-</script>
-  <script src="/static/junk_tool.js?v=4"></script>
-  <script src="/static/analyze_tool.js?v=4"></script>
-  <script src="/static/nav_menu.js"></script>
-  <script src="/static/programs_manager.js?v=13"></script>
-  <script src="/static/guest_guard.js?v=10"></script>
-
-  <script src="/static/notifications_manager.js?v=10"></script>
-  <script src="/static/config_tabs.js?v=5"></script>
-  <script src="/static/tools_tabs.js?v=9"></script>
-
-<script>
-async function openCurrentSniffFolder() {
-  const sub = (typeof window._currentLocalSubdir === 'string')
-    ? window._currentLocalSubdir
-    : (document.getElementById('local-sniffs-path')?.dataset?.subpath || '');
-  try {
-    const res = await fetch('/api/open-sniffs-folder', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ subpath: sub })
-    });
-    if (!res.ok && typeof showToast === 'function') {
-      showToast('No se pudo abrir la carpeta en el explorador.', 'error');
-    }
-  } catch (e) {}
-}
-</script>
-
-  
-  <script src="/static/audit_stats.js?v=9"></script>
-  <script>
-  (function() {
-    function activateDuplicatesTab() {
-      ['stats-panel', 'config-panel', 'programs-panel', 'junk-panel', 'analyze-panel', 'audit-panel', 'notifications-panel'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) { el.classList.add('hidden'); el.style.display = 'none'; }
-      });
-      const dp = document.getElementById('duplicates-panel');
-      if (dp) {
-        dp.classList.remove('hidden');
-        dp.style.display = '';
-      }
-      document.querySelectorAll('#tools-quick-tabs button').forEach(b => {
-        const isDups = b.id === 'btn-tooltab-dups';
-        b.style.background = isDups ? 'rgba(248,183,0,0.14)' : '#12151c';
-        b.style.borderColor = isDups ? '#f8b700' : '#30363d';
-        b.style.color = isDups ? '#f8b700' : '#8b949e';
-      });
-      if (typeof window.syncPanelsVisibility === 'function') window.syncPanelsVisibility();
-      try { window.history.replaceState(null, '', '/search?view=duplicates'); } catch (e) {}
-      if (typeof window.checkDuplicates === 'function') {
-        window.checkDuplicates();
-      }
-    }
-
-    window.addEventListener('DOMContentLoaded', () => {
-      if (typeof window.openHambSection === 'function' && !window.openHambSection._dupsTabFixed) {
-        const origOpen = window.openHambSection;
-        window.openHambSection = function(section) {
-          if (section === 'dups' || section === 'duplicates') {
-            activateDuplicatesTab();
-            return;
-          }
-          const dp = document.getElementById('duplicates-panel');
-          if (dp) { dp.classList.add('hidden'); dp.style.display = 'none'; }
-          return origOpen.apply(this, arguments);
-        };
-        window.openHambSection._dupsTabFixed = true;
-      }
-
-      const dupsBtn = document.getElementById('btn-tooltab-dups');
-      if (dupsBtn) {
-        dupsBtn.onclick = (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          activateDuplicatesTab();
-        };
-      }
-    });
-  })();
-  </script>
-  <script>
-  window.addEventListener('load', function() {
-    var v = new URLSearchParams(window.location.search).get('view');
-    if (v === 'audit') {
-      document.documentElement.classList.remove('wpp-direct-view');
-      var st = document.getElementById('wpp-direct-view-style');
-      if (st) st.remove();
-      if (typeof window.switchWppSection === 'function') {
-        window.switchWppSection('audit');
-      } else if (typeof window.loadServerAuditStats === 'function') {
-        window.loadServerAuditStats();
-      }
-    }
-  });
-  </script>
+  <script src="/static/i18n/es.js?v=26"></script>
+  <script src="/static/i18n/en.js?v=26"></script>
+  <script src="/static/i18n/fr.js?v=26"></script>
+  <script src="/static/i18n/core.js?v=26"></script>
+  <script src="/static/portal.js"></script>
+  <script src="/static/ai_guess/core.js?v=14"></script>
+  <script src="/static/modules/utils.js?v=26"></script>
+  <script src="/static/modules/explorer.js?v=26"></script>
+  <script src="/static/modules/stats_dups.js?v=26"></script>
+  <script src="/static/config_tabs.js?v=26"></script>
+  <script src="/static/modules/config_import.js?v=26"></script>
+  <script src="/static/modules/telemetry/gauges_and_shutdown.js?v=26"></script>
+  <script src="/static/modules/telemetry/stats_cards.js?v=26"></script>
+  <script src="/static/modules/telemetry/builds_table.js?v=26"></script>
+  <script src="/static/modules/telemetry/dups_batch.js?v=26"></script>
+  <script src="/static/errors_modal.js?v=42"></script>
+  <script src="/static/junk_tool.js?v=2"></script>
+  <script src="/static/analyze_tool.js?v=2"></script>
+  <script src="/static/programs_manager.js?v=12"></script>
+  <script src="/static/notifications_manager.js?v=11"></script>
+  <script src="/static/audit_stats.js?v=3"></script>
+  <script src="/static/tools_tabs.js?v=7"></script>
 </body>
 </html>
-
-
-
-

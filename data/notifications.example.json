@@ -1,10 +1,10 @@
 {
   "events": {
-    "on_upload": true,
-    "auto_parse_on_upload": true,
-    "on_parse_start": true,
-    "on_parse_done": true,
-    "on_parse_error": true,
+    "on_upload": false,
+    "auto_parse_on_upload": false,
+    "on_parse_start": false,
+    "on_parse_done": false,
+    "on_parse_error": false,
     "on_cleanup": false
   },
   "telegram": {

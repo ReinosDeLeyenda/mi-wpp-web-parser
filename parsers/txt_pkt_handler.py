@@ -5,6 +5,7 @@ import re
 import os
 from fastapi import HTTPException
 from database import get_db, DB_WRITE_LOCK
+from parsers.versions import HEADER_CHARS, read_sniff_header
 
 IGNORED_OPCODES = {
     "SMSG_ON_MONSTER_MOVE", "SMSG_MOVE_UPDATE", "CMSG_MOVE_HEARTBEAT",
@@ -14,10 +15,11 @@ IGNORED_OPCODES = {
 }
 
 HEADER_REGEX = re.compile(
-    r"^(ServerToClient|ClientToServer):\s+(\S+)\s+\((0x[0-9A-Fa-f]+)\).*?Time:\s+([\d/:\.\s]+)\s+Number:\s+(\d+)"
+    r"^(ServerToClient|ClientToServer):\s+(\S+)\s+\((0x[0-9A-Fa-f]+)\).*?Time:\s+(\d[\d/:.\s]{0,63})\s+Number:\s+(\d{1,20})\b"
 )
 ENTITY_REGEX = re.compile(
-    r"\b(SpellID|Spell|Entry|QuestID|Quest|ItemID|Item|MapID|Map|AreaID|Area|Creature|GameObject)\b[:\s=]+(\d{1,8})\b",
+    r"\b(Spell|Entry|Quest|Item|Map|Area|Creature|GameObject|LFGDungeon|Battleground|"
+    r"PageText|NpcText|Gossip|Zone|Phase|Player|Achievement)(?:ID)?\b[:\s=]+(\d{1,20})\b",
     re.IGNORECASE
 )
 WPP_SUMMARY_REGEX = re.compile(
@@ -47,24 +49,15 @@ def record_wpp_stat(db_filename: str, status: str, error_msg: str = "", out_log:
 
 def _is_raw_hexdump(txt_path: str) -> bool:
     try:
-        with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
-            sample = "".join(f.readline() for _ in range(30))
-        return "| 00 01 02 03 04 05 06 07" in sample
+        return any("| 00 01 02 03 04 05 06 07" in line for line in read_sniff_header(txt_path, 30))
     except Exception:
         return False
 
 def is_valid_wpp_txt(txt_path: str) -> bool:
     try:
-        with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
-            for _ in range(120):
-                line = f.readline()
-                if not line:
-                    break
-                if HEADER_REGEX.match(line):
-                    return True
+        return any(HEADER_REGEX.match(line) for line in read_sniff_header(txt_path, 120))
     except Exception:
-        pass
-    return False
+        return False
 
 def _run_wpp_safe(cmd, force_no_timeout: bool = False):
     pkt_f = cmd[-1]
@@ -73,7 +66,7 @@ def _run_wpp_safe(cmd, force_no_timeout: bool = False):
     wpp_cwd = os.path.dirname(os.path.abspath(cmd[0])) if cmd and cmd[0] else None
     return subprocess.run(cmd, cwd=wpp_cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=dyn_to)
 
-def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str, force_no_timeout: bool = False) -> str:
+def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str, force_no_timeout: bool = False, *, strict: bool = False) -> str:
     if not wpp_path or not os.path.isfile(wpp_path):
         raise HTTPException(status_code=400, detail=f"WowPacketParser.exe no encontrado en: {wpp_path}")
 
@@ -89,6 +82,7 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str, force_no_
 
     expected_txt = f"{os.path.splitext(pkt_path)[0]}_parsed.txt"
     res = _run_wpp_safe([wpp_path, "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", os.path.abspath(pkt_path)], force_no_timeout=force_no_timeout)
+    exit_code = res.returncode
     out_log = (res.stdout or "") + "\n" + (res.stderr or "")
 
     if "No packets parsed" in out_log:
@@ -113,14 +107,16 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str, force_no_
             if os.path.isfile(expected_txt):
                 os.remove(expected_txt)
             r2 = subprocess.run([wpp_path, "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", f"--ClientBuild={build_try}", os.path.abspath(pkt_path)], cwd=os.path.dirname(os.path.abspath(wpp_path)), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+            exit_code = r2.returncode
             out_log = (r2.stdout or "") + "\n" + (r2.stderr or "")
 
         if not os.path.isfile(expected_txt) and build_try:
             r3 = subprocess.run([wpp_path, "--DumpFormat=1", "--SQLOutputFlag=0", "--DBEnabled=false", "--StatsOutput=false", "--SniffType=Bin", f"--ClientBuild={build_try}", os.path.abspath(pkt_path)], cwd=os.path.dirname(os.path.abspath(wpp_path)), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+            exit_code = r3.returncode
             out_log = (r3.stdout or "") + "\n" + (r3.stderr or "")
 
     if "SniffFile.cs" in out_log and not os.path.isfile(expected_txt):
-        register_corrupt_sniff(db_filename.split(" -> ", 1)[0], "PKT truncado en SniffFile.cs")
+        register_corrupt_sniff(db_filename, "PKT truncado en SniffFile.cs")
         raise HTTPException(status_code=422, detail="Archivo .pkt corrupto o truncado.")
     if not os.path.isfile(expected_txt):
         err_lines = [l.strip() for l in out_log.splitlines() if l.strip() and not l.startswith("Loading module")]
@@ -129,24 +125,33 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str, force_no_
         record_wpp_stat(db_filename, "error", reason, out_log)
         raise HTTPException(status_code=500, detail=f"{os.path.basename(pkt_path)}: {reason}")
 
+    summary = WPP_SUMMARY_REGEX.search(out_log)
+    if strict and (exit_code != 0 or (summary and any(int(n) for n in summary.groups()[1:4]))):
+        raise HTTPException(422, "Incomplete decoder result. Source retained.")
     record_wpp_stat(db_filename, "ok", "", out_log)
     return expected_txt
 
-def read_packets_from_txt(txt_path: str) -> list:
-    packets_list, cur, lines = [], None, []
-    with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            m = HEADER_REGEX.match(line)
+def iter_packets_from_txt(txt_path: str):
+    cur, lines, length = None, [], 0
+    max_chars = 32 * 1024 ** 2
+    with open(txt_path, "r", encoding="utf-8-sig", errors="replace") as f:
+        while line := f.readline(max_chars + 1):
+            if len(line) > max_chars:
+                raise HTTPException(413, "Decoded line exceeds the packet limit.")
+            m = HEADER_REGEX.match(line) if len(line) <= HEADER_CHARS else None
             if m:
+                length = 0
                 if cur:
-                    packets_list.append({**cur, "payload": "\n".join(lines).strip()})
+                    yield {**cur, "payload": "\n".join(lines).strip()}
                 pdir, pop, phex, pts, pnum = m.groups()
                 if pop in IGNORED_OPCODES:
                     cur, lines = None, []
                 else:
                     cur, lines = {"id": int(pnum), "packet_number": int(pnum), "direction": pdir, "opcode": pop, "opcode_hex": phex, "timestamp": pts.strip()}, []
             elif cur is not None:
+                length += len(line)
+                if length > max_chars:
+                    raise HTTPException(413, "Decoded text packet exceeds the size limit.")
                 lines.append(line.rstrip())
         if cur:
-            packets_list.append({**cur, "payload": "\n".join(lines).strip()})
-    return packets_list
+            yield {**cur, "payload": "\n".join(lines).strip()}

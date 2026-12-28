@@ -1,44 +1,31 @@
-﻿from audit_logger import log_audit_event
+﻿from routers.library import library_change
+from audit_logger import log_audit_event
 from routers import auth_routes
 import re, os, time, shutil, threading
+import tempfile
+from paths import within_root
 from collections import deque
+from contextlib import closing, ExitStack
+from routers.junk_cleaner import CLEANUP_LOCK, quarantine, restore_file, RestoreRequest, check_quarantined_copy
+from routers.search_routes import recheck_duplicate, verify_duplicate_deletion
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from database import get_db, load_config, get_unsupported_builds, mark_build_unsupported, get_previously_failed_files
 from parser_engine import (
     SNIFF_EXTS, ARCHIVE_EXTS, ON_DEMAND_CACHE, PARSE_PROGRESS,
-    inspect_archive_contents, process_single_entry, extract_sniffs_from_archive, mp_worker_process_entry,
+    inspect_archive_contents, process_single_entry, extract_sniffs_from_archive, choose_archive_member, mp_worker_process_entry,
 )
 from routers.telemetry import (
-    telemetry_router, ACTIVE_BATCH_FILES, ACTIVE_BATCH_LOCK, SHUTDOWN_FLAG, cleanup_orphan_temps,
+    telemetry_router, ACTIVE_BATCH_FILES, ACTIVE_BATCH_LOCK, SHUTDOWN_FLAG, cleanup_orphan_temps, _library_stats,
 )
 
 router = APIRouter()
 router.include_router(telemetry_router)
 CANCEL_REQUESTED = False
-
-def detect_sniff_format_label(rel_path: str, status_str: str = "") -> str:
-    if status_str.startswith("OK:"):
-        _ps = status_str.split(":")
-        if len(_ps) >= 3 and _ps[2]:
-            return _ps[2]
-    low = (rel_path or "").lower()
-    if ".awps" in low:
-        return "AWPS"
-    if ".sqlite" in low or ".db" in low:
-        return "SQLITE"
-    if ".bin" in low:
-        return "BIN"
-    if ".txt" in low:
-        return "TXT"
-    if ".pkt" in low:
-        return "PKT"
-    return "PKT/ARCH"
-
 
 def _is_cancelled() -> bool:
     return CANCEL_REQUESTED or SHUTDOWN_FLAG["requested"]
@@ -63,7 +50,8 @@ def list_local_sniffs(subpath: str = Query("")):
     sniffs_dir = cfg["sniffs_dir"]
     if not sniffs_dir or not os.path.exists(sniffs_dir):
         return {"error": f"No se puede acceder a la ruta: {sniffs_dir}", "folders": [], "files": []}
-    target_dir = os.path.normpath(os.path.join(sniffs_dir, subpath)) if subpath else os.path.normpath(sniffs_dir)
+    sniffs_dir = within_root(sniffs_dir, "", allow_root=True)
+    target_dir = within_root(sniffs_dir, subpath, allow_root=True)
     if not os.path.isdir(target_dir):
         return {"error": f"Subcarpeta no valida: {target_dir}", "folders": [], "files": []}
 
@@ -75,6 +63,8 @@ def list_local_sniffs(subpath: str = Query("")):
 
     folders, files = [], []
     for entry in sorted(os.scandir(target_dir), key=lambda e: e.name.lower()):
+        if entry.is_symlink() or entry.name == ".wpp-quarantine":
+            continue
         rel_path = os.path.relpath(entry.path, sniffs_dir)
         if entry.is_dir():
             sub_cnt, imp_cnt, extra_in_archives = 0, 0, 0
@@ -103,16 +93,18 @@ def list_local_sniffs(subpath: str = Query("")):
         elif entry.is_file() and entry.name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in entry.name.lower():
             is_arch = entry.name.lower().endswith(ARCHIVE_EXTS)
             info = imported.get(rel_path)
+            size = entry.stat().st_size
             files.append({
                 "name": entry.name, "filename": rel_path, "is_archive": is_arch,
                 "archive_summary": inspect_archive_contents(entry.path) if is_arch else "",
-                "size_mb": round(entry.stat().st_size / (1024 * 1024), 2),
+                "size_bytes": size, "size_mb": round(size / (1024 * 1024), 2),
                 "imported": rel_path in imported_bases, "file_id": info["id"] if info else None,
                 "expansion": info["expansion"] if info else "all",
             })
     return {"current_subpath": subpath, "folders": folders, "files": files}
 
 @router.post("/api/parse")
+@library_change()
 def parse_sniff(filename: str = Query(...)):
     cfg = load_config()
     t0 = datetime.now()
@@ -124,6 +116,7 @@ def parse_sniff(filename: str = Query(...)):
     finally:
         with ACTIVE_BATCH_LOCK:
             ACTIVE_BATCH_FILES.discard(filename)
+        _library_stats.cache_clear()
         cleanup_orphan_temps(cfg["temp_dir"])
     elapsed = round((datetime.now() - t0).total_seconds(), 2)
     print(f"\033[92m<<< FIN indexado: {filename} ({count:,} pkts en {elapsed:.2f}s)\033[0m", flush=True)
@@ -147,6 +140,7 @@ def detect_sniff_format_label(rel_path: str, status_str: str = "") -> str:
     return "PKT/ARCH"
 
 @router.post("/api/parse-selected")
+@library_change()
 def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(True)):
     global CANCEL_REQUESTED
     if PARSE_PROGRESS.get("active"):
@@ -154,18 +148,18 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
     CANCEL_REQUESTED = False
 
     cfg = load_config()
-    if not cfg.get("wpp_path") or not os.path.isfile(cfg["wpp_path"]):
-        raise HTTPException(status_code=400, detail=f"Ejecutable WowPacketParser.exe no encontrado en: {cfg.get('wpp_path')}")
+    os.makedirs(cfg["temp_dir"], exist_ok=True)
 
     cleanup_orphan_temps(cfg.get("temp_dir", ""), max_age_sec=60)
-    base_dir = os.path.normpath(cfg["sniffs_dir"])
+    base_dir = within_root(cfg["sniffs_dir"], "", allow_root=True)
     files = []
     for rel in req.paths:
-        ft = os.path.normpath(os.path.join(base_dir, rel))
+        ft = within_root(base_dir, rel, allow_root=True)
         if os.path.isfile(ft) and ft.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in ft.lower():
             files.append(os.path.relpath(ft, base_dir))
         elif os.path.isdir(ft):
-            for r, _, fs in os.walk(ft):
+            for r, dirs, fs in os.walk(ft):
+                dirs[:] = [d for d in dirs if d != ".wpp-quarantine"]
                 for f in sorted(fs):
                     if f.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in f.lower():
                         files.append(os.path.relpath(os.path.join(r, f), base_dir))
@@ -180,9 +174,14 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
     skipped_count = 0
     if skip_existing:
         conn = get_db()
-        imported = {r["filename"] for r in conn.execute("SELECT filename FROM sniff_files").fetchall()}
+        rows = conn.execute("""
+            SELECT f.filename, COALESCE(m.full_text, 0) AS full_text FROM sniff_files f
+            LEFT JOIN index_metadata m ON m.file_id=f.id
+        """).fetchall()
         conn.close()
-        imported_bases = imported | {k.split(sep, 1)[0] for k in imported if sep in k}
+        imported_bases = {r["filename"].split(sep, 1)[0] for r in rows}
+        if cfg.get("full_text_index"):
+            imported_bases.difference_update(r["filename"].split(sep, 1)[0] for r in rows if not r["full_text"])
         failed_prev = get_previously_failed_files()
         failed_bases = failed_prev | {k.split(sep, 1)[0] for k in failed_prev if sep in k}
 
@@ -198,7 +197,7 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
         unique_files = pending
 
     t0 = datetime.now()
-    workers = max(1, int(cfg.get("workers", 8)))
+    workers = min(61 if os.name == "nt" else 256, max(1, int(cfg.get("workers", 8))))
     max_ram_gb = max(1.0, float(cfg.get("max_ram_gb", 8.0)))
 
     file_sizes_map = {rp: (os.path.getsize(os.path.join(base_dir, rp)) if os.path.isfile(os.path.join(base_dir, rp)) else 0) for rp in unique_files}
@@ -231,7 +230,7 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                 est_temp = max(120 * 1024 * 1024, int(c_bytes * 48))
                 raw_items.append((rp, c_bytes, est_temp))
 
-        sorted_desc = sorted(raw_items, key=lambda x: x[1], reverse=False)
+        sorted_desc = sorted(raw_items, key=lambda x: x[1], reverse=True)
         mid_idx = max(1, len(sorted_desc) // 3)
         big_q = deque(sorted_desc[:mid_idx])
         small_q = deque(sorted_desc[mid_idx:])
@@ -262,6 +261,10 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                     break
 
                 while len(active_futures) < workers and pending_q and not _is_cancelled():
+                    if active_futures:
+                        from routers.ram_utils import get_process_ram_gb
+                        if get_process_ram_gb() >= max_ram_gb:
+                            break
                     avail = get_available_temp_bytes()
                     chosen_idx = None
                     for idx, (_rp, _cb, _est) in enumerate(pending_q):
@@ -319,7 +322,7 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                             b_tag = extract_build_tag(rp)
                             if b_tag and b_tag.isdigit() and int(b_tag) >= 40000:
                                 build_fail_counts[b_tag] = build_fail_counts.get(b_tag, 0) + 1
-                                if build_fail_counts[b_tag] >= 5 and b_tag not in ignored_builds:
+                                if level_tag == "WARNING" and build_fail_counts[b_tag] >= 5 and b_tag not in ignored_builds:
                                     ignored_builds.add(b_tag)
                                     mark_build_unsupported(b_tag, cfg["wpp_path"])
                                     print(f">>> [AUTO-OMITIR] Build {b_tag} fallo 5 veces. Guardada en memoria hasta que actualices WPP.", flush=True)
@@ -347,6 +350,7 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
     finally:
         with ACTIVE_BATCH_LOCK:
             ACTIVE_BATCH_FILES.clear()
+        _library_stats.cache_clear()
         PARSE_PROGRESS["active"] = False
         CANCEL_REQUESTED = False
 
@@ -366,21 +370,32 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
     }
 
 @router.post("/api/parse-all")
+@library_change()
 def parse_all_sniffs(only_new: bool = Query(True), subpath: str = Query("")):
     cfg = load_config()
-    target_dir = os.path.normpath(os.path.join(cfg["sniffs_dir"], subpath)) if subpath else os.path.normpath(cfg["sniffs_dir"])
-    conn = get_db()
-    imported = {r["filename"] for r in conn.execute("SELECT filename FROM sniff_files").fetchall()}
-    conn.close()
-    sep = " -" + chr(62) + " "
-    imported_bases = imported | {k.split(sep, 1)[0] for k in imported if sep in k}
+    sniffs_dir = within_root(cfg["sniffs_dir"], "", allow_root=True)
+    target_dir = within_root(sniffs_dir, subpath, allow_root=True)
+    if not os.path.isdir(target_dir):
+        raise HTTPException(404, "Capture directory unavailable.")
     cands = [
-        os.path.relpath(e.path, cfg["sniffs_dir"])
+        os.path.relpath(e.path, sniffs_dir)
         for e in sorted(os.scandir(target_dir), key=lambda x: x.name.lower())
         if e.is_file() and e.name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and "wowsql" not in e.name.lower()
-        and not (only_new and os.path.relpath(e.path, cfg["sniffs_dir"]) in imported_bases)
+        and not e.is_symlink()
     ]
     return parse_selected_items(BatchParseRequest(paths=cands), skip_existing=only_new)
+
+class ExtractedDownload(FileResponse):
+    def __init__(self, member, directory):
+        self.directory = directory
+        super().__init__(path=member, filename=os.path.basename(member), media_type="application/octet-stream")
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            shutil.rmtree(self.directory, ignore_errors=True)
+
 
 @router.get("/api/download/{file_id}")
 def download_sniff_file(file_id: int, request: Request):
@@ -395,21 +410,24 @@ def download_sniff_file(file_id: int, request: Request):
     cfg = load_config()
     sep = " -" + chr(62) + " "
     arch_rel, inner_name = db_filename.split(sep, 1) if sep in db_filename else (db_filename, None)
-    src_path = os.path.abspath(os.path.join(cfg["sniffs_dir"], arch_rel))
+    src_path = within_root(cfg["sniffs_dir"], arch_rel)
     if not os.path.isfile(src_path):
-        raise HTTPException(status_code=404, detail=f"No encontrado: {src_path}")
+        raise HTTPException(status_code=404, detail="Capture unavailable.")
     if not inner_name:
         return FileResponse(path=src_path, filename=os.path.basename(src_path), media_type="application/octet-stream")
-    dl_dir = os.path.abspath(os.path.join(cfg["temp_dir"], f"dl_{file_id}"))
-    shutil.rmtree(dl_dir, ignore_errors=True)
-    os.makedirs(dl_dir, exist_ok=True)
-    extracted = extract_sniffs_from_archive(src_path, dl_dir)
-    chosen = next((x for x in extracted if os.path.basename(x) == inner_name), extracted[0] if extracted else None)
-    if not chosen:
-        raise HTTPException(status_code=404, detail="No se pudo extraer el archivo interno.")
-    return FileResponse(path=chosen, filename=os.path.basename(chosen), media_type="application/octet-stream")
+    os.makedirs(cfg["temp_dir"], exist_ok=True)
+    dl_dir = tempfile.mkdtemp(prefix="download_", dir=cfg["temp_dir"])
+    try:
+        extracted = extract_sniffs_from_archive(src_path, dl_dir)
+        chosen = choose_archive_member(extracted, dl_dir, inner_name)
+        return ExtractedDownload(chosen, dl_dir)
+    except Exception:
+        shutil.rmtree(dl_dir, ignore_errors=True)
+        raise
+
 
 @router.delete("/api/files/{file_id}")
+@library_change()
 def delete_sniff_file(file_id: int):
     ON_DEMAND_CACHE.pop(file_id, None)
     conn = get_db()
@@ -417,11 +435,12 @@ def delete_sniff_file(file_id: int):
     conn.execute("DELETE FROM file_entities WHERE file_id = ?", (file_id,))
     conn.execute("DELETE FROM sniff_files WHERE id = ?", (file_id,))
     conn.commit()
-    conn.execute("VACUUM")
+    _library_stats.cache_clear()
     conn.close()
     return {"status": "ok"}
 
 @router.patch("/api/files/{file_id}/expansion")
+@library_change()
 def update_file_expansion(file_id: int, expansion: str = Query(...)):
     conn = get_db()
     conn.execute("UPDATE sniff_files SET expansion = ? WHERE id = ?", (expansion, file_id))
@@ -435,43 +454,31 @@ class BatchDeleteRequest(BaseModel):
     delete_disk_files: bool = False
 
 @router.post("/api/delete-files-batch")
+@library_change()
 def delete_sniff_files_batch(req: BatchDeleteRequest):
-    if not req.file_ids or (not req.delete_db and not req.delete_disk_files):
-        return {"deleted": 0, "disk_deleted": 0}
-
-    cfg = load_config()
-    sdir = cfg.get("sniffs_dir", "")
-    sep = " -" + chr(62) + " "
-    conn = get_db()
-    conn.execute("PRAGMA busy_timeout = 30000")
-
-    placeholders = ",".join("?" for _ in req.file_ids)
-    rows = conn.execute(f"SELECT id, filename FROM sniff_files WHERE id IN ({placeholders})", req.file_ids).fetchall()
-
-    disk_deleted = 0
-    if req.delete_disk_files and sdir and os.path.isdir(sdir):
-        for r in rows:
-            fn = r["filename"] or ""
-            if sep in fn:
-                continue
-            full_p = os.path.join(sdir, fn)
-            if os.path.isfile(full_p):
-                try:
-                    os.remove(full_p)
-                    disk_deleted += 1
-                except Exception:
-                    pass
-
-    db_deleted = 0
-    if req.delete_db:
-        for fid in req.file_ids:
-            ON_DEMAND_CACHE.pop(fid, None)
-        conn.execute(f"DELETE FROM file_opcodes WHERE file_id IN ({placeholders})", req.file_ids)
-        conn.execute(f"DELETE FROM file_entities WHERE file_id IN ({placeholders})", req.file_ids)
-        conn.execute(f"DELETE FROM sniff_files WHERE id IN ({placeholders})", req.file_ids)
-        db_deleted = len(rows)
-
-    conn.commit()
-    conn.close()
-    return {"deleted": db_deleted, "disk_deleted": disk_deleted}
-
+    if not req.delete_db:
+        raise HTTPException(400, "Duplicate cleanup requires removing the selected index entries.")
+    removed = []
+    with CLEANUP_LOCK, ExitStack() as rollback:
+        root = load_config()["sniffs_dir"]
+        confirmed = verify_duplicate_deletion(req.file_ids)
+        with closing(get_db()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            for fid, verification in confirmed.items():
+                name = verification[0]
+                if not conn.execute("SELECT 1 FROM sniff_files WHERE id=? AND filename=?", (fid, name)).fetchone():
+                    raise HTTPException(409, "The index changed. Refresh duplicates.")
+                recheck_duplicate(root, verification)
+                if req.delete_disk_files:
+                    token = quarantine(root, name)
+                    rollback.callback(restore_file, RestoreRequest(id=token))
+                    check_quarantined_copy(root, token, verification)
+                    removed.append(token)
+                ON_DEMAND_CACHE.pop(fid, None)
+                for table in ("file_opcodes", "file_entities"):
+                    conn.execute(f"DELETE FROM {table} WHERE file_id=?", (fid,))
+                conn.execute("DELETE FROM sniff_files WHERE id=?", (fid,))
+                conn.execute("DELETE FROM parse_stats WHERE filename=?", (name,))
+        rollback.pop_all()
+        _library_stats.cache_clear()
+    return {"deleted": len(confirmed), "disk_deleted": 0, "quarantined": removed}

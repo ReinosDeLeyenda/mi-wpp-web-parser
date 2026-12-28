@@ -1,19 +1,26 @@
+from contextlib import closing
+from functools import lru_cache
 import sqlite3
 import threading
 import json
+import tempfile
 import os
 
-DB_PATH = "sniffs.db"
-CONFIG_PATH = "config.json"
+from paths import STATE_DIR
+
+DB_PATH = STATE_DIR / "sniffs.db"
+CONFIG_PATH = STATE_DIR / "config.json"
 DB_WRITE_LOCK = threading.Lock()
 
 def get_db():
     conn = sqlite3.connect(DB_PATH, timeout=60.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA synchronous=NORMAL")
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='remove_packet_payloads'").fetchone():
+        return conn
     conn.executescript('''
         PRAGMA journal_mode = WAL;
-        PRAGMA synchronous = NORMAL;
-        PRAGMA busy_timeout = 60000;
+        BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS sniff_files (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -22,6 +29,28 @@ def get_db():
             patch TEXT DEFAULT '',
             parsed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS index_metadata (
+            file_id INTEGER PRIMARY KEY,
+            revision INTEGER NOT NULL,
+            full_text INTEGER NOT NULL DEFAULT 0,
+            first_time TEXT,
+            last_time TEXT
+        );
+        CREATE TRIGGER IF NOT EXISTS remove_index_metadata AFTER DELETE ON sniff_files
+        BEGIN
+            DELETE FROM index_metadata WHERE file_id=old.id;
+        END;
+        CREATE TABLE IF NOT EXISTS packet_payloads (
+            id INTEGER PRIMARY KEY,
+            file_id INTEGER NOT NULL,
+            opcode_id INTEGER NOT NULL,
+            payload TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_payload_file ON packet_payloads(file_id);
+        CREATE TRIGGER IF NOT EXISTS remove_packet_payloads AFTER DELETE ON sniff_files
+        BEGIN
+            DELETE FROM packet_payloads WHERE file_id=old.id;
+        END;
         CREATE TABLE IF NOT EXISTS opcodes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             direction TEXT,
@@ -58,11 +87,45 @@ def get_db():
             total_wpp INTEGER DEFAULT 0,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+        COMMIT;
     ''')
     return conn
 
+
+@lru_cache(maxsize=1)
+def full_text_available() -> bool:
+    with closing(sqlite3.connect(":memory:")) as conn:
+        try:
+            conn.execute("CREATE VIRTUAL TABLE f USING fts5(payload, tokenize='trigram')")
+        except sqlite3.OperationalError:
+            return False
+        return True
+
+
+def ensure_full_text(conn):
+    # Use external content so each payload is stored once and file-specific deletes are indexed.
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='packet_fts'").fetchone():
+        return
+    conn.execute("""
+        CREATE VIRTUAL TABLE packet_fts USING fts5(
+            payload, content='packet_payloads', content_rowid='id', tokenize='trigram'
+        )
+    """)
+    conn.execute("INSERT INTO packet_fts(packet_fts) VALUES('rebuild')")
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS add_packet_text AFTER INSERT ON packet_payloads BEGIN
+            INSERT INTO packet_fts(rowid, payload) VALUES(new.id, new.payload);
+        END
+    """)
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS remove_packet_text AFTER DELETE ON packet_payloads BEGIN
+            INSERT INTO packet_fts(packet_fts, rowid, payload) VALUES('delete', old.id, old.payload);
+        END
+    """)
+
+
 def load_config():
-    default_cfg = {"wpp_path": "", "sniffs_dir": "", "temp_dir": os.path.abspath("temp"), "workers": 8, "max_ram_gb": 8, "config_error": ""}
+    default_cfg = {"wpp_path": "", "sniffs_dir": "", "temp_dir": os.path.abspath("temp"), "workers": 8, "max_ram_gb": 8, "full_text_index": False, "auto_delete_verified": False, "config_error": ""}
     if os.path.isfile(CONFIG_PATH):
         try:
             with open(CONFIG_PATH, "r", encoding="utf-8-sig") as f:
@@ -93,15 +156,30 @@ def load_config():
     except Exception:
         pass
     return default_cfg
-def save_config(wpp_path: str, sniffs_dir: str, temp_dir: str, workers: int = 8, max_ram_gb: float = 8.0):
+def save_config(wpp_path: str, sniffs_dir: str, temp_dir: str, workers: int = 8, max_ram_gb: float = 8.0,
+                full_text_index: bool = False, auto_delete_verified: bool = False, **options):
     data = {
+        **options,
+        "full_text_index": full_text_index,
+        "auto_delete_verified": auto_delete_verified,
         "wpp_path": wpp_path.strip('" '),
         "sniffs_dir": sniffs_dir.strip('" '),
         "temp_dir": temp_dir.strip('" '),
         "workers": max(1, int(workers or 8)), "max_ram_gb": max(1.0, float(max_ram_gb or 8.0))
     }
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
+    f = tempfile.NamedTemporaryFile(dir=os.path.dirname(os.path.abspath(CONFIG_PATH)), mode="w",
+                                    encoding="utf-8", delete=False)
+    try:
+        with f:
+            json.dump(data, f, indent=4, ensure_ascii=False)
+        os.replace(f.name, CONFIG_PATH)
+    finally:
+        if os.path.exists(f.name):
+            os.unlink(f.name)
+    if not full_text_index and os.path.isfile(DB_PATH):
+        with DB_WRITE_LOCK, closing(get_db()) as conn, conn:
+            conn.execute("DELETE FROM packet_payloads")
+            conn.execute("UPDATE index_metadata SET full_text=0 WHERE full_text=1")
 
 def get_or_create_opcode(c, cache, direction, opcode, opcode_hex):
     key = (direction, opcode, opcode_hex)

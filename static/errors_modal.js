@@ -1,3 +1,13 @@
+function partialErrorEntries() {
+  return (window._latestPartialErrorsList || []).map(item => {
+    if (typeof item === 'string') {
+      // Only structured records contain an unambiguous file identity.
+      return {relPath: '', errText: item};
+    }
+    return {relPath: item.filename, errText: item.reason};
+  });
+}
+
 function openPartialErrorsHtmlModal() {
   let modal = document.getElementById('partial-errors-html-modal');
   if (!modal) {
@@ -6,7 +16,7 @@ function openPartialErrorsHtmlModal() {
     modal.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(1,4,9,0.85);z-index:100001;align-items:center;justify-content:center;padding:20px;';
     document.body.appendChild(modal);
   }
-  const list = window._latestPartialErrorsList || [];
+  const list = partialErrorEntries();
   if (!list.length) {
     modal.innerHTML =
       '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:520px;width:100%;padding:22px;color:#e6edf3;">' +
@@ -17,31 +27,27 @@ function openPartialErrorsHtmlModal() {
     modal.style.display = 'flex';
     return;
   }
-  const rowsHtml = list.map((rawItem) => {
-    const m = rawItem.match(/^(.*?)(?:\s+\[([^\]]+)\])?\s*\(([^()]+)\)\s*$/);
-    const relPath = m ? m[1].trim() : rawItem.trim();
-    const sizeTag = (m && m[2]) ? m[2].trim() : '';
-    const reason = (m && m[3]) ? m[3].trim() : 'Error de parseo';
-    const encPath = encodeURIComponent(relPath);
-    return (
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;background:#0d1117;border:1px solid #21262d;border-radius:6px;margin-bottom:6px;flex-wrap:wrap;">' +
-        '<div style="flex:1;min-width:220px;font-family:monospace;font-size:12px;word-break:break-all;">' +
-          '<div style="color:#e6edf3;font-weight:bold;">' + relPath + (sizeTag ? ' <span style="color:#58a6ff;">[' + sizeTag + ']</span>' : '') + '</div>' +
-          '<div style="color:#f85149;font-size:11px;margin-top:2px;">' + reason + '</div>' +
-        '</div>' +
-        '<button class="secondary" style="font-size:11px;padding:4px 10px;border-color:#58a6ff;color:#58a6ff;" data-enc="' + encPath + '" onclick="openInspectSniffModal(decodeURIComponent(this.dataset.enc), null)">Ver Sniff</button>' +
-      '</div>'
-    );
-  }).join('');
+  const rowsHtml = list.map(({relPath, errText}, i) =>
+    '<div style="display:flex;align-items:center;gap:10px;padding:10px;border-bottom:1px solid #21262d;flex-wrap:wrap;">' +
+      '<div data-raw style="flex:1;min-width:0;font:12px monospace;overflow-wrap:anywhere;">' +
+        '<strong>' + esc(relPath) + '</strong><div style="color:#ff9999">' + esc(errText) + '</div>' +
+      '</div>' +
+      (relPath ? '<button class="secondary" data-entry="' + i + '">View sniff</button>' : '') +
+    '</div>'
+  ).join('');
 
   modal.innerHTML =
     '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:780px;width:100%;padding:22px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.75);">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
-        '<h3 style="margin:0;font-size:17px;color:#f85149;">Sniffs con Errores (' + list.length + ')</h3>' +
+        '<h3 style="margin:0;font-size:17px;color:#f85149;">' + esc(WPP_I18N.t('Sniffs with errors')) + ' (' + list.length + ')</h3>' +
         '<button class="secondary" style="padding:4px 12px;" onclick="document.getElementById(\'partial-errors-html-modal\').style.display=\'none\'">Cerrar</button>' +
       '</div>' +
       '<div style="max-height:440px;overflow-y:auto;">' + rowsHtml + '</div>' +
     '</div>';
+  modal.querySelectorAll('[data-entry]').forEach(button => {
+    const {relPath} = list[button.dataset.entry];
+    button.onclick = () => openInspectSniffModal(relPath, null);
+  });
   modal.style.display = 'flex';
 }
 
@@ -56,20 +62,20 @@ function isEntryIncompatibleBuild(entry) {
   return false;
 }
 
-function getAllVisibleErrorEntries() {
-  const statsItems = Array.from(document.querySelectorAll('#stats-content .sniff-item')).filter(el => el.querySelector('button[data-enc]'));
-  if (statsItems.length > 0) {
-    return statsItems.map(el => {
-      const btn = el.querySelector('button[data-enc]');
-      const errSpan = el.querySelector('span');
-      return { relPath: decodeURIComponent(btn.dataset.enc), rowEl: el, errText: errSpan ? errSpan.textContent : '' };
-    });
-  }
-  const list = window._latestPartialErrorsList || [];
-  return list.map(rawItem => {
-    const m = rawItem.match(/^(.*?)(?:\s+\[([^\]]+)\])?\s*\(([^()]+)\)\s*$/);
-    return { relPath: m ? m[1].trim() : rawItem.trim(), rowEl: null, errText: (m && m[3]) ? m[3].trim() : '' };
+function getAllVisibleErrorEntries(sourceRow) {
+  if (!sourceRow) return partialErrorEntries().filter(entry => entry.relPath);
+  const list = sourceRow.parentElement;
+  if (!list) return [];
+  return Array.from(list.querySelectorAll('button[data-enc], button[data-capture]'), button => {
+    const rowEl = button.closest('.sniff-item');
+    return {relPath: button.dataset.capture ?? decodeURIComponent(button.dataset.enc), rowEl,
+      errText: rowEl?.querySelector('.diagnosis, div > span')?.textContent || ''};
   });
+}
+
+function confirmationPath(path) {
+  return JSON.stringify(path).replace(/[\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
+    c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 }
 
 async function openInspectSniffModal(relPath, sourceRowEl) {
@@ -81,7 +87,7 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
     document.body.appendChild(modal);
   }
 
-  const entries = getAllVisibleErrorEntries();
+  const entries = getAllVisibleErrorEntries(sourceRowEl);
   const curIdx = entries.findIndex(e => e.relPath === relPath);
   const totalCount = entries.length;
   const hasPrev = curIdx > 0;
@@ -91,14 +97,14 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
   modal.innerHTML =
     '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:760px;width:100%;padding:22px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.8);">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap;">' +
-        '<h3 style="margin:0;font-size:15px;color:#58a6ff;word-break:break-all;flex:1;min-width:200px;">' + relPath + '</h3>' +
+        '<h3 data-raw style="margin:0;font-size:15px;color:#58a6ff;word-break:break-all;flex:1;min-width:200px;">' + esc(relPath) + '</h3>' +
         '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">' +
           (posLabel ? '<span style="font-family:monospace;font-size:12px;color:#8b949e;">' + posLabel + '</span>' : '') +
           '<span id="inspect-sniff-badge" style="padding:3px 9px;border-radius:12px;font-size:11px;font-weight:bold;background:#21262d;color:#8b949e;">ANALIZANDO...</span>' +
         '</div>' +
       '</div>' +
-      '<div id="inspect-sniff-body" style="background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:14px;font-family:monospace;font-size:12px;color:#c9d1d9;min-height:110px;max-height:360px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;">Analizando contenido real del archivo y ejecutando WowPacketParser...</div>' +
-      '<div id="inspect-sniff-status" style="display:none;margin-top:10px;padding:8px 10px;border-radius:6px;font-size:12.5px;"></div>' +
+      '<div data-raw id="inspect-sniff-body" style="background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:14px;font-family:monospace;font-size:12px;color:#c9d1d9;min-height:110px;max-height:360px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;">Analizando contenido real del archivo y ejecutando WowPacketParser...</div>' +
+      '<div data-raw id="inspect-sniff-status" style="display:none;margin-top:10px;padding:8px 10px;border-radius:6px;font-size:12.5px;"></div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:16px;flex-wrap:wrap;">' +
         '<div style="display:flex;gap:8px;">' +
           '<button id="btn-sniff-prev" class="secondary" style="padding:6px 12px;"' + (hasPrev ? '' : ' disabled') + '>◀ Anterior</button>' +
@@ -106,10 +112,10 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
           '<button id="btn-sniff-skip-incompat" class="secondary" style="padding:6px 12px;border-color:#d29922;color:#d29922;"' + (hasNext ? '' : ' disabled') + '>Saltar Build Incompatible ⏭</button>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-          '<button id="btn-sniff-open-dir" class="secondary" style="border-color:#58a6ff;color:#58a6ff;padding:6px 14px;">Abrir Carpeta</button>' +
-          '<button id="btn-sniff-repair" class="secondary" style="border-color:#3fb950;color:#3fb950;padding:6px 14px;">Intentar Reparar</button>' +
-          '<button id="btn-sniff-del-db" class="secondary" style="border-color:#d29922;color:#d29922;padding:6px 14px;">Borrar (solo BD)</button>' +
-          '<button id="btn-sniff-del-total" class="danger" style="padding:6px 14px;">Borrar Total (BD + Disco)</button>' +
+          '<button data-local data-require="owner" id="btn-sniff-open-dir" class="secondary" style="border-color:#58a6ff;color:#58a6ff;padding:6px 14px;">Abrir Carpeta</button>' +
+          '<button disabled id="btn-sniff-repair" class="secondary" style="border-color:#3fb950;color:#3fb950;padding:6px 14px;">Intentar Reparar</button>' +
+          '<button disabled id="btn-sniff-del-db" class="secondary" style="border-color:#d29922;color:#d29922;padding:6px 14px;">Borrar (solo BD)</button>' +
+          '<button disabled id="btn-sniff-del-total" class="danger" style="padding:6px 14px;">Quarantine file</button>' +
           '<button id="btn-sniff-close" class="secondary" style="padding:6px 14px;">Cerrar</button>' +
         '</div>' +
       '</div>' +
@@ -124,6 +130,18 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
   const delDbBtn = document.getElementById('btn-sniff-del-db');
   const delTotalBtn = document.getElementById('btn-sniff-del-total');
   const closeBtn = document.getElementById('btn-sniff-close');
+  const badge = document.getElementById('inspect-sniff-badge');
+  const archive = relPath.includes(' -> ') || /\.(?:zip|7z|rar|gz)$/i.test(relPath);
+  let canQuarantine = false;
+  const post = (path, data) => api(path, {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)
+  });
+  const showFailure = error => {
+    statusEl.style.display = 'block';
+    statusEl.style.background = '#2d1215';
+    statusEl.style.color = '#ff9999';
+    statusEl.textContent = error.message;
+  };
 
   const goPrev = () => { if (hasPrev) openInspectSniffModal(entries[curIdx - 1].relPath, entries[curIdx - 1].rowEl); };
   const goNext = () => { if (hasNext) openInspectSniffModal(entries[curIdx + 1].relPath, entries[curIdx + 1].rowEl); };
@@ -149,13 +167,7 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
   let currentTargetPath = relPath;
   const openDirBtn = document.getElementById('btn-sniff-open-dir');
   if (openDirBtn) {
-    openDirBtn.onclick = async () => {
-      await fetch('/api/open-folder', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rel_path: currentTargetPath })
-      });
-    };
+    openDirBtn.onclick = () => post('/api/open-folder', {rel_path: currentTargetPath}).catch(showFailure);
   }
 
   window._inspectKeyHandler = (ev) => {
@@ -171,80 +183,43 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
     });
   }
   repairBtn.onclick = async () => {
-    repairBtn.disabled = true;
-    repairBtn.textContent = 'Reparando...';
+    repairBtn.disabled = delDbBtn.disabled = delTotalBtn.disabled = true;
     statusEl.style.display = 'block';
-    statusEl.style.background = '#1f2937';
-    statusEl.style.color = '#93c5fd';
-    statusEl.textContent = 'Reparando cabecera/paquetes y reindexando...';
+    statusEl.textContent = WPP_I18N.t('Repairing and indexing…');
     try {
-      const res = await fetch('/api/repair-corrupt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rel_path: relPath, delete_original: false })
-      });
-      const d = await res.json();
-      if (res.ok) {
-        statusEl.style.background = '#0f291e';
-        statusEl.style.color = '#3fb950';
-        if (d.fixed_rel_path) currentTargetPath = d.fixed_rel_path;
-        statusEl.textContent = '¡Reparado! Paquetes rescatados: ' + (d.rescued_packets || 0).toLocaleString() + (d.fixed_rel_path ? ' -> ' + d.fixed_rel_path : '');
-        repairBtn.textContent = 'Reparado';
-        const badge = document.getElementById('inspect-sniff-badge');
-        if (badge) {
-          badge.textContent = 'REPARADO';
-          badge.style.background = '#1f2937';
-          badge.style.color = '#58a6ff';
-          badge.style.border = '1px solid #58a6ff';
-        }
-        if (typeof refreshTelemetryGauges === 'function') refreshTelemetryGauges();
-      } else {
-        statusEl.style.background = '#2d1215';
-        statusEl.style.color = '#f85149';
-        statusEl.textContent = 'No reparable: ' + (d.detail || 'Error');
-        repairBtn.disabled = true;
-        repairBtn.style.opacity = '0.45';
-        repairBtn.textContent = 'Irreparable';
-        const badge = document.getElementById('inspect-sniff-badge');
-        if (badge) {
-          badge.textContent = 'ROTO / CORRUPTO';
-          badge.style.background = '#2d1215';
-          badge.style.color = '#f85149';
-          badge.style.border = '1px solid #f85149';
-        }
-        if (sourceRowEl) {
-          const errSpan = sourceRowEl.querySelector('span');
-          if (errSpan) errSpan.textContent = 'Irreparable (cabecera PKT dañada / 0 paquetes rescatables).';
-        }
-      }
-    } catch (e) {
-      statusEl.textContent = 'Error de red: ' + e;
+      const result = await post('/api/repair-corrupt', {rel_path: relPath, delete_original: false});
+      currentTargetPath = result.fixed_file || relPath;
+      statusEl.style.color = '#63db91';
+      statusEl.textContent = WPP_I18N.t('Recovered packets: {count}', {count: result.rescued_packets}) +
+        ' · ' + currentTargetPath;
+      badge.textContent = 'Repaired';
+      if (typeof refreshTelemetryGauges === 'function') refreshTelemetryGauges();
+    } catch (error) {
+      showFailure(error);
       repairBtn.disabled = false;
+    } finally {
+      delDbBtn.disabled = false;
+      delTotalBtn.disabled = !canQuarantine;
     }
   };
 
   const execDelete = async (deleteDisk) => {
-    if (deleteDisk && !confirm('¿Eliminar DEFINITIVAMENTE este archivo de la base de datos Y del disco duro (L:\\sniffs)?')) return;
-    delDbBtn.disabled = true;
-    delTotalBtn.disabled = true;
+    const action = deleteDisk ? 'Move this file to quarantine?' : 'Remove this record from the index?';
+    if (!confirm(WPP_I18N.t(action) + '\n' + confirmationPath(relPath))) return;
+    const canRepair = !repairBtn.disabled;
+    repairBtn.disabled = delDbBtn.disabled = delTotalBtn.disabled = true;
     try {
-      const res = await fetch('/api/delete-error-sniff', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rel_path: relPath, delete_disk: deleteDisk })
-      });
-      if (res.ok) {
-        const d = await res.json();
-        statusEl.style.display = 'block';
-        statusEl.style.background = '#0f291e';
-        statusEl.style.color = '#3fb950';
-        statusEl.textContent = d.disk_removed ? 'Eliminado de la base de datos y del disco duro.' : 'Registro eliminado de la base de datos.';
-        if (sourceRowEl) sourceRowEl.style.opacity = '0.3';
-        if (typeof refreshTelemetryGauges === 'function') refreshTelemetryGauges();
-      }
-    } catch (e) {
+      const result = await post('/api/delete-error-sniff', {rel_path: relPath, delete_disk: deleteDisk});
+      statusEl.style.display = 'block';
+      statusEl.style.color = '#63db91';
+      statusEl.textContent = WPP_I18N.t(result.quarantined ? 'Moved to quarantine.' : 'Index record removed.');
+      if (sourceRowEl) sourceRowEl.style.opacity = '0.3';
+      if (typeof refreshTelemetryGauges === 'function') refreshTelemetryGauges();
+    } catch (error) {
+      showFailure(error);
       delDbBtn.disabled = false;
-      delTotalBtn.disabled = false;
+      delTotalBtn.disabled = !canQuarantine;
+      repairBtn.disabled = !canRepair;
     }
   };
 
@@ -252,21 +227,19 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
   delTotalBtn.onclick = () => execDelete(true);
 
   try {
-    const res = await fetch('/api/diagnose-sniff', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rel_path: relPath })
-    });
-    const d = await res.json();
-    if (!res.ok) {
-      bodyEl.textContent = 'Error: ' + (d.detail || 'No se pudo leer el archivo');
-    } else if (d.summary) {
-      bodyEl.textContent = 'Tamaño en disco: ' + (d.disk_mb || 0) + ' MB\n' + d.summary;
+    const d = await post('/api/diagnose-sniff', {rel_path: relPath});
+    if (!bodyEl.isConnected) return;
+    delDbBtn.disabled = false;
+    canQuarantine = !archive && ['ok', 'empty', 'non_sniff'].includes(d.status) &&
+      ['REPARABLE', 'IRREPARABLE', 'YA REPARADO', 'NO ES SNIFF'].includes(d.repair_state);
+    delTotalBtn.disabled = !canQuarantine;
+    if (d.summary && !d.media_type) {
+      badge.textContent = 'Summary';
+      bodyEl.textContent = WPP_I18N.t('File size') + ': ' + (d.disk_mb || 0) + ' MB\n' + d.summary;
     } else {
-      const badge = document.getElementById('inspect-sniff-badge');
       if (badge) {
         const st = d.repair_state || 'ROTO / CORRUPTO';
-        if (sourceRowEl && d.repair_hint) { const sp = sourceRowEl.querySelector('span'); if (sp) sp.textContent = d.repair_hint; }
+        if (sourceRowEl && d.repair_hint) { const sp = sourceRowEl.querySelector('.diagnosis, div > span'); if (sp) sp.textContent = d.repair_hint; }
         badge.textContent = st;
         if (st === 'YA REPARADO') {
           badge.style.background = '#0c2d6b';
@@ -275,15 +248,16 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
           repairBtn.disabled = true;
           repairBtn.style.opacity = '0.45';
           repairBtn.textContent = 'Ya Reparado';
-          delTotalBtn.textContent = 'Borrar Roto (BD + Disco)';
           if (d.repaired_sibling) {
             statusEl.style.display = 'block';
             statusEl.style.background = '#0c2d6b';
             statusEl.style.color = '#79c0ff';
             statusEl.style.border = '1px solid #388bfd';
-            statusEl.innerHTML = '<strong>✔ Par reparado encontrado:</strong> ' + d.repaired_sibling.filename + ' (' + d.repaired_sibling.size_mb + ' MB) — ' + (d.repaired_sibling.indexed ? '<strong>Indexado en BD</strong>' : 'Pendiente de indexar') + '. Ya puedes borrar este archivo roto.';
+            statusEl.textContent = WPP_I18N.t('Repaired file') + ': ' + d.repaired_sibling.filename +
+              ' (' + d.repaired_sibling.size_mb + ' MB) · ' + WPP_I18N.t(d.repaired_sibling.indexed ? 'Indexed' : 'Pending');
           }
-        } else if (st === 'REPARABLE') {
+        } else if (st === 'REPARABLE' && d.status === 'ok') {
+          repairBtn.disabled = false;
           badge.style.background = '#0f291e';
           badge.style.color = '#3fb950';
           badge.style.border = '1px solid #2ea043';
@@ -313,29 +287,33 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
         }
       }
       bodyEl.textContent =
-        'Diagnóstico:       ' + (d.repair_hint || '') + '\n' +
-        'Tamaño comprimido: ' + d.disk_mb + ' MB\n' +
-        'Contenido interno: ' + d.inner_files + '\n' +
-        'Cabecera (Hex):    ' + d.header_hex + '\n' +
-        'Vista previa:      ' + d.ascii_preview + '\n' +
+        WPP_I18N.t('Diagnosis') + ':       ' + (d.repair_hint || '') + '\n' +
+        WPP_I18N.t('Compressed size') + ': ' + d.disk_mb + ' MB\n' +
+        WPP_I18N.t('Contents') + ': ' + d.inner_files + '\n' +
+        WPP_I18N.t('Header (hex)') + ':    ' + d.header_hex + '\n' +
+        WPP_I18N.t('Preview') + ':      ' + d.ascii_preview + '\n' +
         '--------------------------------------------------\n' +
         d.wpp_output;
-      if (d.media_type === 'image' && d.media_url) {
+      if (d.media_type === 'image' && /^data:image\/(?:png|jpeg|webp|gif|bmp);base64,/.test(d.media_url)) {
         const img = document.createElement('img');
         img.src = d.media_url;
         img.style.cssText = 'display:block;max-width:100%;max-height:300px;border-radius:6px;margin-top:10px;border:1px solid #30363d;';
+        img.style.maxWidth = '100%';
         bodyEl.appendChild(img);
-      } else if (d.media_type === 'video' && d.media_url) {
+      } else if (d.media_type === 'video' && /^data:video\/(?:mp4|webm|quicktime|x-matroska|x-msvideo);base64,/.test(d.media_url)) {
         const vid = document.createElement('video');
-        vid.src = d.media_url + '&t=' + Date.now();
+        vid.src = d.media_url;
         vid.controls = true;
         vid.muted = true;
         vid.style.cssText = 'display:block;max-width:100%;max-height:300px;border-radius:6px;margin-top:10px;border:1px solid #30363d;';
+        vid.style.maxWidth = '100%';
         bodyEl.appendChild(vid);
       }
     }
   } catch (e) {
-    bodyEl.textContent = 'Error de red al inspeccionar el sniff: ' + e;
+    delDbBtn.disabled = false;
+    badge.textContent = 'Error';
+    bodyEl.textContent = e.message;
   }
 }
 
@@ -381,15 +359,16 @@ async function applyErrorTwoColumnLayout() {
     };
 
     const rowsHtml = (d.items || []).map(it => {
-      const col = colorMap[it.category] || '#e6edf3';
+      const col = Object.hasOwn(colorMap, it.category) ? colorMap[it.category] : '#e6edf3';
+      const pct = Math.max(0, Math.min(100, Number(it.pct) || 0));
       return (
         '<div style="margin-bottom:10px;padding:8px 10px;background:#0d1117;border:1px solid #21262d;border-radius:6px;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;margin-bottom:5px;">' +
-            '<strong style="color:' + col + ';">' + it.category + '</strong>' +
-            '<span style="font-family:monospace;color:#e6edf3;">' + it.count + ' <span style="color:#8b949e;">(' + it.pct + '%)</span></span>' +
+            '<strong style="color:' + col + ';">' + esc(it.category) + '</strong>' +
+            '<span style="font-family:monospace;color:#e6edf3;">' + Number(it.count) + ' <span style="color:#8b949e;">(' + pct + '%)</span></span>' +
           '</div>' +
           '<div style="height:6px;background:#161b22;border-radius:4px;overflow:hidden;">' +
-            '<div style="height:100%;width:' + it.pct + '%;background:' + col + ';"></div>' +
+            '<div style="height:100%;width:' + pct + '%;background:' + col + ';"></div>' +
           '</div>' +
         '</div>'
       );
@@ -398,9 +377,9 @@ async function applyErrorTwoColumnLayout() {
     rightCol.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
         '<strong style="color:#e6edf3;font-size:13.5px;">Tipos de Fallo Más Comunes</strong>' +
-        '<span style="font-family:monospace;font-size:11.5px;color:#8b949e;">Total: ' + (d.total || 0) + '</span>' +
+        '<span style="font-family:monospace;font-size:11.5px;color:#8b949e;">Total: ' + Number(d.total || 0) + '</span>' +
       '</div>' +
-      (rowsHtml || '<div style="color:#8b949e;font-size:12px;">' + (window._t ? _t('Sin errores registrados.') : 'Sin errores registrados.') + '</div>');
+      (rowsHtml || '<div style="color:#8b949e;font-size:12px;">Sin errores registrados.</div>');
   } catch (e) {}
 }
 
@@ -438,26 +417,26 @@ function renderBuildOpcodesTable() {
   const rowsHtml = ops.map(op => {
     const topKind = (k !== 'opcode' && (op[k] || 0) > 0) ? k : (op.errors > 0 ? 'errors' : (op.no_struct > 0 ? 'no_struct' : 'skipped'));
     return (
-      '<tr class="build-op-row" data-build="' + window._currentBuildOpStr + '" data-op="' + op.opcode + '" data-kind="' + topKind + '" style="border-bottom:1px solid #21262d;cursor:pointer;">' +
-        '<td style="padding:6px;font-family:monospace;color:#79c0ff;font-weight:bold;">' + op.opcode + ' <span style="color:#8b949e;font-weight:normal;">(' + op.hex + ')</span></td>' +
-        '<td style="padding:6px;text-align:right;color:#d29922;font-family:monospace;">' + op.skipped.toLocaleString() + '</td>' +
-        '<td style="padding:6px;text-align:right;color:#f85149;font-family:monospace;">' + op.errors.toLocaleString() + '</td>' +
-        '<td style="padding:6px;text-align:right;color:#a371f7;font-family:monospace;">' + op.no_struct.toLocaleString() + '</td>' +
+      '<tr class="build-op-row" data-build="' + esc(window._currentBuildOpStr) + '" data-op="' + esc(op.opcode) + '" data-kind="' + esc(topKind) + '" style="border-bottom:1px solid #21262d;cursor:pointer;">' +
+        '<td style="padding:6px;font-family:monospace;color:#79c0ff;font-weight:bold;">' + esc(op.opcode) + ' <span style="color:#8b949e;font-weight:normal;">(' + esc(op.hex) + ')</span></td>' +
+        '<td style="padding:6px;text-align:right;color:#d29922;font-family:monospace;">' + Number(op.skipped).toLocaleString() + '</td>' +
+        '<td style="padding:6px;text-align:right;color:#f85149;font-family:monospace;">' + Number(op.errors).toLocaleString() + '</td>' +
+        '<td style="padding:6px;text-align:right;color:#a371f7;font-family:monospace;">' + Number(op.no_struct).toLocaleString() + '</td>' +
       '</tr>'
     );
   }).join('');
 
   listCol.innerHTML =
     '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
-      '<span style="font-size:11px;color:#8b949e;">' + (window._t ? _t('Clic en cabecera para ordenar') : 'Clic en cabecera para ordenar') + ' (sniffs: ' + window._currentBuildScanned + ')</span>' +
-      '<button id="btn-copy-bop-table" class="secondary" style="padding:2px 8px;font-size:11px;border-color:#58a6ff;color:#58a6ff;">' + (window._t ? _t('Copiar Tabla') : 'Copiar Tabla') + '</button>' +
+      '<span style="font-size:11px;color:#8b949e;">Clic en cabecera para ordenar (sniffs: ' + esc(window._currentBuildScanned) + ')</span>' +
+      '<button id="btn-copy-bop-table" class="secondary" style="padding:2px 8px;font-size:11px;border-color:#58a6ff;color:#58a6ff;">Copiar Tabla</button>' +
     '</div>' +
     '<table style="width:100%;border-collapse:collapse;">' +
       '<thead><tr style="border-bottom:1px solid #30363d;color:#8b949e;font-size:11px;user-select:none;">' +
         '<th class="bop-sort-th" data-key="opcode" style="text-align:left;padding:5px;cursor:pointer;">Opcode' + arrow('opcode') + '</th>' +
         '<th class="bop-sort-th" data-key="skipped" style="text-align:right;padding:5px;cursor:pointer;color:#d29922;">Skipped' + arrow('skipped') + '</th>' +
-        '<th class="bop-sort-th" data-key="errors" style="text-align:right;padding:5px;cursor:pointer;color:#f85149;">' + (window._t ? _t('Errores') : 'Errores') + arrow('errors') + '</th>' +
-        '<th class="bop-sort-th" data-key="no_struct" style="text-align:right;padding:5px;cursor:pointer;color:#a371f7;">' + (window._t ? _t('Sin Est.') : 'Sin Est.') + arrow('no_struct') + '</th>' +
+        '<th class="bop-sort-th" data-key="errors" style="text-align:right;padding:5px;cursor:pointer;color:#f85149;">Errores' + arrow('errors') + '</th>' +
+        '<th class="bop-sort-th" data-key="no_struct" style="text-align:right;padding:5px;cursor:pointer;color:#a371f7;">Sin Est.' + arrow('no_struct') + '</th>' +
       '</tr></thead>' +
       '<tbody>' + rowsHtml + '</tbody>' +
     '</table>';
@@ -481,7 +460,7 @@ function renderBuildOpcodesTable() {
       const txt = 'Build ' + window._currentBuildOpStr + '\nOpcode\tHex\tSkipped\tErrores\tSinEst\n' +
         ops.map(o => `${o.opcode}\t${o.hex}\t${o.skipped}\t${o.errors}\t${o.no_struct}`).join('\n');
       await navigator.clipboard.writeText(txt);
-      copyTblBtn.textContent = (window._t ? _t('¡Copiado!') : '¡Copiado!');
+      copyTblBtn.textContent = '¡Copiado!';
       setTimeout(() => { copyTblBtn.textContent = 'Copiar Tabla'; }, 1500);
     };
   }
@@ -491,7 +470,7 @@ function renderBuildOpcodesTable() {
       const exEl = document.getElementById('build-op-example-col');
       if (!exEl) return;
       await navigator.clipboard.writeText(exEl.textContent || '');
-      copyExBtn.textContent = (window._t ? _t('¡Copiado!') : '¡Copiado!');
+      copyExBtn.textContent = '¡Copiado!';
       setTimeout(() => { copyExBtn.textContent = 'Copiar Ejemplo'; }, 1500);
     };
   }
@@ -515,22 +494,22 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
   modal.innerHTML =
     '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:1120px;width:100%;padding:22px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.85);">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
-        '<h3 style="margin:0;font-size:17px;color:#58a6ff;">' + (window._t ? _t('Opcodes con Skipped, Errores y Sin Estructura') : 'Opcodes con Skipped, Errores y Sin Estructura') + ' — Build ' + buildStr + '</h3>' +
+        '<h3 style="margin:0;font-size:17px;color:#58a6ff;">Opcodes con Skipped, Errores y Sin Estructura — Build ' + esc(buildStr) + '</h3>' +
         '<div style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap;">' +
-            '<button id="btn-toggle-hide-aiguess" class="secondary" style="padding:4px 9px;font-size:12px;border-color:#8b949e;color:#c9d1d9;white-space:nowrap;" title="\' + (window._t ? _t(\'Ocultar opcodes que ya tienen archivo en AI Guess\') : \'Ocultar opcodes que ya tienen archivo en AI Guess\') + \'">👁️ ' + (window._t ? _t('Ocultar AI Guess') : 'Ocultar AI Guess') + '</button>' +
+            '<button id="btn-toggle-hide-aiguess" class="secondary" style="padding:4px 9px;font-size:12px;border-color:#8b949e;color:#c9d1d9;white-space:nowrap;" title="Ocultar opcodes que ya tienen archivo en AI Guess">👁️ Ocultar AI Guess</button>' +
             '<select id="sel-export-build-examples" style="padding:4px 8px;font-size:12px;width:auto;max-width:128px;background:#161b22;border:1px solid #3fb950;color:#3fb950;font-weight:bold;border-radius:6px;cursor:pointer;outline:none;">' +
                 '<option value="">📥 Exportar ▾</option>' +
                 '<option value="5">5 ejemplos por opcode (.txt)</option>' +
                 '<option value="10">10 ejemplos por opcode (.txt)</option>' +
                 '<option value="25">25 ejemplos por opcode (.txt)</option>' +
               '</select>' +
-          '<button id="btn-refresh-build-op-modal" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#d29922;color:#d29922;">' + (window._t ? _t('Reanalizar') : 'Reanalizar') + '</button>' +
+          '<button id="btn-refresh-build-op-modal" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#d29922;color:#d29922;">Reanalizar</button>' +
           '<button id="btn-close-build-op-modal" class="secondary" style="padding:4px 12px;">Cerrar</button>' +
         '</div>' +
       '</div>' +
       '<div style="display:grid;grid-template-columns:1.38fr 1fr;gap:14px;align-items:start;">' +
         '<div id="build-op-list-col" style="max-height:460px;overflow-y:auto;background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:12px;font-size:12px;">' +
-          '<div id="bop-prog-label" style="margin-bottom:6px;color:#c9d1d9;">' + (window._t ? _t('Analizando sniffs de la build') : 'Analizando sniffs de la build') + ' ' + buildStr + '...</div>' +
+          '<div id="bop-prog-label" style="margin-bottom:6px;color:#c9d1d9;">Analizando sniffs de la build ' + esc(buildStr) + '...</div>' +
           '<div style="height:8px;background:#161b22;border-radius:4px;overflow:hidden;border:1px solid #30363d;">' +
             '<div id="bop-prog-bar" style="height:100%;width:8%;background:linear-gradient(90deg,#1f6feb,#58a6ff);transition:width 0.3s;"></div>' +
           '</div>' +
@@ -538,7 +517,7 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
         '<div style="background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:10px;display:flex;flex-direction:column;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
             '<span style="font-size:11px;color:#8b949e;">Ejemplo de paquete</span>' +
-            '<button id="btn-copy-bop-example" class="secondary" style="padding:2px 8px;font-size:11px;border-color:#58a6ff;color:#58a6ff;">' + (window._t ? _t('Copiar Ejemplo') : 'Copiar Ejemplo') + '</button>' +
+            '<button id="btn-copy-bop-example" class="secondary" style="padding:2px 8px;font-size:11px;border-color:#58a6ff;color:#58a6ff;">Copiar Ejemplo</button>' +
           '</div>' +
           '<div id="build-op-example-col" style="max-height:425px;overflow-y:auto;font-family:monospace;font-size:11.5px;color:#c9d1d9;white-space:pre-wrap;word-break:break-all;">Haz clic en cualquier opcode de la izquierda para ver un ejemplo real del paquete.</div>' +
         '</div>' +
@@ -549,36 +528,14 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
   const closeBtn = document.getElementById('btn-close-build-op-modal');
   const refBtn = document.getElementById('btn-refresh-build-op-modal');
   if (refBtn) refBtn.onclick = () => openBuildOpcodesModal(buildStr, true);
-  const expExBtn = document.getElementById('btn-export-build-examples');
-  if (expExBtn) {
-    expExBtn.onclick = async () => {
-      expExBtn.disabled = true;
-      expExBtn.textContent = 'Generando .txt...';
-      try {
-        const r = await fetch('/api/export-build-examples/' + encodeURIComponent(buildStr));
-        const blob = await r.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'build_' + buildStr + '_ejemplos_incidencias.txt';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        expExBtn.textContent = '¡Descargado!';
-      } catch (e) {
-        expExBtn.textContent = 'Error al exportar';
-      } finally {
-        setTimeout(() => { expExBtn.disabled = false; expExBtn.textContent = 'Exportar Ejemplos (.txt)'; }, 1800);
-      }
-    };
-  }
-
+  const listCol = document.getElementById('build-op-list-col');
   const pollTimer = setInterval(async () => {
+    if (!listCol.isConnected) return clearInterval(pollTimer);
     try {
       const pr = await fetch('/api/build-opcodes-progress/' + encodeURIComponent(buildStr));
       if (!pr.ok) return;
       const pd = await pr.json();
+      if (!listCol.isConnected) return;
       const lbl = document.getElementById('bop-prog-label');
       const bar = document.getElementById('bop-prog-bar');
       if (lbl) lbl.textContent = 'Analizando sniff ' + (pd.done + 1 > pd.total && pd.total > 0 ? pd.total : pd.done + 1) + '/' + (pd.total || '?') + ': ' + (pd.current || '');
@@ -588,12 +545,12 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
 
   if (closeBtn) closeBtn.onclick = () => { clearInterval(pollTimer); modal.style.display = 'none'; };
 
-  const listCol = document.getElementById('build-op-list-col');
-
   try {
     const res = await fetch('/api/build-opcodes/' + encodeURIComponent(buildStr) + (forceRefresh ? '?refresh=true' : ''));
     clearInterval(pollTimer);
     const d = await res.json();
+    if (!res.ok) throw new Error(d.detail || res.statusText);
+    if (!listCol.isConnected) return;
     const ops = d.opcodes || [];
     if (!ops.length) {
       listCol.innerHTML = '<div style="color:#8b949e;">No se encontraron opcodes con incidencias en los sniffs muestreados de esta build.</div>';
@@ -605,7 +562,7 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
     renderBuildOpcodesTable();
   } catch (e) {
     clearInterval(pollTimer);
-    listCol.innerHTML = '<div style="color:#f85149;">Error cargando opcodes: ' + e + '</div>';
+    listCol.textContent = e.message;
   }
 }
 
@@ -617,17 +574,20 @@ async function loadBuildOpcodeExample(buildStr, opcodeName, kind) {
   try {
     const res = await fetch('/api/build-opcode-example?build=' + encodeURIComponent(buildStr) + '&opcode=' + encodeURIComponent(opcodeName) + '&kind=' + encodeURIComponent(kind));
     const d = await res.json();
+    if (!exCol.isConnected || window._currentSelectedBopOpcode !== opcodeName) return;
+    if (!res.ok) throw new Error(d.detail || res.statusText);
     if (d.example) {
       exCol.textContent =
         'Archivo: ' + d.example.source_file + '\n' +
         'Opcode:  ' + d.example.opcode + ' (' + d.example.hex + ') [' + d.example.kind + ']\n' +
         '--------------------------------------------------\n' +
         d.example.packet_text;
+      window.WPP_AI_GUESS?.renderExample(exCol, buildStr, d.example);
     } else {
       exCol.textContent = 'No se pudo extraer un ejemplo de texto para ' + opcodeName + '.';
     }
   } catch (e) {
-    exCol.textContent = 'Error de red: ' + e;
+    if (window._currentSelectedBopOpcode === opcodeName) exCol.textContent = e.message;
   }
 }
 
@@ -664,7 +624,7 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
       overlay.innerHTML =
         '<div style="background:#161b22;border:1px solid #30363d;border-radius:14px;padding:28px 36px;display:flex;flex-direction:column;align-items:center;gap:14px;box-shadow:0 16px 40px rgba(0,0,0,0.85);">' +
           '<div class="wpp-center-spinner"></div>' +
-          '<div id="wpp-search-spinner-text" style="color:#e6edf3;font-size:14.5px;font-weight:600;">' + (window._t ? _t((window._t ? _t('Buscando en sniffs...') : 'Buscando en sniffs...')) : (window._t ? _t('Buscando en sniffs...') : 'Buscando en sniffs...')) + '</div>' +
+          '<div id="wpp-search-spinner-text" style="color:#e6edf3;font-size:14.5px;font-weight:600;">Buscando en sniffs...</div>' +
         '</div>';
       document.body.appendChild(overlay);
     }
@@ -673,13 +633,13 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
     overlay.style.display = visible ? 'flex' : 'none';
   };
 
-  // 1) Envolver directamente window.runSearch() de app.js
+  // 1) Envolver directamente window.runSearch() de explorer.js
   const hookRunSearch = () => {
     if (typeof window.runSearch === 'function' && !window.runSearch._wrappedSpinner) {
       const origRunSearch = window.runSearch;
       const wrapped = async function() {
         activeSearchRequests++;
-        window.setCenterSearchOverlay(true, (window._t ? _t('Buscando en sniffs...') : 'Buscando en sniffs...'));
+        window.setCenterSearchOverlay(true, 'Buscando en sniffs...');
         try {
           return await origRunSearch.apply(this, arguments);
         } finally {
@@ -706,7 +666,7 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
 
     if (isSearchOrPacket) {
       activeSearchRequests++;
-      window.setCenterSearchOverlay(true, url.includes('/api/packets') ? (window._t ? _t('Extrayendo paquetes del sniff...') : 'Extrayendo paquetes del sniff...') : (window._t ? _t('Buscando en sniffs...') : 'Buscando en sniffs...'));
+      window.setCenterSearchOverlay(true, url.includes('/api/packets') ? 'Extrayendo paquetes del sniff...' : 'Buscando en sniffs...');
     }
     return origFetch.apply(this, arguments).finally(() => {
       if (isSearchOrPacket) {
@@ -722,7 +682,7 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
     if (!buildStr || !perOp) return;
     const checkedBoxes = Array.from(document.querySelectorAll('#build-op-list-col input.bop-row-chk:checked')).filter(cb => { const tr = cb.closest('tr'); return !tr || tr.style.display !== 'none'; });
     if (checkedBoxes.length === 0) {
-      alert('Marca al menos un opcode de la lista de la izquierda para exportar.');
+      alert(WPP_I18N.t('Choose at least one opcode to export.'));
       selEl.selectedIndex = 0;
       return;
     }
@@ -734,6 +694,7 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
     try {
       const urlApi = `/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}&opcodes=${encodeURIComponent(selectedOps)}`;
       const r = await fetch(urlApi);
+      if (!r.ok) throw new Error(r.statusText || String(r.status));
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -744,7 +705,7 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
       a.remove();
       URL.revokeObjectURL(url);
     } catch (e) {
-      alert('Error exportando ejemplos: ' + e);
+      alert(WPP_I18N.t('Export failed') + ' · ' + e.message);
     } finally {
       selEl.disabled = false;
       selEl.options[0].textContent = origText;
@@ -778,8 +739,7 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
     table.querySelectorAll('tbody tr').forEach(tr => {
       const firstTd = tr.querySelector('td');
       if (!firstTd || firstTd.querySelector('input.bop-row-chk')) return;
-      const rawText = (firstTd.textContent || '').trim();
-      const opName = rawText.split(/\s+/)[0] || '';
+      const opName = tr.dataset.op;
       if (!opName) return;
 
       const rowChk = document.createElement('input');
