@@ -194,7 +194,7 @@
       }
       detail('Downloads', Number(item.download_count) || 0);
     }
-    details.append(translate({owner:'Owner', admin:'Administrator', user:'User'}[item.visibility] || 'User'));
+    details.append(' · ', translate({owner:'Owner', admin:'Administrator', user:'User'}[item.visibility] || 'User'));
     const actions = card.querySelector('div');
     actions.append(folder ? button('Open folder', () => render(item.id), 'main-action') : downloadLink(item));
     if (item.can_manage) {

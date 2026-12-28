@@ -25,7 +25,9 @@ function renderBuildStatsTable() {
       const left = document.createElement('div');
       left.id = 'stats-left-col';
       left.className = 'panel';
-      left.append(title, title.nextElementSibling);
+      const listBox = title.nextElementSibling;
+      if (listBox) listBox.style.maxHeight = '560px';
+      left.append(title, listBox);
       grid.append(left);
     }
     right = document.createElement('div');
