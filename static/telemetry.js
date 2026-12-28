@@ -1,23 +1,3 @@
-
-function populateBuildsFromStatsPayload(d) {
-  if (!d || !Array.isArray(d.imperfect_files)) return;
-  if (window._buildStatsList && window._buildStatsList.length > 0) return;
-  const map = {};
-  for (const f of d.imperfect_files) {
-    const fn = String(f.filename || '');
-    const m = fn.match(/(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)/);
-    const b = m ? m[1] : 'Desconocida';
-    if (!map[b]) map[b] = { build: b, sniffs: 0, ok: 0, skipped: 0, errors: 0, no_struct: 0 };
-    map[b].sniffs += 1;
-    map[b].ok += Number(f.parsed_ok || 0);
-    map[b].skipped += Number(f.skipped || 0);
-    map[b].errors += Number(f.parsed_err || 0);
-    map[b].no_struct += Number(f.no_struct || 0);
-  }
-  window._buildStatsList = Object.values(map);
-  renderBuildStatsTable();
-}
-
 window._lastPartialErrors = [];
 
 function showPartialErrorsModal() {
@@ -44,8 +24,16 @@ async function refreshTelemetryGauges() {
     document.getElementById('g-ram-used').textContent = d.ram_used_gb.toFixed(2);
     document.getElementById('g-ram-avail').textContent = d.ram_avail_gb.toFixed(2);
     document.getElementById('g-ram-limit').textContent = d.ram_limit_gb.toFixed(1);
-    if (d.ram_stats) { window._latestRamStats = d.ram_stats; renderRamStatsCard(); }
-    if (d.packet_stats && statsVisible()) { window._latestPacketStats = d.packet_stats; renderPacketStatsCard(); renderCorruptSniffsCard(); renderTimeoutSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats(); }
+    if (d.ram_stats && statsVisible()) { window._latestRamStats = d.ram_stats; renderRamStatsCard(); }
+    if (d.packet_stats && statsVisible()) {
+      window._latestPacketStats = d.packet_stats;
+      renderPacketStatsCard();
+      window._latestFormatCounts = d.format_counts;
+      renderFormatStatsCard();
+      if (!reviewInProgress) {
+        await Promise.all([renderCorruptSniffsCard(), renderTimeoutSniffsCard(), fetchAndRenderBuildStats()]);
+      }
+    }
     const ramPct = d.ram_limit_gb > 0 ? Math.min(100, (d.ram_used_gb / d.ram_limit_gb) * 100) : 0;
     const barRam = document.getElementById('bar-ram');
     barRam.style.width = ramPct.toFixed(1) + '%';
@@ -120,7 +108,7 @@ async function triggerSafeShutdown() {
   titleEl.style.color = '#3fb950';
   titleEl.textContent = 'Ahora puede cerrar esta pestaña.';
   listEl.style.display = 'none';
-  footerEl.textContent = 'Todos los parseos activos han finalizado y el servidor se ha detenido de forma segura.';
+  footerEl.textContent = 'Active imports finished. The server is shutting down.';
 }
 
 window.shutdownServer = triggerSafeShutdown;
@@ -143,7 +131,7 @@ function renderRamStatsCard() {
   }
   box.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-      <strong style="color:#58a6ff;font-size:13.5px;">Estadísticas de Uso de RAM (${r.samples} muestras)</strong>
+      <strong style="color:#58a6ff;font-size:13.5px;">${translate('RAM use · {count} samples', {count:r.samples})}</strong>
       <button class="secondary" style="font-size:11px;padding:2px 8px;" onclick="resetRamHistory()">Reiniciar muestras</button>
     </div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;font-size:12.5px;">
@@ -173,9 +161,9 @@ function renderRamStatsCard() {
 
 async function resetRamHistory() {
   try {
-    await fetch('/api/reset-ram-stats', { method: 'POST' });
+    await api('/api/reset-ram-stats', { method: 'POST' });
     await refreshTelemetryGauges();
-  } catch (e) {}
+  } catch (err) { showToast(err.message, 'error'); }
 }
 
 
@@ -199,7 +187,7 @@ function renderPacketStatsCard() {
   }
   box.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-      <strong style="color:#f8b700;font-size:13.5px;">Estadísticas de Paquetes por Sniff (${p.files.toLocaleString()} archivos con paquetes)</strong>
+      <strong style="color:#f8b700;font-size:13.5px;">${translate('Packets per capture · {count} files', {count:p.files.toLocaleString()})}</strong>
     </div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;font-size:12.5px;">
       <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid #21262d;">
@@ -218,14 +206,15 @@ function renderPacketStatsCard() {
         <div style="color:#8b949e;">Máximo</div>
         <strong style="color:#f85149;font-size:14px;">${p.max.toLocaleString()}</strong>
       </div>
-      <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid #21262d;cursor:pointer;" title="Haz clic para ver los sniffs de conexión/vacíos (<= 5 pkts)" onclick="alert('Sniffs de conexión / vacíos (<= 5 pkts):\n\n' + ((window._latestPacketStats?.tiny_list || []).join('\n') || 'Ninguno'))">
+      <button id="tiny-captures" title="Show captures with 5 packets or fewer">
         <div style="color:#8b949e;">Vacíos (&le; 5 pkts)</div>
         <strong style="color:#d29922;font-size:14px;">${(p.tiny_count || 0).toLocaleString()}</strong>
-      </div>
+      </button>
     </div>
   `;
+  box.querySelector('#tiny-captures').onclick = () =>
+    alert(p.tiny_list?.join('\n') || translate('No captures found.'));
 }
-
 
 async function renderCorruptSniffsCard() {
   const container = document.getElementById('stats-content');
@@ -247,23 +236,24 @@ async function renderCorruptSniffsCard() {
       return;
     }
     box.style.borderColor = '#f85149';
+    box.reviewed = d.items;
     const rowsHtml = d.items.map(it => `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:#0d1117;border:1px solid #21262d;border-radius:6px;margin-top:6px;flex-wrap:wrap;">
         <div style="font-family:monospace;font-size:12px;color:#e6edf3;">
           ${esc(it.rel_path)} <span style="color:#8b949e;">(${it.size_mb} MB)</span>
         </div>
         <div style="display:flex;gap:6px;">
-          <button class="secondary" style="font-size:11px;padding:3px 8px;border-color:#3fb950;color:#3fb950;" data-path="${encodeURIComponent(it.rel_path)}" onclick="repairSingleCorrupt(decodeURIComponent(this.dataset.path), false, this)">Repair</button>
-          <button class="danger" style="font-size:11px;padding:3px 8px;" data-path="${encodeURIComponent(it.rel_path)}" onclick="repairSingleCorrupt(decodeURIComponent(this.dataset.path), true, this)">Repair and quarantine</button>
+          <button class="secondary" style="font-size:11px;padding:3px 8px;border-color:#3fb950;color:#3fb950;" data-path="${encodeURIComponent(it.rel_path)}" onclick="runReviewed(this, 'repair')">Repair</button>
+          <button class="danger" style="font-size:11px;padding:3px 8px;" data-path="${encodeURIComponent(it.rel_path)}" onclick="runReviewed(this, 'quarantine')">Repair and quarantine</button>
         </div>
       </div>
     `).join('');
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px;">
-        <strong style="color:#f85149;font-size:13.5px;">Sniffs Corruptos / Truncados (${d.count})</strong>
+        <strong style="color:#f85149;font-size:13.5px;"><span>Sniffs Corruptos / Truncados</span> (${d.count})</strong>
         <div style="display:flex;gap:6px;">
-          <button class="secondary" style="font-size:11px;padding:3px 9px;border-color:#3fb950;color:#3fb950;" onclick="repairAllCorrupt(false, this)">Arreglar Todos</button>
-          <button class="danger" style="font-size:11px;padding:3px 9px;" onclick="repairAllCorrupt(true, this)">Repair all and quarantine</button>
+          <button class="secondary" style="font-size:11px;padding:3px 9px;border-color:#3fb950;color:#3fb950;" onclick="runReviewed(this, 'repair')">Arreglar Todos</button>
+          <button class="danger" style="font-size:11px;padding:3px 9px;" onclick="runReviewed(this, 'quarantine')">Repair all and quarantine</button>
         </div>
       </div>
       <div style="max-height:220px;overflow-y:auto;">${rowsHtml}</div>
@@ -271,56 +261,46 @@ async function renderCorruptSniffsCard() {
   } catch (e) {}
 }
 
-async function repairSingleCorrupt(relPath, deleteOriginal, btn) {
-  if (btn) { btn.disabled = true; btn.textContent = 'Reparando...'; }
-  try {
-    const res = await fetch('/api/repair-corrupt', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rel_path: relPath, delete_original: deleteOriginal })
-    });
-    const d = await res.json();
-    if (!res.ok) {
-      alert('No se pudo reparar: ' + (d.detail || 'Error desconocido'));
-    } else {
-      alert(`¡Reparado e indexado!\nArchivo: ${d.fixed_file}\nPaquetes rescatados: ${d.rescued_packets.toLocaleString()}`);
-      renderCorruptSniffsCard(); renderTimeoutSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats();
-      refreshTelemetryGauges();
-    }
-  } catch (e) {
-    alert('Error de red al reparar el sniff.');
-  } finally {
-    if (btn) { btn.disabled = false; }
-  }
-}
+let reviewInProgress = false;
 
-async function repairAllCorrupt(deleteOriginal, btn) {
-  if (deleteOriginal && !confirm(WPP_I18N.t('Repair all and move originals to quarantine?'))) return;
-  if (btn) { btn.disabled = true; btn.textContent = 'Reparando lote...'; }
+async function runReviewed(button, action) {
+  if (reviewInProgress) return;
+  const retry = action === 'retry';
+  const move = action === 'quarantine';
+  const box = button.closest('[id$="-sniffs-summary-box"]');
+  const paths = button.dataset.path
+    ? [decodeURIComponent(button.dataset.path)] : box?.reviewed?.map(item => item.rel_path);
+  if (!paths?.length) return;
+  if (move && !confirm(translate(button.dataset.path
+      ? 'Repair and move the original to quarantine?' : 'Repair all and move originals to quarantine?')
+      + '\n\n' + paths.join('\n'))) return;
+  if (retry && !button.dataset.path &&
+      !confirm(translate('Retry timed-out captures one at a time without a time limit?'))) return;
+
+  reviewInProgress = true;
+  button.disabled = true;
+  const failures = [];
+  let count = 0;
   try {
-    const r = await fetch('/api/corrupt-sniffs');
-    const listData = await r.json();
-    let okCnt = 0, totalPkts = 0;
-    for (const it of (listData.items || [])) {
-      const res = await fetch('/api/repair-corrupt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rel_path: it.rel_path, delete_original: deleteOriginal })
-      });
-      if (res.ok) {
-        const d = await res.json();
-        okCnt++;
-        totalPkts += (d.rescued_packets || 0);
+    for (const rel_path of paths) {
+      try {
+        const data = retry
+          ? await postJSON('/api/force-parse-timeout', {rel_path})
+          : await postJSON('/api/repair-corrupt', {rel_path, delete_original: move});
+        count += retry ? data.packets : data.rescued_packets;
+      } catch (err) {
+        failures.push(rel_path + ' · ' + err.message);
       }
     }
-    alert(`Proceso completado: ${okCnt} sniffs reparados (${totalPkts.toLocaleString()} paquetes rescatados).`);
-    renderCorruptSniffsCard(); renderTimeoutSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats();
-    refreshTelemetryGauges();
+    const progress = translate('Completed {done} of {total}', {done: paths.length - failures.length, total: paths.length});
+    const packets = translate(retry ? 'Indexed {count} packets' : 'Recovered {count} packets', {count: count.toLocaleString()});
+    alert([progress, packets, ...failures].join('\n'));
   } finally {
-    if (btn) { btn.disabled = false; }
+    button.disabled = false;
+    reviewInProgress = false;
+    loadGlobalStats();
   }
 }
-
 
 window._latestFormatCounts = null;
 
@@ -344,7 +324,7 @@ function renderFormatStatsCard() {
   }
   const itemsHtml = entries.map(([fmt, cnt]) => `
     <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid #21262d;">
-      <div style="color:#8b949e;">${fmt}</div>
+      <div style="color:#8b949e;">${esc(fmt)}</div>
       <strong style="color:#3fb950;font-size:14px;">${cnt.toLocaleString()}</strong>
     </div>
   `).join('');
@@ -363,56 +343,6 @@ window._buildStatsList = [];
 window._buildSortKey = 'errors';
 window._buildSortAsc = false;
 
-function ensureTwoColumnStatsLayout() {
-  const container = document.getElementById('stats-content');
-  if (!container) return null;
-
-  // Si existía el grid antiguo envolviendo todo, extraer sus hijos primero
-  const oldGrid = document.getElementById('stats-two-col-grid');
-  if (oldGrid && oldGrid.parentElement === container && oldGrid.id !== 'stats-bottom-two-col') {
-    const left = document.getElementById('stats-left-col');
-    if (left) {
-      Array.from(left.childNodes).forEach(ch => container.insertBefore(ch, oldGrid));
-    }
-    oldGrid.remove();
-  }
-
-  let grid = document.getElementById('stats-bottom-two-col');
-  if (!grid) {
-    // Localizar el bloque/tabla donde empieza "Sniffs con paquetes erróneos" (o el último bloque de tabla de app.js)
-    const summaryIds = new Set([
-      'corrupt-sniffs-summary-box',
-      'ram-stats-summary-box',
-      'packet-stats-summary-box',
-      'format-stats-summary-box'
-    ]);
-    const allChildren = Array.from(container.children);
-      const errPackIdx = allChildren.findIndex(el => /Sniffs con paquetes err/i.test(el.textContent || ''));
-      const bottomNodes = errPackIdx >= 0 ? allChildren.slice(errPackIdx) : (allChildren.length ? [allChildren[allChildren.length - 1]] : []);
-    if (!bottomNodes.length) return null;
-
-    grid = document.createElement('div');
-    grid.id = 'stats-bottom-two-col';
-    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:16px;align-items:stretch;margin-top:8px;';
-
-    const leftCol = document.createElement('div');
-    leftCol.id = 'stats-left-col';
-    bottomNodes.forEach(ch => leftCol.appendChild(ch));
-
-    const rightCol = document.createElement('div');
-    rightCol.id = 'stats-right-col';
-    rightCol.style.cssText = 'background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px 14px;';
-
-    grid.appendChild(leftCol);
-    grid.appendChild(rightCol);
-    container.appendChild(grid);
-  }
-  return {
-    left: document.getElementById('stats-left-col'),
-    right: document.getElementById('stats-right-col'),
-  };
-}
-
 function sortBuildStats(key) {
   if (window._buildSortKey === key) {
     window._buildSortAsc = !window._buildSortAsc;
@@ -424,8 +354,27 @@ function sortBuildStats(key) {
 }
 
 function renderBuildStatsTable() {
-  const cols = ensureTwoColumnStatsLayout();
-  if (!cols || !cols.right) return;
+  const container = document.getElementById('stats-content');
+  if (!container) return;
+  let right = document.getElementById('stats-right-col');
+  if (!right) {
+    const title = container.querySelector('#imperfect-title');
+    const grid = document.createElement('div');
+    grid.id = 'stats-bottom-two-col';
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(440px,100%),1fr));gap:16px;align-items:start;margin-top:14px;';
+    if (title) {
+      const left = document.createElement('div');
+      left.id = 'stats-left-col';
+      left.className = 'panel';
+      left.append(title, title.nextElementSibling);
+      grid.append(left);
+    }
+    right = document.createElement('div');
+    right.id = 'stats-right-col';
+    right.className = 'panel';
+    grid.append(right);
+    container.append(grid);
+  }
   window._missingCache = window._missingCache || loadPersistentMissingCache();
   const gCounts = window._aiGuessedCounts || {};
   const list = [...(window._buildStatsList || [])].filter(b => ((b.skipped || 0) + (b.errors || 0) + (b.no_struct || 0)) > 0).map(b => {
@@ -459,8 +408,8 @@ function renderBuildStatsTable() {
     const missText = hasMiss ? Number(b.missing).toLocaleString() : (b._scanning ? '<span class="wpp-spin" title="Escaneando sniffs de esta build..."></span>' : '—');
     const missColor = !hasMiss ? '#8b949e' : (Number(b.missing) === 0 ? '#3fb950' : '#ffa657');
     return `
-    <tr style="border-bottom:1px solid #21262d;cursor:pointer;" onmouseover="this.style.background='#161b22'" onmouseout="this.style.background='transparent'" onclick="if(typeof openBuildOpcodesModal==='function') openBuildOpcodesModal('${b.build}')">
-      <td style="padding:5px 5px;font-family:monospace;color:#58a6ff;font-weight:bold;white-space:nowrap;">${b.build}</td>
+    <tr style="border-bottom:1px solid #21262d;cursor:pointer;" onmouseover="this.style.background='#161b22'" onmouseout="this.style.background='transparent'" data-build="${esc(b.build)}" onclick="openBuildOpcodesModal(this.dataset.build)">
+      <td style="padding:5px 5px;font-family:monospace;color:#58a6ff;font-weight:bold;white-space:nowrap;">${esc(b.build)}</td>
       <td style="padding:5px 5px;text-align:right;color:#e6edf3;white-space:nowrap;">${(b.sniffs || 0).toLocaleString()}</td>
       <td style="padding:5px 5px;text-align:right;color:#d29922;white-space:nowrap;">${(b.skipped || 0).toLocaleString()}</td>
       <td style="padding:5px 5px;text-align:right;color:#f85149;white-space:nowrap;">${(b.errors || 0).toLocaleString()}</td>
@@ -470,7 +419,7 @@ function renderBuildStatsTable() {
   `;
   }).join('');
 
-  cols.right.innerHTML = `
+  right.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
       <strong style="color:#f8b700;font-size:13.5px;">Builds con más Skipped, Errores y Sin Estructura</strong>
       <span style="display:inline-flex;align-items:center;gap:6px;"><span id="wpp-missing-status" style="font-size:11px;color:#8b949e;">${window._missingStatusHtml || 'Clic en columna para ordenar'}</span><button type="button" onclick="resetMissingCacheAndScan()" title="Recalcular columna Missing" style="background:#21262d;border:1px solid #30363d;color:#8b949e;border-radius:4px;padding:1px 6px;font-size:11px;cursor:pointer;">↻</button></span>
@@ -500,65 +449,15 @@ async function fetchAndRenderBuildStats() {
     const res = await fetch('/api/build-stats');
     if (!res.ok) return;
     const d = await res.json();
-    if (d.builds && d.builds.length > 0) {
-      const prevMap = {};
-      (window._buildStatsList || []).forEach(p => {
-        if (p.missing !== null && p.missing !== undefined) prevMap[String(p.build)] = p.missing;
-      });
-      window._buildStatsList = d.builds.map(b => {
-        if ((b.missing === null || b.missing === undefined) && prevMap[String(b.build)] !== undefined) {
-          return { ...b, missing: prevMap[String(b.build)] };
-        }
-        return b;
-      });
-      renderBuildStatsTable();
+    if (_missingWorkerRunning) return;
+    window._buildStatsList = d.builds || [];
+    renderBuildStatsTable();
+    if (window._buildStatsList.some(b => b.errors || b.skipped || b.no_struct)) {
       populateMissingStatsInBackground();
     }
   } catch (e) {}
 }
 
-
-function applyEnhancedStatsLayout() {
-  const container = document.getElementById('stats-content');
-  if (!container) return;
-
-  // 1) Localizar el heading h4 ("Sniffs con paquetes erroneos...") y su lista .sniff-list para dividir SOLO esa parte en 2 columnas
-  const h4s = Array.from(container.querySelectorAll('h4'));
-  const targetH4 = h4s.find(h => h.textContent.toLowerCase().includes('paquetes erroneos') || h.textContent.toLowerCase().includes('sin estructura'));
-
-  if (targetH4 && !document.getElementById('stats-bottom-two-col')) {
-    const listDiv = targetH4.nextElementSibling;
-    const grid = document.createElement('div');
-    grid.id = 'stats-bottom-two-col';
-    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:16px;align-items:start;margin-top:14px;';
-
-    const leftCol = document.createElement('div');
-    leftCol.id = 'stats-left-col';
-    leftCol.style.cssText = 'background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px 14px;';
-    targetH4.style.cssText = 'color:#ffb74d;margin:0 0 10px 0;font-size:13.5px;';
-    leftCol.appendChild(targetH4);
-    if (listDiv) {
-      listDiv.style.maxHeight = '560px';
-      listDiv.style.overflowY = 'auto';
-      leftCol.appendChild(listDiv);
-    }
-
-    const rightCol = document.createElement('div');
-    rightCol.id = 'stats-right-col';
-    rightCol.style.cssText = 'background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px 14px;';
-
-    grid.appendChild(leftCol);
-    grid.appendChild(rightCol);
-    container.appendChild(grid);
-  }
-
-  // 2) Pintar tarjetas superiores (Corruptos, RAM, Paquetes, Formatos) arriba del todo sin romper el grid inferior
-  renderCorruptSniffsCard(); renderTimeoutSniffsCard();
-  renderRamStatsCard();
-  renderPacketStatsCard();
-  renderFormatStatsCard();
-  fetchAndRenderBuildStats();
-}
 
 async function renderTimeoutSniffsCard() {
   const container = document.getElementById('stats-content');
@@ -585,67 +484,23 @@ async function renderTimeoutSniffsCard() {
       return;
     }
     box.style.borderColor = '#d29922';
+    box.reviewed = d.items;
     const rowsHtml = d.items.map(it => {
       const encPath = encodeURIComponent(it.rel_path);
       return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:#0d1117;border:1px solid #21262d;border-radius:6px;margin-top:6px;flex-wrap:wrap;">' +
         '<div style="font-family:monospace;font-size:12px;color:#e6edf3;">' + esc(it.rel_path) + ' <span style="color:#8b949e;">(' + it.size_mb + ' MB - ' + esc(it.reason) + ')</span></div>' +
-        '<button class="secondary" style="font-size:11px;padding:3px 10px;border-color:#d29922;color:#d29922;font-weight:bold;" onclick="forceAnalyzeTimeoutSniff(decodeURIComponent(this.dataset.enc), this)" data-enc="' + encPath + '">Forzar Análisis</button>' +
+        '<button class="secondary" style="font-size:11px;padding:3px 10px;border-color:#d29922;color:#d29922;font-weight:bold;" onclick="runReviewed(this, &quot;retry&quot;)" data-path="' + encPath + '">Retry without a timeout</button>' +
       '</div>';
     }).join('');
     box.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px;">' +
-        '<strong style="color:#d29922;font-size:13.5px;">Sniffs con Timeout (' + d.count + ')</strong>' +
-        '<button class="secondary" style="font-size:11px;padding:3px 9px;border-color:#d29922;color:#d29922;" onclick="forceAnalyzeAllTimeouts(this)">Forzar Todos (sin límite de tiempo)</button>' +
+        '<strong style="color:#d29922;font-size:13.5px;"><span>Sniffs con Timeout</span> (' + d.count + ')</strong>' +
+        '<button class="secondary" style="font-size:11px;padding:3px 9px;border-color:#d29922;color:#d29922;" onclick="runReviewed(this, &quot;retry&quot;)">Retry all without a timeout</button>' +
       '</div>' +
       '<div style="max-height:220px;overflow-y:auto;">' + rowsHtml + '</div>';
   } catch (e) {}
 }
 
-async function forceAnalyzeTimeoutSniff(relPath, btn) {
-  if (btn) { btn.disabled = true; btn.textContent = 'Analizando sin límite...'; }
-  try {
-    const res = await fetch('/api/force-parse-timeout', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rel_path: relPath })
-    });
-    const d = await res.json();
-    if (!res.ok) {
-      alert('Falló el análisis forzado: ' + (d.detail || 'Error'));
-      if (btn) { btn.disabled = false; btn.textContent = 'Reintentar Forzado'; }
-    } else {
-      alert('¡Análisis completado! Paquetes indexados: ' + (d.packets || 0).toLocaleString());
-      renderTimeoutSniffsCard();
-      if (typeof refreshTelemetryGauges === 'function') refreshTelemetryGauges();
-    }
-  } catch (e) {
-    alert('Error de red: ' + e);
-    if (btn) { btn.disabled = false; btn.textContent = 'Forzar Análisis'; }
-  }
-}
-
-async function forceAnalyzeAllTimeouts(btn) {
-  if (!confirm('¿Forzar el análisis de todos los sniffs con timeout de uno en uno sin límite de tiempo?')) return;
-  if (btn) { btn.disabled = true; btn.textContent = 'Procesando lote...'; }
-  try {
-    const r = await fetch('/api/timeout-sniffs');
-    const listData = await r.json();
-    let okCnt = 0;
-    for (const it of (listData.items || [])) {
-      const res = await fetch('/api/force-parse-timeout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rel_path: it.rel_path })
-      });
-      if (res.ok) okCnt++;
-    }
-    alert('Completado: ' + okCnt + ' sniffs forzados correctamente.');
-    renderTimeoutSniffsCard();
-    if (typeof refreshTelemetryGauges === 'function') refreshTelemetryGauges();
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'Forzar Todos (sin límite de tiempo)'; }
-  }
-}
 
 if (!document.getElementById('wpp-missing-spin-style')) {
   const st = document.createElement('style');
@@ -714,11 +569,8 @@ async function populateMissingStatsInBackground() {
   };
 
   try {
-    let cat = {};
-    try {
-      const cr = await fetch('/api/ai-guessed-catalog');
-      if (cr.ok) cat = await cr.json();
-    } catch (e) {}
+    const cat = window.WPP_AI_GUESS.getCatalog();
+    if (!Object.keys(cat).length) return;
 
     const gCounts = {};
     for (const [bKey, bMap] of Object.entries(cat || {})) {
@@ -751,7 +603,7 @@ async function populateMissingStatsInBackground() {
 
     let done = 0;
     const total = pending.length;
-    setStatus(`<span class="wpp-spin"></span> Calculando Missing (0/${total})...`);
+    setStatus(`<span class="wpp-spin"></span> 0/${total}…`);
 
     for (const item of pending) {
       if (document.hidden || !statsVisible()) break;
@@ -760,7 +612,7 @@ async function populateMissingStatsInBackground() {
       const gCnt = gCounts[String(item.build)] || 0;
 
       item._scanning = true;
-      setStatus(`<span class="wpp-spin"></span> Build ${item.build} (${done + 1}/${total})...`);
+      setStatus(`<span class="wpp-spin"></span> Build ${esc(item.build)} (${done + 1}/${total})...`);
       renderBuildStatsTable();
 
       try {

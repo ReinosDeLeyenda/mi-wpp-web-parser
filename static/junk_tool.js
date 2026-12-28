@@ -48,28 +48,25 @@ async function previewJunkFile(relPath, rowEl) {
   document.querySelectorAll('#junk-files-list .sniff-item').forEach(r => r.style.background = 'transparent');
   if (rowEl) rowEl.style.background = '#1c2128';
   if (meta) meta.textContent = relPath;
-  box.textContent = 'Leyendo contenido del archivo...';
-
+  box.textContent = WPP_I18N.t('Reading file…');
+  box.dataset.path = relPath;
   try {
-    const res = await fetch('/api/diagnose-sniff', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rel_path: relPath })
-    });
-    const d = await res.json();
-    if (!res.ok) { box.textContent = 'No se pudo leer el archivo: ' + (d.detail || 'Error'); return; }
-
-    if (d.media_type === 'image' && d.media_url) {
-      box.innerHTML = `<div style="margin-bottom:8px;color:#8b949e;">Imagen (${d.disk_mb || 0} MB)</div><img src="${d.media_url}&t=${Date.now()}" style="max-width:100%;max-height:360px;border-radius:6px;border:1px solid #30363d;">`;
-    } else if (d.media_type === 'video' && d.media_url) {
-      box.innerHTML = `<div style="margin-bottom:8px;color:#8b949e;">Vídeo (${d.disk_mb || 0} MB)</div><video src="${d.media_url}&t=${Date.now()}" controls muted style="max-width:100%;max-height:360px;border-radius:6px;border:1px solid #30363d;"></video>`;
+    const data = await postJSON('/api/diagnose-sniff', {rel_path: relPath});
+    if (box.dataset.path !== relPath) return;
+    box.textContent = (data.disk_mb || 0) + ' MB\n';
+    if (data.media_type && /^data:(image|video)\//.test(data.media_url)) {
+      const video = data.media_type === 'video';
+      const media = document.createElement(video ? 'video' : 'img');
+      if (video) media.controls = true;
+      else media.alt = relPath;
+      media.src = data.media_url;
+      media.style.cssText = 'max-width:100%;max-height:360px;border-radius:6px';
+      box.append(media);
     } else {
-      box.textContent = d.summary
-        ? `Tamaño: ${d.disk_mb || 0} MB\n${d.summary}`
-        : `Diagnóstico: ${d.repair_hint || 'Archivo no-sniff'}\nTamaño: ${d.disk_mb || 0} MB\nCabecera (Hex): ${d.header_hex || ''}\n\n--- Contenido / Vista Previa ---\n${d.ascii_preview || '(Sin texto legible)'}`;
+      box.append(data.summary || data.ascii_preview || data.header_hex || '');
     }
-  } catch (e) {
-    box.textContent = 'Error de red leyendo el contenido: ' + e;
+  } catch (err) {
+    if (box.dataset.path === relPath) box.textContent = err.message;
   }
 }
 

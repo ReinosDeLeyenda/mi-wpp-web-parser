@@ -166,27 +166,9 @@ async def graceful_shutdown():
     threading.Timer(0.8, lambda: os._exit(0)).start()
     return {"status": "ok"}
 
-@telemetry_router.get("/api/build-stats")
-def get_build_stats():
-    builds_map = {}
-    try:
-        conn = get_db()
-        rows = conn.execute("SELECT filename, parsed_ok, parsed_err, skipped, no_struct FROM parse_stats").fetchall()
-        conn.close()
-        for r in rows:
-            fn = str(r["filename"] or "")
-            m = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", fn)
-            b_tag = m.group(1) if m else "Desconocida"
-            if b_tag not in builds_map:
-                builds_map[b_tag] = {"build": b_tag, "sniffs": 0, "ok": 0, "skipped": 0, "errors": 0, "no_struct": 0}
-            e = builds_map[b_tag]
-            e["sniffs"] += 1
-            e["ok"] += int(r["parsed_ok"] or 0)
-            e["skipped"] += int(r["skipped"] or 0)
-            e["errors"] += int(r["parsed_err"] or 0)
-            e["no_struct"] += int(r["no_struct"] or 0)
-    except Exception:
-        pass
+@lru_cache(maxsize=1)
+def _decoder_signatures():
+    """Decoder scripts are deployed with the application and change on restart."""
     guessed_by_build = {}
     ai_base = os.path.join("static", "ai_guess")
     if os.path.isdir(ai_base):
@@ -221,6 +203,31 @@ def get_build_stats():
                                 except Exception:
                                     pass
 
+    return guessed_by_build
+
+
+@telemetry_router.get("/api/build-stats")
+def get_build_stats():
+    builds_map = {}
+    try:
+        conn = get_db()
+        rows = conn.execute("SELECT filename, parsed_ok, parsed_err, skipped, no_struct FROM parse_stats").fetchall()
+        conn.close()
+        for r in rows:
+            fn = str(r["filename"] or "")
+            m = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", fn)
+            b_tag = m.group(1) if m else "Desconocida"
+            if b_tag not in builds_map:
+                builds_map[b_tag] = {"build": b_tag, "sniffs": 0, "ok": 0, "skipped": 0, "errors": 0, "no_struct": 0}
+            e = builds_map[b_tag]
+            e["sniffs"] += 1
+            e["ok"] += int(r["parsed_ok"] or 0)
+            e["skipped"] += int(r["skipped"] or 0)
+            e["errors"] += int(r["parsed_err"] or 0)
+            e["no_struct"] += int(r["no_struct"] or 0)
+    except Exception:
+        pass
+    guessed_by_build = _decoder_signatures() if builds_map else {}
     cache_by_build = {}
     try:
         c2 = get_db()
