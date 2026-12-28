@@ -454,5 +454,15 @@ window.WPP_LANG_FR = {
   ": se guardan intactos sin recomprimir": " : conservés intacts sans recompression",
   ": se extraen y comprimen individualmente en": " : extraits et compressés individuellement en",
   "&bull; Archivos": "• Fichiers",
-  ": se validan y comprimen automáticamente con": " : validés et compressés automatiquement avec"
+  ": se validan y comprimen automáticamente con": " : validés et compressés automatiquement avec",
+"📊 Estadísticas Globales de Parseo (WPP)": "📊 Statistiques Globales d'Analyse (WPP)",
+  "🎮 Expansiones más populares (por cantidad de sniffs)": "🎮 Extensions les plus populaires (par nombre de sniffs)",
+  "📊 Estadísticas (Builds con más fallos)": "📊 Statistiques (Builds avec le plus d'échecs)",
+  "📜 Ver Historial Completo": "📜 Voir l'historique complet",
+  "Consulta métricas globales, expansiones más populares y builds con más fallos.": "Consultez les métriques globales, les extensions populaires et les builds avec le plus d'échecs.",
+  "Detecta y elimina archivos sniff duplicados en la base de datos.": "Détectez et supprimez les fichiers sniff en double dans la base de données.",
+  "Inspecciona y limpia imágenes, cachés WDB, logs y archivos no-sniff.": "Inspectez et nettoyez les images, caches WDB, journaux et fichiers non-sniff.",
+  "Diagnostica, repara o elimina sniffs dañados, corruptos o con error.": "Diagnostiquez, réparez ou supprimez les sniffs endommagés, corrompus ou en erreur.",
+  "Descarga Ymir y utilidades recomendadas para captura y parseo de paquetes.": "Téléchargez Ymir et les utilitaires recommandés pour la capture et l'analyse de paquets.",
+  "💡 Haz clic en cualquier Build para ver sus opcodes con skipped, errores o sin estructura.": "💡 Cliquez sur un Build pour voir ses opcodes avec skipped, erreurs ou sans structure."
 };

@@ -485,5 +485,15 @@ window.WPP_LANG_EN = {
   "Máximo:": "Max:",
   "Parseados:": "Parsed:",
   "Errores parciales:": "Partial errors:",
-  "Sin parsear:": "Unparsed:"
+  "Sin parsear:": "Unparsed:",
+"📊 Estadísticas Globales de Parseo (WPP)": "📊 Global Parsing Statistics (WPP)",
+  "🎮 Expansiones más populares (por cantidad de sniffs)": "🎮 Most Popular Expansions (by sniff count)",
+  "📊 Estadísticas (Builds con más fallos)": "📊 Statistics (Builds with most failures)",
+  "📜 Ver Historial Completo": "📜 View Full History",
+  "Consulta métricas globales, expansiones más populares y builds con más fallos.": "View global metrics, most popular expansions, and builds with most failures.",
+  "Detecta y elimina archivos sniff duplicados en la base de datos.": "Detect and delete duplicate sniff files in the database.",
+  "Inspecciona y limpia imágenes, cachés WDB, logs y archivos no-sniff.": "Inspect and clean images, WDB caches, logs, and non-sniff files.",
+  "Diagnostica, repara o elimina sniffs dañados, corruptos o con error.": "Diagnose, repair, or delete damaged, corrupt, or failed sniffs.",
+  "Descarga Ymir y utilidades recomendadas para captura y parseo de paquetes.": "Download Ymir and recommended utilities for packet capture and parsing.",
+  "💡 Haz clic en cualquier Build para ver sus opcodes con skipped, errores o sin estructura.": "💡 Click any Build to view its opcodes with skipped, errors, or no structure."
 };

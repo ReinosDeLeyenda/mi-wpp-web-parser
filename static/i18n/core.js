@@ -45,7 +45,10 @@
         .replace(/^Subdirectorios\s*\((\d+)\)/i, "Subdirectories ($1)")
         .replace(/^Sniffs y Comprimidos\s*\((\d+)\)/i, "Sniffs & Archives ($1)")
         .replace(/\((\d[\d.,]*)\s+muestras\)/gi, "($1 samples)")
-        .replace(/\(([^)]+)\s+archivos con paquetes\)/gi, "($1 files with packets)");
+        .replace(/\(([^)]+)\s+archivos con paquetes\)/gi, "($1 files with packets)")
+        .replace(/Estad[ií]sticas Globales de Parseo \(WPP\)/gi, "Global Parsing Statistics (WPP)")
+        .replace(/\(Top\s+(\d+)\)/gi, "(Top $1)")
+        .replace(/(\d+)\s+sniffs\b/gi, "$1 sniffs");
     }
     if (cur === "fr") {
       return baseEs
@@ -54,7 +57,9 @@
         .replace(/^Subdirectorios\s*\((\d+)\)/i, "Sous-répertoires ($1)")
         .replace(/^Sniffs y Comprimidos\s*\((\d+)\)/i, "Sniffs et Archives ($1)")
         .replace(/\((\d[\d.,]*)\s+muestras\)/gi, "($1 échantillons)")
-        .replace(/\(([^)]+)\s+archivos con paquetes\)/gi, "($1 fichiers avec paquets)");
+        .replace(/\(([^)]+)\s+archivos con paquetes\)/gi, "($1 fichiers avec paquets)")
+        .replace(/Estad[ií]sticas Globales de Parseo \(WPP\)/gi, "Statistiques Globales d'Analyse (WPP)")
+        .replace(/\(Top\s+(\d+)\)/gi, "(Top $1)");
     }
     return baseEs;
   }
