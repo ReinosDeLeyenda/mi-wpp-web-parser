@@ -163,7 +163,7 @@
         .map(([u, c]) => `<span style="display:inline-block;background:#161b22;border:1px solid #30363d;border-radius:4px;padding:1px 6px;margin:2px 4px 2px 0;font-size:11.5px;color:#e6edf3;">${esc(u)} <strong style="color:#58a6ff;">(${c})</strong></span>`)
         .join('');
       return `<tr style="border-bottom:1px solid #21262d;">
-        <td style="padding:8px 10px;color:#79c0ff;font-family:monospace;font-size:12px;">${esc(f.name)}</td>
+        <td style="padding:8px 10px;color:#79c0ff;font-family:monospace;font-size:12px;" data-raw>${esc(f.name)}</td>
         <td style="padding:8px 10px;">${kindBadge}</td>
         <td style="padding:8px 10px;color:#3fb950;font-weight:700;font-size:13px;">${f.count}</td>
         <td style="padding:8px 10px;">${whoList}</td>
@@ -198,40 +198,42 @@
   }
 
   
-  window.banAuditTarget = async function (banType, target, defaultReason) {
+
+  async function changeBan(path, options) {
+    try {
+      await api(path, options);
+      await window.loadServerAuditStats();
+    } catch (error) {
+      alert(error.message);
+    }
+  }
+
+  function addBan(ban_type, target, reason) {
+    return changeBan('/api/audit-bans', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ban_type, target, reason})
+    });
+  }
+
+  window.banAuditTarget = function (banType, target, defaultReason) {
     const cleanTarget = String(target || '').trim();
     if (!cleanTarget) return;
-    const reason = prompt(`Motivo del baneo para ${banType.toUpperCase()} "${cleanTarget}":`, defaultReason || 'Intentos repetidos de intrusión');
-    if (reason === null) return;
-    const res = await fetch('/api/audit-bans', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ban_type: banType, target: cleanTarget, reason })
-    });
-    const d = await res.json().catch(() => ({}));
-    if (!res.ok) { alert(d.detail || 'No se pudo aplicar el baneo.'); return; }
-    window.loadServerAuditStats();
+    const reason = prompt(WPP_I18N.t('Reason for blocking {target}', {target: cleanTarget}), defaultReason);
+    if (reason !== null) return addBan(banType, cleanTarget, reason);
   };
 
-  window.unbanAuditTarget = async function (banId, target) {
-    if (!confirm(`¿Quitar el baneo de "${target}"?`)) return;
-    const res = await fetch(`/api/audit-bans/${banId}`, { method: 'DELETE' });
-    if (res.ok) window.loadServerAuditStats();
+  window.unbanAuditTarget = function (banId, target) {
+    if (confirm(WPP_I18N.t('Unblock {target}?', {target}))) {
+      return changeBan('/api/audit-bans/' + encodeURIComponent(banId), {method: 'DELETE'});
+    }
   };
 
-  window.submitManualAuditBan = async function () {
+  window.submitManualAuditBan = function () {
     const bt = document.getElementById('audit-ban-type').value;
     const tg = document.getElementById('audit-ban-target').value.trim();
     const rs = document.getElementById('audit-ban-reason').value.trim();
-    if (!tg) { alert('Introduce una IP, rango CIDR o ASN.'); return; }
-    const res = await fetch('/api/audit-bans', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ban_type: bt, target: tg, reason: rs || 'Baneo manual desde Auditoría' })
-    });
-    const d = await res.json().catch(() => ({}));
-    if (!res.ok) { alert(d.detail || 'Error al guardar baneo.'); return; }
-    window.loadServerAuditStats();
+    if (!tg) { alert(WPP_I18N.t('Enter an IP address, CIDR range or ASN.')); return; }
+    return addBan(bt, tg, rs || WPP_I18N.t('Manual audit block'));
   };
 
   function renderBansView(head, body) {
@@ -268,21 +270,25 @@
       return;
     }
 
-    const rowsHtml = bans.map(b => {
+    const rowsHtml = bans.map((b, index) => {
       const badge = b.ban_type === 'asn'
         ? '<span style="background:rgba(163,113,247,0.2);color:#d2a8ff;border:1px solid #a371f766;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;">ASN</span>'
         : '<span style="background:rgba(248,81,73,0.2);color:#f85149;border:1px solid #f8514966;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;">IP / CIDR</span>';
       return `<tr style="border-bottom:1px solid #21262d;">
         <td style="padding:8px 10px;">${badge}</td>
-        <td style="padding:8px 10px;color:#ffa657;font-family:monospace;font-weight:700;font-size:12.5px;">${esc(b.target)}</td>
-        <td style="padding:8px 10px;color:#c9d1d9;font-size:12.5px;">${esc(b.reason)}</td>
-        <td style="padding:8px 10px;color:#8b949e;font-size:12px;">${esc(b.created_by)}</td>
+        <td style="padding:8px 10px;color:#ffa657;font-family:monospace;font-weight:700;font-size:12.5px;" data-raw>${esc(b.target)}</td>
+        <td style="padding:8px 10px;color:#c9d1d9;font-size:12.5px;" data-raw>${esc(b.reason)}</td>
+        <td style="padding:8px 10px;color:#8b949e;font-size:12px;" data-raw>${esc(b.created_by)}</td>
         <td style="padding:8px 10px;color:#8b949e;font-size:12px;white-space:nowrap;">${esc(b.created_at)}</td>
-        <td style="padding:8px 10px;" colspan="2"><button type="button" class="secondary" style="padding:4px 10px;font-size:11.5px;border-color:#3fb950;color:#3fb950;" onclick="window.unbanAuditTarget(${b.id}, '${esc(b.target)}')">Desbanear</button></td>
+        <td style="padding:8px 10px;" colspan="2"><button type="button" class="secondary" style="padding:4px 10px;font-size:11.5px;border-color:#3fb950;color:#3fb950;" data-unban="${index}">Desbanear</button></td>
       </tr>`;
     }).join('');
 
     body.innerHTML = formRow + rowsHtml;
+    body.querySelectorAll('[data-unban]').forEach(button => {
+      const ban = bans[button.dataset.unban];
+      button.onclick = () => window.unbanAuditTarget(ban.id, ban.target);
+    });
   }
 
   function renderAuditTable() {
@@ -321,7 +327,7 @@
       return;
     }
 
-    body.innerHTML = rows.map(r => {
+    body.innerHTML = rows.map((r, index) => {
       const col3 = (_activeTab === 'logins')
         ? roleBadge(r.role)
         : (_activeTab === 'failed_logins'
@@ -330,21 +336,28 @@
       const asnTag = r.asn ? ` <span style="color:#d2a8ff;font-family:monospace;font-size:11px;">(${esc(r.asn)})</span>` : '';
       const isLocal = !r.ip || r.ip === '127.0.0.1' || r.ip === '::1' || r.ip === '0.0.0.0';
       const banIpBtn = !isLocal
-        ? `<button type="button" class="danger" style="padding:3px 7px;font-size:11px;margin-right:4px;" onclick="window.banAuditTarget('ip', '${esc(r.ip)}', 'Actividad sospechosa (${esc(r.username)})')">Ban IP</button>`
+        ? `<button type="button" class="danger" style="padding:3px 7px;font-size:11px;margin-right:4px;" data-ban="ip" data-row="${index}">Ban IP</button>`
         : '';
       const banAsnBtn = r.asn
-        ? `<button type="button" class="secondary" style="padding:3px 7px;font-size:11px;border-color:#a371f7;color:#d2a8ff;" onclick="window.banAuditTarget('asn', '${esc(r.asn)}', 'ASN bloqueado (${esc(r.isp)})')">Ban ${esc(r.asn)}</button>`
+        ? `<button type="button" class="secondary" style="padding:3px 7px;font-size:11px;border-color:#a371f7;color:#d2a8ff;" data-ban="asn" data-row="${index}">Ban ${esc(r.asn)}</button>`
         : '';
       return `<tr style="border-bottom:1px solid #21262d;">
         <td style="padding:8px 10px;color:#8b949e;font-size:12px;white-space:nowrap;">${esc(r.created_at)}</td>
-        <td style="padding:8px 10px;color:#e6edf3;font-weight:600;font-size:12.5px;">${esc(r.username)}</td>
+        <td style="padding:8px 10px;color:#e6edf3;font-weight:600;font-size:12.5px;" data-raw>${esc(r.username)}</td>
         <td style="padding:8px 10px;">${col3}</td>
-        <td style="padding:8px 10px;color:#ffa657;font-family:monospace;font-size:12px;">${esc(r.ip)}</td>
-        <td style="padding:8px 10px;color:#c9d1d9;font-size:12.5px;">${esc(r.isp)}${asnTag}</td>
-        <td style="padding:8px 10px;color:#3fb950;font-size:12.5px;">${esc(r.country)}</td>
+        <td style="padding:8px 10px;color:#ffa657;font-family:monospace;font-size:12px;" data-raw>${esc(r.ip)}</td>
+        <td style="padding:8px 10px;color:#c9d1d9;font-size:12.5px;" data-raw>${esc(r.isp)}${asnTag}</td>
+        <td style="padding:8px 10px;color:#3fb950;font-size:12.5px;" data-raw>${esc(r.country)}</td>
         <td style="padding:8px 10px;white-space:nowrap;">${banIpBtn}${banAsnBtn}</td>
       </tr>`;
     }).join('');
+    body.querySelectorAll('[data-ban]').forEach(button => {
+      const row = rows[button.dataset.row];
+      const kind = button.dataset.ban;
+      const label = kind === 'ip' ? 'Suspicious activity' : 'Blocked ASN';
+      button.onclick = () => window.banAuditTarget(kind, row[kind],
+        WPP_I18N.t(label) + ' (' + (kind === 'ip' ? row.username : row.isp) + ')');
+    });
   }
 
   function updateTabStyles() {
@@ -362,9 +375,7 @@
     const panel = ensureAuditPanel();
     if (!panel) return;
     try {
-      const res = await fetch('/api/audit-stats?t=' + Date.now(), { cache: 'no-store' });
-      if (!res.ok) { panel.classList.add('hidden'); return; }
-      const data = await res.json();
+      const data = await api('/api/audit-stats', {cache: 'no-store'});
       _auditData = {
         logins: data.logins || [],
         failed_logins: data.failed_logins || [],
@@ -376,11 +387,13 @@
       };
       TAB_KEYS.forEach(k => {
         const el = document.getElementById('audit-cnt-' + k);
-        if (el) el.textContent = _auditData[k].length;
+        if (el) el.textContent = _auditData[k]?.length || 0;
       });
       updateTabStyles();
       renderAuditTable();
-    } catch (_) {}
+    } catch (err) {
+      document.getElementById('audit-stats-table-body').textContent = err.message;
+    }
   };
 
   window.loadAuditStats = window.loadServerAuditStats;

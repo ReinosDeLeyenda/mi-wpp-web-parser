@@ -6,62 +6,39 @@ async function loadAnalyzeSniffsPanel() {
   listEl.innerHTML = '<div style="color:#8b949e;padding:10px;">Buscando sniffs dañados, corruptos y con errores...</div>';
 
   try {
-    const [statsRes, corrRes] = await Promise.all([
-      fetch('/api/stats?t=' + Date.now(), { cache: 'no-store' }),
-      fetch('/api/corrupt-sniffs?t=' + Date.now(), { cache: 'no-store' }).catch(() => null)
-    ]);
-
+    const [stats, corrupt] = await Promise.all([api('/api/stats'), api('/api/corrupt-sniffs')]);
     const itemsMap = new Map();
-
-    if (corrRes && corrRes.ok) {
-      const cd = await corrRes.json();
-      (cd.items || []).forEach(it => {
-        itemsMap.set(it.rel_path, {
-          filename: it.rel_path,
-          reason: `Corrupto / Truncado (${it.size_mb || 0} MB)`,
-          tag: 'CORRUPTO'
-        });
-      });
+    for (const item of corrupt.items || []) {
+      itemsMap.set(item.rel_path, {filename: item.rel_path, reason: [item.reason, Number(item.size_mb || 0) + ' MB'].filter(Boolean).join(' · '), tag: 'Corrupt'});
     }
-
-    if (statsRes && statsRes.ok) {
-      const sd = await statsRes.json();
-      (sd.recent_errors || []).forEach(e => {
-        if (!itemsMap.has(e.filename)) {
-          itemsMap.set(e.filename, {
-            filename: e.filename,
-            reason: e.error_msg || 'Error de parseo',
-            tag: 'ERROR'
-          });
-        }
-      });
+    for (const e of stats.recent_errors || []) {
+      if (!itemsMap.has(e.filename)) {
+        itemsMap.set(e.filename, {filename: e.filename, reason: e.error_msg || WPP_I18N.t('Parse error'), tag: 'Error'});
+      }
     }
-
-    const allItems = Array.from(itemsMap.values());
-    if (subEl) {
-      subEl.textContent = `Se encontraron ${allItems.length} sniffs dañados o con error. Pulsa cualquiera para diagnosticar o reparar.`;
-    }
-
-    if (!allItems.length) {
-      listEl.innerHTML = '<div style="color:#3fb950;padding:12px;">¡Genial! No hay sniffs dañados ni con errores registrados.</div>';
+    const items = [...itemsMap.values()];
+    if (subEl) subEl.textContent = WPP_I18N.t('Select a capture to diagnose or repair') + ' (' + items.length + ')';
+    listEl.replaceChildren();
+    if (!items.length) {
+      listEl.textContent = 'Great! No damaged or failed sniffs were found.';
       return;
     }
-
-    listEl.innerHTML = allItems.map(it => {
-      const enc = encodeURIComponent(it.filename);
-      const badgeColor = it.tag === 'CORRUPTO' ? '#f85149' : '#d29922';
-      return `<div class="sniff-item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border-bottom:1px solid #21262d;cursor:pointer;" onmouseover="this.style.background='#1c2128'" onmouseout="this.style.background='transparent'" onclick="if(typeof openInspectSniffModal==='function') openInspectSniffModal(decodeURIComponent('${enc}'), this)">
-        <div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:1;min-width:0;word-break:break-all;">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong style="color:#ffcdd2;font-family:monospace;font-size:12.5px;">${esc(it.filename)}</strong>
-            <span class="badge" style="background:rgba(248,81,73,0.15);color:${badgeColor};border:1px solid ${badgeColor};margin:0;font-size:10.5px;">${it.tag}</span>
-          </div>
-          <span style="color:#8b949e;font-family:monospace;font-size:11.5px;">${esc(it.reason)}</span>
-        </div>
-        <button type="button" class="secondary" style="font-size:11.5px;padding:5px 12px;border-color:#58a6ff;color:#58a6ff;flex-shrink:0;" data-enc="${enc}" onclick="event.stopPropagation(); if(typeof openInspectSniffModal==='function') openInspectSniffModal(decodeURIComponent('${enc}'), this.closest('.sniff-item'))">Analizar / Reparar</button>
-      </div>`;
-    }).join('');
-  } catch (e) {
-    listEl.innerHTML = '<div style="color:#f85149;padding:10px;">Error cargando sniffs dañados: ' + e + '</div>';
+    for (const item of items) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'sniff-item secondary';
+      row.style.cssText = 'display:flex;width:100%;text-align:left;gap:10px;align-items:center;margin-bottom:6px;';
+      row.dataset.capture = item.filename;
+      row.innerHTML = '<span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong data-raw></strong> <small class="badge"></small>' +
+        '<span data-raw class="diagnosis" style="display:block;font:12px monospace;color:#abb7c5"></span></span>' +
+        '<span>Analyze / Repair</span>';
+      row.querySelector('strong').textContent = item.filename;
+      row.querySelector('small').textContent = item.tag;
+      row.querySelector('.diagnosis').textContent = item.reason;
+      row.onclick = () => openInspectSniffModal(item.filename, row);
+      listEl.append(row);
+    }
+  } catch (err) {
+    listEl.textContent = err.message;
   }
 }
