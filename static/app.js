@@ -148,16 +148,17 @@ async function loadMatchingFiles() {
     listEl.innerHTML = '';
     if (!d.files || d.files.length === 0) { sumEl.innerText = ''; listEl.innerHTML = '<div class="panel" style="color:#ff8a80;">Ningun archivo parseado coincide con los filtros actuales.</div>'; return; }
     sumEl.innerText = d.filtered ? `Mostrando ${d.files.length} archivos coincidentes (haz clic para ver paquetes):` : `Archivos parseados disponibles (${d.files.length}):`;
-    sortedFiles.forEach(f => {
-        const div = document.createElement('div'); div.className = 'packet'; div.style.cursor = 'pointer';
-        const patchTag = f.patch ? `<span class="badge" style="background:#37474f;">${f.patch}</span>` : '';
-        const countLabel = d.filtered ? `${f.match_count} coincidencias` : `${f.match_count} paquetes`;
-        const countColor = d.filtered ? '#4caf50' : '#f8b700';
-        const exportFileBtn = `<button type="button" style="margin-left:8px; padding:2px 8px; font-size:11px; background:#1565c0; color:#fff; border:1px solid #42a5f5; border-radius:4px; cursor:pointer;" onclick="event.stopPropagation(); exportOpcodeSniffs('${f.id}')">Exportar</button>`;
-        div.innerHTML = `<div class="packet-header"><span>${esc(f.filename)} ${patchTag}${exportFileBtn}</span><span style="color:${countColor}; font-size:0.9em;">${countLabel}</span></div>`;
-        div.onclick = () => openParsedFile(f.id, f.filename);
-        listEl.appendChild(div);
-    });
+          d.files.forEach(f => {
+          const div = document.createElement('div'); div.className = 'packet'; div.style.cursor = 'pointer';
+          const fnameVal = f.filename || f.name || ('Sniff #' + f.id);
+          const patchTag = f.patch ? `<span class="badge" style="background:#37474f;">${f.patch}</span>` : '';
+          const countLabel = d.filtered ? `${f.match_count} coincidencias` : `${f.match_count} paquetes`;
+          const countColor = d.filtered ? '#4caf50' : '#f8b700';
+          const exportFileBtn = `<button type="button" style="margin-left:8px; padding:2px 8px; font-size:11px; background:#1565c0; color:#fff; border:1px solid #42a5f5; border-radius:4px; cursor:pointer;" onclick="event.stopPropagation(); exportOpcodeSniffs('${f.id}')">${window._t ? _t('Exportar') : 'Exportar'}</button>`;
+          div.innerHTML = `<div class="packet-header"><span><strong class="wpp-no-i18n" style="color:#e6edf3;">${esc(fnameVal)}</strong> ${patchTag}${exportFileBtn}</span><span style="color:${countColor}; font-size:0.9em;">${countLabel}</span></div>`;
+          div.onclick = () => openParsedFile(f.id, fnameVal);
+          listEl.appendChild(div);
+      });
 }
 
 function maskPath(p) { return (!p || !hideUserPath) ? p : p.replace(/^[A-Za-z]:\\Users\\[^\\]+/i, '%USERPROFILE%'); }

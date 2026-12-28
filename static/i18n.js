@@ -101,7 +101,7 @@
         const p = n.parentElement;
         if (!p) return NodeFilter.FILTER_REJECT;
         const tag = p.tagName;
-        if (tag === "SCRIPT" || tag === "STYLE" || tag === "PRE" || tag === "CODE" || tag === "TEXTAREA") {
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "PRE" || tag === "CODE" || tag === "TEXTAREA" || p.closest(".wpp-no-i18n")) {
           return NodeFilter.FILTER_REJECT;
         }
         return NodeFilter.FILTER_ACCEPT;
