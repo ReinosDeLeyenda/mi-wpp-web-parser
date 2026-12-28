@@ -148,7 +148,7 @@ async function loadMatchingFiles() {
     listEl.innerHTML = '';
     if (!d.files || d.files.length === 0) { sumEl.innerText = ''; listEl.innerHTML = '<div class="panel" style="color:#ff8a80;">Ningun archivo parseado coincide con los filtros actuales.</div>'; return; }
     sumEl.innerText = d.filtered ? `Mostrando ${d.files.length} archivos coincidentes (haz clic para ver paquetes):` : `Archivos parseados disponibles (${d.files.length}):`;
-    d.files.forEach(f => {
+    sortedFiles.forEach(f => {
         const div = document.createElement('div'); div.className = 'packet'; div.style.cursor = 'pointer';
         const patchTag = f.patch ? `<span class="badge" style="background:#37474f;">${f.patch}</span>` : '';
         const countLabel = d.filtered ? `${f.match_count} coincidencias` : `${f.match_count} paquetes`;
@@ -196,7 +196,13 @@ async function loadLocalSniffs(subpath = currentSubpath) {
         navBar.style.cssText = 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#12151c; padding:10px 12px; border-radius:6px; margin-bottom:10px; border:1px solid #262a33;';
         const pathLabel = currentSubpath ? `Raiz \\ ${currentSubpath}` : 'Raiz (carpeta principal)';
         const upBtn = currentSubpath ? `<button class="secondary" style="padding:5px 10px; font-size:12px;" onclick="goUpFolder()">Subir nivel</button>` : '';
-        navBar.innerHTML = `<div style="display:flex; align-items:center; gap:12px;"><label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:13px; color:#ccc;"><input type="checkbox" id="chk-select-all" onchange="toggleSelectAll(this)"> Todo</label><span style="font-size:13px; color:#f8b700; font-weight:bold;">Ubicacion: ${pathLabel}</span></div><div class="actions-group"><button id="btn-parse-selected" style="padding:5px 12px; font-size:12px; background:#2e7d32;" disabled onclick="parseSelected(this)">Parsear Seleccionados</button>${upBtn}</div>`;
+        const curSort = window._localSniffsSort || 'name_asc';
+        const sortSel = `<select id="cfg-sort-sniffs" style="padding:4px 8px; font-size:12px; background:#161b22; color:#e6edf3; border:1px solid #30363d; border-radius:6px; cursor:pointer;" onchange="changeLocalSniffsSort(this.value)">
+          <option value="name_asc" ${curSort === 'name_asc' ? 'selected' : ''}>Ordenar: Nombre (A → Z)</option>
+          <option value="size_desc" ${curSort === 'size_desc' ? 'selected' : ''}>Tamaño: Mayor a menor</option>
+          <option value="size_asc" ${curSort === 'size_asc' ? 'selected' : ''}>Tamaño: Menor a mayor</option>
+        </select>`;
+        navBar.innerHTML = `<div style="display:flex; align-items:center; gap:12px;"><label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:13px; color:#ccc;"><input type="checkbox" id="chk-select-all" onchange="toggleSelectAll(this)"> Todo</label><span style="font-size:13px; color:#f8b700; font-weight:bold;">Ubicacion: ${pathLabel}</span></div><div class="actions-group">${sortSel}<button id="btn-parse-selected" style="padding:5px 12px; font-size:12px; background:#2e7d32;" disabled onclick="parseSelected(this)">Parsear Seleccionados</button>${upBtn}</div>`;
         c.appendChild(navBar);
         if ((!d.folders || d.folders.length === 0) && (!d.files || d.files.length === 0)) { const empty = document.createElement('div'); empty.style.color = '#888'; empty.innerText = 'Esta carpeta no contiene subdirectorios ni sniffs/comprimidos.'; c.appendChild(empty); return; }
         if (d.folders && d.folders.length > 0) {
@@ -218,8 +224,14 @@ async function loadLocalSniffs(subpath = currentSubpath) {
             });
         }
         if (d.files && d.files.length > 0) {
+            const sortMode = window._localSniffsSort || 'name_asc';
+            const sortedFiles = [...d.files].sort((a, b) => {
+                if (sortMode === 'size_desc') return (parseFloat(b.size_mb) || 0) - (parseFloat(a.size_mb) || 0);
+                if (sortMode === 'size_asc') return (parseFloat(a.size_mb) || 0) - (parseFloat(b.size_mb) || 0);
+                return (a.name || '').localeCompare(b.name || '');
+            });
             const fileTitle = document.createElement('div'); fileTitle.style.cssText = 'font-size:12px; color:#8c95a6; text-transform:uppercase; margin:12px 0 4px; font-weight:bold;'; fileTitle.innerText = `Sniffs y Comprimidos (${d.files.length})`; c.appendChild(fileTitle);
-            d.files.forEach(f => {
+            sortedFiles.forEach(f => {
                 const div = document.createElement('div'); div.className = 'sniff-item';
                 const safeFn = f.filename.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
                 const tag = f.is_archive ? `<span class="badge" style="background:#5c6bc0;">${f.archive_summary || 'COMPRIMIDO'}</span>` : '';
@@ -748,3 +760,11 @@ function copySinglePacket(btn) {
         done();
     }
 }
+
+
+window.changeLocalSniffsSort = function(mode) {
+    window._localSniffsSort = mode;
+    if (typeof loadLocalSniffs === 'function') {
+        loadLocalSniffs(typeof currentSubpath !== 'undefined' ? currentSubpath : '');
+    }
+};
