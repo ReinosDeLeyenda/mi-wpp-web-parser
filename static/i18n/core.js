@@ -18,6 +18,11 @@
     if (mEmoji && table[mEmoji[2]]) {
       return mEmoji[1] + " " + table[mEmoji[2]];
     }
+    for (const [k, v] of Object.entries(table)) {
+      if (k.length >= 6 && str.startsWith(k + " (")) {
+        return str.replace(k, v);
+      }
+    }
     return null;
   }
 
@@ -27,9 +32,7 @@
     const esTable = DICTS.es;
     const curTable = DICTS[cur] || {};
 
-    if (cur === "es") {
-      return esTable[keyOrText] || keyOrText;
-    }
+    if (cur === "es") return esTable[keyOrText] || keyOrText;
 
     const directHit = lookupInTable(keyOrText, curTable);
     if (directHit) return directHit;
@@ -44,11 +47,17 @@
         .replace(/^Ubicacion:\s*Raiz\s*\\/i, "Location: Root \\")
         .replace(/^Subdirectorios\s*\((\d+)\)/i, "Subdirectories ($1)")
         .replace(/^Sniffs y Comprimidos\s*\((\d+)\)/i, "Sniffs & Archives ($1)")
+        .replace(/\(\+(\d+)\s+en comprimidos\)/gi, "(+$1 in archives)")
         .replace(/\((\d[\d.,]*)\s+muestras\)/gi, "($1 samples)")
         .replace(/\(([^)]+)\s+archivos con paquetes\)/gi, "($1 files with packets)")
         .replace(/Estad[ií]sticas Globales de Parseo \(WPP\)/gi, "Global Parsing Statistics (WPP)")
-        .replace(/\(Top\s+(\d+)\)/gi, "(Top $1)")
-        .replace(/(\d+)\s+sniffs\b/gi, "$1 sniffs");
+        .replace(/Sniffs con paquetes erroneos o sin estructura\s*\(Top\s*(\d+)\)/gi, "Sniffs with erroneous or unstructured packets (Top $1)")
+        .replace(/Ultimos archivos con error\s*\((\d+)\)/gi, "Latest failed files ($1)")
+        .replace(/Mostrando\s+(\d+)\s+archivos coincidentes[^:]*:/gi, "Showing $1 matching files (click to view packets):")
+        .replace(/Archivos parseados disponibles\s*\((\d+)\):/gi, "Available parsed files ($1):")
+        .replace(/Mostrando\s+(\d+)\s*-\s*(\d+)/gi, "Showing $1 - $2")
+        .replace(/^Archivo:\s*/i, "File: ")
+        .replace(/\(Top\s+(\d+)\)/gi, "(Top $1)");
     }
     if (cur === "fr") {
       return baseEs
@@ -56,9 +65,16 @@
         .replace(/^Ubicacion:\s*Raiz\s*\\/i, "Emplacement : Racine \\")
         .replace(/^Subdirectorios\s*\((\d+)\)/i, "Sous-répertoires ($1)")
         .replace(/^Sniffs y Comprimidos\s*\((\d+)\)/i, "Sniffs et Archives ($1)")
+        .replace(/\(\+(\d+)\s+en comprimidos\)/gi, "(+$1 dans les archives)")
         .replace(/\((\d[\d.,]*)\s+muestras\)/gi, "($1 échantillons)")
         .replace(/\(([^)]+)\s+archivos con paquetes\)/gi, "($1 fichiers avec paquets)")
         .replace(/Estad[ií]sticas Globales de Parseo \(WPP\)/gi, "Statistiques Globales d'Analyse (WPP)")
+        .replace(/Sniffs con paquetes erroneos o sin estructura\s*\(Top\s*(\d+)\)/gi, "Sniffs avec paquets erronés ou sans structure (Top $1)")
+        .replace(/Ultimos archivos con error\s*\((\d+)\)/gi, "Derniers fichiers en erreur ($1)")
+        .replace(/Mostrando\s+(\d+)\s+archivos coincidentes[^:]*:/gi, "Affichage de $1 fichiers correspondants (cliquez pour voir les paquets) :")
+        .replace(/Archivos parseados disponibles\s*\((\d+)\):/gi, "Fichiers analysés disponibles ($1) :")
+        .replace(/Mostrando\s+(\d+)\s*-\s*(\d+)/gi, "Affichage $1 - $2")
+        .replace(/^Archivo:\s*/i, "Fichier : ")
         .replace(/\(Top\s+(\d+)\)/gi, "(Top $1)");
     }
     return baseEs;
@@ -71,23 +87,26 @@
     _obsPaused = true;
     try {
       const lang = window.WPP_I18N.current;
-      root.querySelectorAll("[data-i18n]").forEach(el => {
-        const k = el.getAttribute("data-i18n");
-        if (!k) return;
-        const val = translateString(k, lang);
-        if (el.tagName === "TITLE") document.title = val;
-        else if (el.textContent !== val) el.textContent = val;
-      });
+      if (root.querySelectorAll) {
+        root.querySelectorAll("[data-i18n]").forEach(el => {
+          const k = el.getAttribute("data-i18n");
+          if (!k) return;
+          const val = translateString(k, lang);
+          if (el.tagName === "TITLE") document.title = val;
+          else if (el.textContent !== val) el.textContent = val;
+        });
 
-      root.querySelectorAll("[data-i18n-placeholder]").forEach(el => {
-        const k = el.getAttribute("data-i18n-placeholder");
-        if (k) el.placeholder = translateString(k, lang);
-      });
+        root.querySelectorAll("input[placeholder], textarea[placeholder]").forEach(el => {
+          if (el.dataset.origPh === undefined) el.dataset.origPh = el.placeholder;
+          const k = el.getAttribute("data-i18n-placeholder") || el.dataset.origPh;
+          if (k) el.placeholder = translateString(k, lang);
+        });
 
-      root.querySelectorAll("[data-i18n-title]").forEach(el => {
-        const k = el.getAttribute("data-i18n-title");
-        if (k) el.title = translateString(k, lang);
-      });
+        root.querySelectorAll("[data-i18n-title]").forEach(el => {
+          const k = el.getAttribute("data-i18n-title");
+          if (k) el.title = translateString(k, lang);
+        });
+      }
 
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
         acceptNode(n) {
@@ -122,8 +141,15 @@
   }
 
   function renderLangSelector() {
+    const portalSel = document.getElementById("portal-lang-dropdown");
+    if (portalSel) {
+      portalSel.value = window.WPP_I18N.current;
+      portalSel.onchange = () => window.WPP_I18N.setLang(portalSel.value);
+    }
     const allSels = document.querySelectorAll("#wpp-lang-switcher");
-    allSels.forEach((s, i) => { if (i > 0) s.remove(); });
+    allSels.forEach((s, i) => { if (i > 0 || portalSel) s.remove(); });
+    if (portalSel) return;
+
     let sel = document.getElementById("wpp-lang-switcher");
     if (!sel) {
       sel = document.createElement("select");
@@ -156,6 +182,9 @@
       document.documentElement.lang = lang;
       applyTranslations(document.documentElement);
       renderLangSelector();
+    },
+    setLanguage(lang) {
+      this.setLang(lang);
     }
   };
 

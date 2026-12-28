@@ -25,7 +25,7 @@
       if (window.WPP_I18N && typeof window.WPP_I18N.setLang === 'function') {
         window.WPP_I18N.setLang(sel.value);
       } else {
-        window.location.reload();
+        if (!window.WPP_I18N) window.location.reload();
       }
     };
     actionsEl.insertBefore(sel, actionsEl.firstChild);
