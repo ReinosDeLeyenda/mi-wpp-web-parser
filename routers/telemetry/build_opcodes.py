@@ -70,6 +70,74 @@ def _decoder_signatures():
     return guessed_by_build
 
 
+
+def _probe_binary_pkt_build(sdir: str, rel_entry: str) -> str:
+    """Lee el nombre interno o la cabecera binaria PKT (.pkt, .zip, .7z, .rar) para obtener el Client Build real."""
+    import struct, zipfile, subprocess, re
+    outer = rel_entry.split(" -> ")[0].strip()
+    inner = rel_entry.split(" -> ")[1].strip() if " -> " in rel_entry else ""
+    full_path = os.path.join(sdir, outer)
+    if not os.path.isfile(full_path):
+        return ""
+    header = b""
+    low = outer.lower()
+    try:
+        if low.endswith(".pkt") and not inner:
+            with open(full_path, "rb") as f:
+                header = f.read(16)
+        elif low.endswith(".zip"):
+            with zipfile.ZipFile(full_path, "r") as zf:
+                target = inner if inner in zf.namelist() else next((n for n in zf.namelist() if n.lower().endswith(".pkt")), "")
+                if target:
+                    m_in = re.search(r"(?:^|[^0-9])([1-9][0-9]{3,5})(?:[^0-9]|$)", target)
+                    if m_in:
+                        return m_in.group(1)
+                    with zf.open(target) as zf_item:
+                        header = zf_item.read(16)
+        elif low.endswith((".rar", ".7z")):
+            from parsers.archives import _find_7z_exe
+            seven = _find_7z_exe()
+            if seven:
+                # 1) Listar contenido interno para ver si el .pkt interno ya trae la build en su nombre (ej. dump_10.0.0.46340_...)
+                lst = subprocess.run([seven, "l", "-slt", full_path], capture_output=True, text=True, timeout=8)
+                for line in lst.stdout.splitlines():
+                    if line.startswith("Path = ") and line.lower().endswith(".pkt"):
+                        inner_name = line[7:].strip()
+                        m_in = re.search(r"(?:^|[^0-9])([1-9][0-9]{3,5})(?:[^0-9]|$)", inner_name)
+                        if m_in:
+                            return m_in.group(1)
+                        # 2) Si el nombre interno tampoco trae build, leer solo los primeros 16 bytes del stream
+                        proc = subprocess.Popen([seven, "e", "-so", full_path, inner_name], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                        if proc.stdout:
+                            header = proc.stdout.read(16)
+                        proc.kill()
+                        break
+        if len(header) >= 10 and header[:3] == b"PKT":
+            ver = struct.unpack("<H", header[3:5])[0]
+            build_num = struct.unpack("<I", header[6:10])[0] if ver >= 0x0300 else struct.unpack("<H", header[5:7])[0]
+            if 1000 <= build_num <= 999999:
+                return str(build_num)
+    except Exception:
+        pass
+    return ""
+
+def _resolve_real_build(sdir: str, raw_filename: str, conn) -> str:
+    import re
+    m = re.search(r"(?:^|[^0-9])([1-9][0-9]{3,5})(?:[^0-9]|$)", raw_filename)
+    if m:
+        return m.group(1)
+    # Buscar en cache SQLite file_build_cache
+    row = conn.execute("SELECT build FROM file_build_cache WHERE filename = ?", (raw_filename,)).fetchone()
+    if row is not None:
+        return row["build"] or ""
+    detected = _probe_binary_pkt_build(sdir, raw_filename)
+    try:
+        with conn:
+            conn.execute("INSERT OR REPLACE INTO file_build_cache(filename, build) VALUES (?, ?)", (raw_filename, detected))
+    except Exception:
+        pass
+    return detected
+
 @build_opcodes_router.get("/api/build-stats")
 def get_build_stats():
     builds_map = {}
@@ -646,7 +714,8 @@ def reparse_all_build_sniffs(build: str, background_tasks: BackgroundTasks):
     from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS
     from routers.parse_routes import parse_selected_items, BatchParseRequest
 
-    if not re.fullmatch(r"[0-9]{4,6}", build):
+    is_unknown = build in ("Desconocida", "Unknown", "0")
+    if not is_unknown and not re.fullmatch(r"[0-9]{4,6}", build):
         raise HTTPException(400, "Invalid build number.")
 
     cfg = load_config()
@@ -655,15 +724,29 @@ def reparse_all_build_sniffs(build: str, background_tasks: BackgroundTasks):
         raise HTTPException(400, "Sniffs directory is not configured.")
 
     matching_rel = []
-    valid_exts = tuple(SNIFF_EXTS) + tuple(ARCHIVE_EXTS)
-    for root, _, files in os.walk(sdir):
-        for fn in files:
-            if not fn.lower().endswith(valid_exts):
+    if is_unknown:
+        with closing(get_db()) as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS file_build_cache (filename TEXT PRIMARY KEY, build TEXT)")
+            rows = conn.execute("SELECT DISTINCT filename FROM parse_stats").fetchall()
+        seen_paths = set()
+        for r in rows:
+            raw_fn = r["filename"] or ""
+            if re.search(r"(?:^|[^0-9])([1-9][0-9]{3,5})(?:[^0-9]|$)", raw_fn):
                 continue
-            full_p = os.path.join(root, fn)
-            rel_p = os.path.relpath(full_p, sdir)
-            if build in rel_p:
-                matching_rel.append(rel_p)
+            fn = raw_fn.split(" -> ")[0].strip()
+            if fn and fn not in seen_paths and os.path.isfile(os.path.join(sdir, fn)):
+                seen_paths.add(fn)
+                matching_rel.append(fn)
+    else:
+        valid_exts = tuple(SNIFF_EXTS) + tuple(ARCHIVE_EXTS)
+        for root, _, files in os.walk(sdir):
+            for fn in files:
+                if not fn.lower().endswith(valid_exts):
+                    continue
+                full_p = os.path.join(root, fn)
+                rel_p = os.path.relpath(full_p, sdir)
+                if build in rel_p:
+                    matching_rel.append(rel_p)
 
     # Limpiar cache de opcodes de esta build para forzar recalculo tras el reparseo
     try:
@@ -678,3 +761,89 @@ def reparse_all_build_sniffs(build: str, background_tasks: BackgroundTasks):
 
     return parse_selected_items(BatchParseRequest(paths=matching_rel), skip_existing=False)
     return {"status": "started", "queued": len(matching_rel), "build": build}
+
+from pydantic import BaseModel
+
+class MoveSniffReq(BaseModel):
+    rel_path: str
+    target_subdir: str
+
+@build_opcodes_router.get("/api/unknown-build-sniffs")
+def get_unknown_build_sniffs():
+    import re
+    from database import load_config
+    cfg = load_config()
+    sdir = cfg.get("sniffs_dir") or ""
+    if not sdir or not os.path.isdir(sdir):
+        return {"items": [], "subdirs": []}
+
+    subdirs = []
+    for root, dirs, _ in os.walk(sdir):
+        rel_d = os.path.relpath(root, sdir).replace("\\", "/")
+        if rel_d != ".":
+            subdirs.append(rel_d)
+    subdirs.sort()
+
+    items = []
+    seen = set()
+    with closing(get_db()) as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS file_build_cache (filename TEXT PRIMARY KEY, build TEXT)")
+        rows = conn.execute("SELECT DISTINCT filename FROM parse_stats ORDER BY filename ASC").fetchall()
+        for r in rows:
+            raw_fn = r["filename"] or ""
+            if re.search(r"(?:^|[^0-9])([1-9][0-9]{3,5})(?:[^0-9]|$)", raw_fn):
+                continue
+            outer = raw_fn.split(" -> ")[0].strip()
+            if not outer or outer in seen:
+                continue
+            seen.add(outer)
+            full_p = os.path.join(sdir, outer)
+            exists = os.path.isfile(full_p)
+            detected = _resolve_real_build(sdir, raw_fn, conn) if exists else ""
+            items.append({
+                "rel_path": outer.replace("\\", "/"),
+                "detected_build": detected,
+                "exists": exists
+            })
+    return {"items": items, "subdirs": subdirs}
+
+@build_opcodes_router.post("/api/move-sniff-file")
+def move_sniff_file(req: MoveSniffReq):
+    from database import load_config
+    cfg = load_config()
+    sdir = cfg.get("sniffs_dir") or ""
+    if not sdir or not os.path.isdir(sdir):
+        raise HTTPException(400, "Sniffs directory is not configured.")
+
+    clean_rel = req.rel_path.strip().lstrip("/\\")
+    clean_sub = req.target_subdir.strip().strip("/\\")
+    src = within_root(sdir, clean_rel)
+    if not os.path.isfile(src):
+        raise HTTPException(404, "Source file not found on disk.")
+
+    dest_dir = within_root(sdir, clean_sub) if clean_sub else os.path.abspath(sdir)
+    os.makedirs(dest_dir, exist_ok=True)
+    dst = os.path.join(dest_dir, os.path.basename(src))
+    if os.path.abspath(src) == os.path.abspath(dst):
+        return {"status": "unchanged", "new_rel_path": clean_rel.replace("\\", "/")}
+    if os.path.exists(dst):
+        raise HTTPException(409, f"Destination already exists: {os.path.basename(dst)}")
+
+    shutil.move(src, dst)
+    old_win = clean_rel.replace("/", "\\")
+    old_posix = clean_rel.replace("\\", "/")
+    new_rel = os.path.relpath(dst, sdir)
+    new_win = new_rel.replace("/", "\\")
+    new_posix = new_rel.replace("\\", "/")
+
+    with closing(get_db()) as conn, conn:
+        for old_p, new_p in ((old_win, new_win), (old_posix, new_posix)):
+            conn.execute("UPDATE parse_stats SET filename = ? WHERE filename = ?", (new_p, old_p))
+            conn.execute("UPDATE parse_stats SET filename = REPLACE(filename, ?, ?) WHERE filename LIKE ?", (old_p + " -> ", new_p + " -> ", old_p + " -> %"))
+            try:
+                conn.execute("UPDATE packets_index SET filename = ? WHERE filename = ?", (new_p, old_p))
+                conn.execute("UPDATE packets_index SET filename = REPLACE(filename, ?, ?) WHERE filename LIKE ?", (old_p + " -> ", new_p + " -> ", old_p + " -> %"))
+            except Exception:
+                pass
+    _library_stats.cache_clear()
+    return {"status": "moved", "new_rel_path": new_posix}

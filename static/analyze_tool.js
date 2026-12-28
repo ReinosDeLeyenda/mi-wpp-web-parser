@@ -42,3 +42,121 @@ async function loadAnalyzeSniffsPanel() {
     listEl.textContent = err.message;
   }
 }
+
+(function initUnknownBuildSniffsSection() {
+  async function renderUnknownBuildSniffs() {
+    const toolRoot = document.getElementById('analyze-tool-root') || document.getElementById('analyze-panel');
+    if (!toolRoot) return;
+    let box = document.getElementById('unknown-build-sniffs-box');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'unknown-build-sniffs-box';
+      box.style.cssText = 'margin-top:20px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px;';
+      toolRoot.appendChild(box);
+    }
+    box.innerHTML = '<div style="color:#8b949e;font-size:13px;">Cargando sniffs sin build conocida en el nombre...</div>';
+    try {
+      const res = await fetch('/api/unknown-build-sniffs');
+      const data = await res.json();
+      const items = data.items || [];
+      const subdirs = data.subdirs || [];
+
+      const header = document.createElement('div');
+      header.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;';
+      header.innerHTML = `<h3 style="margin:0;font-size:15px;color:#d29922;">Sniffs sin Build conocida en el nombre (${items.length})</h3>
+        <button type="button" id="btn-reload-unk-sniffs" class="secondary" style="padding:4px 10px;font-size:12px;">↻ Actualizar</button>`;
+      box.replaceChildren(header);
+      header.querySelector('#btn-reload-unk-sniffs').onclick = renderUnknownBuildSniffs;
+
+      if (!items.length) {
+        const empty = document.createElement('div');
+        empty.style.cssText = 'color:#8b949e;font-size:13px;';
+        empty.textContent = 'Todos los sniffs indexados tienen su build identificada en el nombre o ruta.';
+        box.appendChild(empty);
+        return;
+      }
+
+      const list = document.createElement('div');
+      list.style.cssText = 'max-height:460px;overflow-y:auto;display:grid;gap:8px;';
+
+      items.forEach(it => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;background:#0d1117;border:1px solid #21262d;border-radius:6px;padding:8px 12px;flex-wrap:wrap;';
+
+        const left = document.createElement('div');
+        left.style.cssText = 'display:flex;align-items:center;gap:8px;min-width:240px;flex:1;';
+        const link = document.createElement('a');
+        link.href = '#';
+        link.textContent = it.rel_path;
+        link.style.cssText = 'color:#58a6ff;text-decoration:none;font-family:monospace;font-size:12.5px;word-break:break-all;';
+        link.onclick = e => {
+          e.preventDefault();
+          if (typeof openInspectSniffModal === 'function') openInspectSniffModal(it.rel_path, row);
+        };
+        left.appendChild(link);
+
+        if (it.detected_build) {
+          const badge = document.createElement('span');
+          badge.textContent = `Build PKT: ${it.detected_build}`;
+          badge.style.cssText = 'background:#1f3a2e;color:#3fb950;border:1px solid #2ea043;border-radius:12px;padding:1px 8px;font-size:11px;white-space:nowrap;';
+          left.appendChild(badge);
+        }
+
+        const right = document.createElement('div');
+        right.style.cssText = 'display:flex;align-items:center;gap:6px;';
+
+        const inputDir = document.createElement('input');
+        inputDir.type = 'text';
+        inputDir.setAttribute('list', 'wpp-sniffs-subdirs-list');
+        inputDir.placeholder = it.detected_build ? `Ej: V9/${it.detected_build}` : 'Subcarpeta destino...';
+        inputDir.value = it.detected_build ? (subdirs.find(s => s.endsWith('/' + it.detected_build) || s === it.detected_build) || '') : '';
+        inputDir.style.cssText = 'background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:5px;padding:4px 8px;font-size:12px;width:190px;';
+
+        const moveBtn = document.createElement('button');
+        moveBtn.type = 'button';
+        moveBtn.textContent = 'Mover';
+        moveBtn.className = 'secondary';
+        moveBtn.style.cssText = 'padding:4px 10px;font-size:12px;border-color:#58a6ff;color:#58a6ff;';
+        moveBtn.onclick = async () => {
+          const dest = inputDir.value.trim();
+          if (!dest) { inputDir.focus(); return; }
+          moveBtn.disabled = true;
+          try {
+            const mRes = await fetch('/api/move-sniff-file', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({ rel_path: it.rel_path, target_subdir: dest })
+            });
+            const mData = await mRes.json();
+            if (!mRes.ok) throw new Error(mData.detail || 'Error al mover');
+            row.remove();
+            if (typeof showToast === 'function') showToast(`Movido a ${mData.new_rel_path}`, 'success');
+          } catch (err) {
+            alert(err.message);
+            moveBtn.disabled = false;
+          }
+        };
+
+        right.append(inputDir, moveBtn);
+        row.append(left, right);
+        list.appendChild(row);
+      });
+
+      let dl = document.getElementById('wpp-sniffs-subdirs-list');
+      if (!dl) {
+        dl = document.createElement('datalist');
+        dl.id = 'wpp-sniffs-subdirs-list';
+        document.body.appendChild(dl);
+      }
+      dl.replaceChildren(...subdirs.map(s => { const o = document.createElement('option'); o.value = s; return o; }));
+
+      box.appendChild(list);
+    } catch (e) {
+      box.innerHTML = `<div style="color:#f85149;font-size:13px;">Error cargando sniffs sin build: ${e.message}</div>`;
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    setTimeout(renderUnknownBuildSniffs, 300);
+  });
+})();

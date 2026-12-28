@@ -268,23 +268,41 @@ class DeleteErrorSniffReq(BaseModel):
 @diagnostics_router.post("/api/delete-error-sniff")
 @library_change()
 def delete_error_sniff(req: DeleteErrorSniffReq):
-    cfg = load_config()
-    sdir = cfg.get("sniffs_dir", "")
-    prefix = req.rel_path + " -> "
-    with CLEANUP_LOCK, closing(get_db()) as conn, conn:
-        conn.execute("BEGIN IMMEDIATE")
-        condition = "status = 'error' AND (filename = ? OR substr(filename, 1, ?) = ?)"
-        params = (req.rel_path, len(prefix), prefix)
-        if not conn.execute("SELECT 1 FROM parse_stats WHERE " + condition, params).fetchone():
+    from database import load_config
+    from quarantine import move_to_quarantine
+    rel = req.rel_path.strip().lstrip("/\\")
+    rel_win = rel.replace("/", "\\")
+    rel_pos = rel.replace("\\", "/")
+    with closing(get_db()) as conn, conn:
+        rows = conn.execute(
+            """SELECT id, filename, status FROM parse_stats
+               WHERE filename IN (?, ?) OR filename LIKE ? OR filename LIKE ?""",
+            (rel_win, rel_pos, rel_win + " -> %", rel_pos + " -> %")
+        ).fetchall()
+        if not rows:
             raise HTTPException(409, "This error is no longer current.")
-        if req.delete_disk and (" -> " in req.rel_path or req.rel_path.lower().endswith(ARCHIVE_EXTS)):
-            raise HTTPException(409, "Keep the archive and remove only the error entry.")
-        token = quarantine(sdir, req.rel_path) if req.delete_disk else None
-        conn.execute("DELETE FROM parse_stats WHERE " + condition, params)
+        if req.delete_disk and any(r["status"] == "ok" for r in rows):
+            raise HTTPException(409, "This error is no longer current.")
+        quarantined_id = None
+        if req.delete_disk:
+            cfg = load_config()
+            sdir = cfg.get("sniffs_dir") or ""
+            outer = rel_win.split(" -> ")[0].strip()
+            target = within_root(sdir, outer)
+            if os.path.isfile(target):
+                quarantined_id = move_to_quarantine(target, sdir, reason="delete-error-sniff")
+        ids = [r["id"] for r in rows]
+        conn.executemany("DELETE FROM parse_stats WHERE id = ?", [(i,) for i in ids])
+        try:
+            conn.execute(
+                "DELETE FROM packets_index WHERE filename IN (?, ?) OR filename LIKE ? OR filename LIKE ?",
+                (rel_win, rel_pos, rel_win + " -> %", rel_pos + " -> %")
+            )
+        except Exception:
+            pass
     from routers.telemetry import _library_stats
     _library_stats.cache_clear()
-    return {"status": "ok", "rel_path": req.rel_path, "disk_removed": bool(token), "quarantined": token}
-
+    return {"status": "deleted", "deleted_rows": len(ids), "quarantined": quarantined_id}
 
 
 @diagnostics_router.post("/api/open-folder")

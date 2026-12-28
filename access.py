@@ -60,7 +60,7 @@ POLICY = {
         "GET": {
             "/api/auth/users", "/api/settings", "/api/progress", "/api/local-sniffs",
             "/api/junk-files", "/api/quarantine", "/api/duplicates", "/api/corrupt-sniffs", "/api/system-stats",
-            "/api/build-stats", "/api/timeout-sniffs", "/api/export-stats-html", "/api/error-breakdown",
+            "/api/build-stats", "/api/unknown-build-sniffs", "/api/timeout-sniffs", "/api/export-stats-html", "/api/error-breakdown",
             "/api/build-opcodes-progress/{build}", "/api/build-opcodes/{build}",
             "/api/build-opcode-example", "/api/export-build-examples/{build}",
             "/api/build-opcode-examples", "/api/audit-stats",
@@ -69,7 +69,7 @@ POLICY = {
             "/api/auth/users", "/api/parse", "/api/parse-selected", "/api/parse-all",
             "/api/cancel-parse", "/api/repair-corrupt", "/api/delete-files-batch",
             "/api/delete-junk-files", "/api/restore-file", "/api/delete-error-sniff",
-            "/api/reset-ram-stats", "/api/force-parse-timeout", "/api/reparse-build/{build}", "/api/diagnose-sniff",
+            "/api/reset-ram-stats", "/api/force-parse-timeout", "/api/reparse-build/{build}", "/api/move-sniff-file", "/api/diagnose-sniff",
             "/api/export-guessed-examples", "/api/audit-bans", "/api/programs", "/api/programs/batch", "/api/program-dirs",
         },
         "PUT": {"/api/programs/{prog_id}", "/api/program-dirs/{dir_id}"},
