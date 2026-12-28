@@ -1,4 +1,44 @@
-    if (typeof window.runSearch === 'function' && !window.runSearch._wrappedSpinner) {
+(function initSearchLoadingSpinner() {
+  if (window._wppSearchSpinnerInit) return;
+  window._wppSearchSpinnerInit = true;
+
+  const style = document.createElement('style');
+  style.textContent = `
+    @keyframes wppSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    .wpp-center-spinner {
+      width: 52px;
+      height: 52px;
+      border: 4px solid rgba(88, 166, 255, 0.22);
+      border-top-color: #58a6ff;
+      border-radius: 50%;
+      animation: wppSpin 0.75s linear infinite;
+    }
+  `;
+  document.head.appendChild(style);
+
+  let activeSearchRequests = 0;
+
+  window.setCenterSearchOverlay = function(visible, labelText) {
+    let overlay = document.getElementById('wpp-center-search-overlay');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'wpp-center-search-overlay';
+      overlay.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(1,4,9,0.75);backdrop-filter:blur(2px);z-index:2147483647;align-items:center;justify-content:center;';
+      overlay.innerHTML =
+        '<div style="background:#161b22;border:1px solid #30363d;border-radius:14px;padding:28px 36px;display:flex;flex-direction:column;align-items:center;gap:14px;box-shadow:0 16px 40px rgba(0,0,0,0.85);">' +
+          '<div class="wpp-center-spinner"></div>' +
+          '<div id="wpp-search-spinner-text" style="color:#e6edf3;font-size:14.5px;font-weight:600;">Buscando en sniffs...</div>' +
+        '</div>';
+      document.body.appendChild(overlay);
+    }
+    const txtEl = document.getElementById('wpp-search-spinner-text');
+    if (txtEl && labelText) txtEl.textContent = labelText;
+    overlay.style.display = visible ? 'flex' : 'none';
+  };
+
+  // 1) Envolver directamente window.runSearch() de explorer.js
+  const hookRunSearch = () => {
+if (typeof window.runSearch === 'function' && !window.runSearch._wrappedSpinner) {
       const origRunSearch = window.runSearch;
       const wrapped = async function() {
         activeSearchRequests++;
@@ -39,44 +79,3 @@
     });
   };
 })();
-
-(function () {
-  async function triggerBuildMassExport(buildStr, perOp, selEl) {
-    if (!buildStr || !perOp) return;
-    const checkedBoxes = Array.from(document.querySelectorAll('#build-op-list-col input.bop-row-chk:checked')).filter(cb => { const tr = cb.closest('tr'); return !tr || tr.style.display !== 'none'; });
-    if (checkedBoxes.length === 0) {
-      alert(WPP_I18N.t('Choose at least one opcode to export.'));
-      selEl.selectedIndex = 0;
-      return;
-    }
-    const selectedOps = checkedBoxes.map(cb => cb.value).join(',');
-    const origText = selEl.options[0].textContent;
-    selEl.disabled = true;
-    selEl.options[0].textContent = `⏳ Exportando (${checkedBoxes.length} ops)...`;
-    selEl.selectedIndex = 0;
-    try {
-      const urlApi = `/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}&opcodes=${encodeURIComponent(selectedOps)}`;
-      const r = await fetch(urlApi);
-      if (!r.ok) throw new Error(r.statusText || String(r.status));
-      const blob = await r.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `ejemplos_build_${buildStr}_${checkedBoxes.length}ops_${perOp}ej.txt`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } catch (e) {
-      alert(WPP_I18N.t('Export failed') + ' · ' + e.message);
-    } finally {
-      selEl.disabled = false;
-      selEl.options[0].textContent = origText;
-    }
-  }
-
-  function enhanceBuildOpcodeTableCheckboxes() {
-    const listCol = document.getElementById('build-op-list-col');
-    if (!listCol) return;
-    const table = listCol.querySelector('table');
-    if (!table) return;

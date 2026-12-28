@@ -1,5 +1,44 @@
+(function () {
+  async function triggerBuildMassExport(buildStr, perOp, selEl) {
+    if (!buildStr || !perOp) return;
+    const checkedBoxes = Array.from(document.querySelectorAll('#build-op-list-col input.bop-row-chk:checked')).filter(cb => { const tr = cb.closest('tr'); return !tr || tr.style.display !== 'none'; });
+    if (checkedBoxes.length === 0) {
+      alert(WPP_I18N.t('Choose at least one opcode to export.'));
+      selEl.selectedIndex = 0;
+      return;
+    }
+    const selectedOps = checkedBoxes.map(cb => cb.value).join(',');
+    const origText = selEl.options[0].textContent;
+    selEl.disabled = true;
+    selEl.options[0].textContent = `⏳ Exportando (${checkedBoxes.length} ops)...`;
+    selEl.selectedIndex = 0;
+    try {
+      const urlApi = `/api/export-build-examples/${encodeURIComponent(buildStr)}?per_opcode=${encodeURIComponent(perOp)}&opcodes=${encodeURIComponent(selectedOps)}`;
+      const r = await fetch(urlApi);
+      if (!r.ok) throw new Error(r.statusText || String(r.status));
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ejemplos_build_${buildStr}_${checkedBoxes.length}ops_${perOp}ej.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      alert(WPP_I18N.t('Export failed') + ' · ' + e.message);
+    } finally {
+      selEl.disabled = false;
+      selEl.options[0].textContent = origText;
+    }
+  }
 
-    // 1. Añadir checkbox "Seleccionar todo" a la izquierda del titulo "Opcode"
+  function enhanceBuildOpcodeTableCheckboxes() {
+    const listCol = document.getElementById('build-op-list-col');
+    if (!listCol) return;
+    const table = listCol.querySelector('table');
+    if (!table) return;
+// 1. Añadir checkbox "Seleccionar todo" a la izquierda del titulo "Opcode"
     const firstTh = table.querySelector('thead th');
     if (firstTh && !firstTh.querySelector('#bop-select-all-chk')) {
       const allChk = document.createElement('input');
