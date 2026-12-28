@@ -63,6 +63,14 @@ function isEntryIncompatibleBuild(entry) {
 }
 
 function getAllVisibleErrorEntries(sourceRow) {
+  const unkBox = sourceRow ? sourceRow.closest('#unknown-build-sniffs-box') : (window._inspectSourceContainer === 'unk' ? document.getElementById('unknown-build-sniffs-box') : null);
+  if (unkBox) {
+    return Array.from(unkBox.querySelectorAll('a'), a => ({
+      relPath: (a.textContent || '').trim(),
+      rowEl: a.parentElement ? a.parentElement.parentElement : null,
+      errText: ''
+    })).filter(x => x.relPath);
+  }
   if (!sourceRow) return partialErrorEntries().filter(entry => entry.relPath);
   const list = sourceRow.parentElement;
   if (!list) return [];
@@ -79,6 +87,7 @@ function confirmationPath(path) {
 }
 
 async function openInspectSniffModal(relPath, sourceRowEl) {
+  if (sourceRowEl) window._inspectSourceContainer = sourceRowEl.closest('#unknown-build-sniffs-box') ? 'unk' : 'err';
   let modal = document.getElementById('inspect-sniff-detail-modal');
   if (!modal) {
     modal = document.createElement('div');

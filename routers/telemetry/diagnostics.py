@@ -1,4 +1,4 @@
-from routers.library import library_change, library_busy
+﻿from routers.library import library_change, library_busy
 import json
 import logging
 import time
@@ -222,10 +222,10 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
                 pass
         elif os.path.getsize(fp0) == 0 or "irreparable" in prev_err or "roto" in prev_err:
             is_repairable = False
-            repair_hint = "ROTO / CORRUPTO (cabecera PKT dañada o archivo vacio)"
+            repair_hint = "ROTO / CORRUPTO (cabecera PKT daÃ±ada o archivo vacio)"
             try:
                 _c_upd = get_db()
-                _c_upd.execute("UPDATE parse_stats SET error_msg = ? WHERE filename = ?", ("Roto / Corrupto (cabecera PKT dañada o archivo vacio).", req.rel_path))
+                _c_upd.execute("UPDATE parse_stats SET error_msg = ? WHERE filename = ?", ("Roto / Corrupto (cabecera PKT daÃ±ada o archivo vacio).", req.rel_path))
                 _c_upd.commit()
                 _c_upd.close()
             except Exception:
@@ -269,13 +269,12 @@ class DeleteErrorSniffReq(BaseModel):
 @library_change()
 def delete_error_sniff(req: DeleteErrorSniffReq):
     from database import load_config
-    from quarantine import move_to_quarantine
     rel = req.rel_path.strip().lstrip("/\\")
     rel_win = rel.replace("/", "\\")
     rel_pos = rel.replace("\\", "/")
     with closing(get_db()) as conn, conn:
         rows = conn.execute(
-            """SELECT id, filename, status FROM parse_stats
+            """SELECT rowid, filename, status FROM parse_stats
                WHERE filename IN (?, ?) OR filename LIKE ? OR filename LIKE ?""",
             (rel_win, rel_pos, rel_win + " -> %", rel_pos + " -> %")
         ).fetchall()
@@ -290,9 +289,9 @@ def delete_error_sniff(req: DeleteErrorSniffReq):
             outer = rel_win.split(" -> ")[0].strip()
             target = within_root(sdir, outer)
             if os.path.isfile(target):
-                quarantined_id = move_to_quarantine(target, sdir, reason="delete-error-sniff")
-        ids = [r["id"] for r in rows]
-        conn.executemany("DELETE FROM parse_stats WHERE id = ?", [(i,) for i in ids])
+                quarantined_id = quarantine(sdir, outer)
+        ids = [r["rowid"] for r in rows]
+        conn.executemany("DELETE FROM parse_stats WHERE rowid = ?", [(i,) for i in ids])
         try:
             conn.execute(
                 "DELETE FROM packets_index WHERE filename IN (?, ?) OR filename LIKE ? OR filename LIKE ?",
