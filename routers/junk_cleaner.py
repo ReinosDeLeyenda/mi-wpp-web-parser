@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, Field
 from fastapi import HTTPException
 from parsers.archives import ARCHIVE_EXTS, SNIFF_EXTS
+from parsers.sqlite_handler import SIDECAR_HINT, SQLITE_EXTS, require_closed_sqlite, sidecar_owner
 from paths import within_root
 from fastapi import APIRouter
 from database import load_config
@@ -23,7 +24,7 @@ MEDIA_EXTS = (".mp4", ".mkv", ".avi", ".mov", ".webm", ".flv", ".wmv")
 
 def is_non_sniff_junk(filename: str) -> bool:
     low = os.path.basename(filename).lower()
-    if low.endswith(SNIFF_EXTS + ARCHIVE_EXTS):
+    if low.endswith(SNIFF_EXTS + ARCHIVE_EXTS) or sidecar_owner(low):
         return False
     if low.endswith(IMAGE_EXTS + MEDIA_EXTS):
         return True
@@ -45,6 +46,11 @@ def quarantine(root, relative):
         source = Path(within_root(root, relative))
         if not source.is_file():
             raise HTTPException(409, "File changed. Refresh the list.")
+        # Error cleanup and duplicate cleanup also call this function directly.
+        if sidecar_owner(source.name):
+            raise HTTPException(409, SIDECAR_HINT)
+        if source.name.lower().endswith(SQLITE_EXTS):
+            require_closed_sqlite(source)
         folder = _vault(root)
         folder.mkdir(mode=0o700, exist_ok=True)
         entry = folder / uuid4().hex

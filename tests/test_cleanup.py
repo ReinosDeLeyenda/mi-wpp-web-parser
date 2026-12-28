@@ -5,6 +5,25 @@ from routers import junk_cleaner as junk
 
 
 class CleanupTests(fixtures.IndexFixture):
+    def test_cleanup_keeps_sqlite_databases_and_sidecars_together(self):
+        for suffix, journal in [(".sqlite", "-wal"), (".db", "-shm"), (".sqlite3", "-journal")]:
+            with self.subTest(suffix=suffix, journal=journal):
+                source = self.root / ("session_log" + suffix)
+                sidecar = self.root / (source.name + journal)
+                source.write_bytes(b"main database")
+                sidecar.write_bytes(b"pending changes")
+                self.assertEqual(junk.scan_junk_files()["files"], [])
+                reviewed = junk.ReviewedFile(rel_path=sidecar.name, version=junk._version(sidecar.stat()))
+                result = junk.delete_junk_files(junk.CleanupRequest(files=[reviewed]))
+                self.assertEqual(result["skipped"], [sidecar.name])
+                for path in (source, sidecar):
+                    with self.assertRaises(HTTPException) as error:
+                        junk.quarantine(str(self.root), path.name)
+                    self.assertEqual(error.exception.status_code, 409)
+                self.assertEqual(source.read_bytes(), b"main database")
+                self.assertEqual(sidecar.read_bytes(), b"pending changes")
+        self.assertEqual(junk.list_quarantine()["files"], [])
+
     def test_reviewed_selection_and_restore(self):
         for i in range(302):
             (self.root / f"{i}.jpg").write_bytes(b"sample")
