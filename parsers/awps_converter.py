@@ -3,17 +3,25 @@ import os
 import re
 import struct
 
+from fastapi import HTTPException
+
+MAX_AWPS_LINE = 32 * 1024**2
+
 def _extract_build_from_hint(hint: str) -> int:
     m = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", hint or "")
     return int(m.group(1)) if m else 35662
 
 def awps_records(awps_path: str):
     with open(awps_path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
+        while line := f.readline(MAX_AWPS_LINE + 1):
+            if len(line) > MAX_AWPS_LINE:
+                raise HTTPException(413, "AWPS record exceeds the size limit.")
             line = line.strip()
             if not line or "OpcodeValue:" not in line or "Packet:" not in line:
                 continue
             parts = {}
+            if line.count(";") > 256:
+                raise HTTPException(422, "Too many fields in an AWPS record.")
             for seg in line.split(";"):
                 if ":" in seg:
                     k, v = seg.split(":", 1)
@@ -29,7 +37,11 @@ def awps_records(awps_path: str):
             direction = b"CMSG" if ("Client" in op_type or "CMSG" in op_type) else b"SMSG"
 
             time_raw = parts.get("Time", "0").replace(",", ".").split(".")[0]
-            ts_ms = int(time_raw) if time_raw.isdigit() else 0
+            if len(time_raw) > 13:
+                raise HTTPException(422, "Invalid AWPS timestamp.")
+            ts_ms = int(time_raw) if time_raw.isdecimal() else 0
+            if (ts_ms // 1000 if ts_ms > 10**11 else ts_ms) > 0xffffffff:
+                raise HTTPException(422, "AWPS timestamp outside the PKT range.")
             try:
                 payload = bytes.fromhex(pkt_hex) if pkt_hex else b""
             except Exception:

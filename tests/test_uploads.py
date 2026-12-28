@@ -46,6 +46,11 @@ with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) a
         assert client.post("/api/upload-sniffs", files={"files":("sample.txt",data)}).status_code == 413
     aw = b"Time: 12345;OpcodeValue: 10;Packet: 0102\n"
     assert upload("test.awps", aw*100)["packets"] == 100
+    with patch("parsers.awps_converter.MAX_AWPS_LINE", 30):
+        assert upload("oversized.awps", aw*100)["status"] == "rejected"
+    invalid = aw.replace(b"12345", b"9" * 32)
+    assert upload("invalid.awps", invalid * 100)["status"] == "rejected"
+    assert upload("ignored.txt", data.replace(b"SMSG_TEST", b"CMSG_MOVE_HEARTBEAT") * 100)["status"] == "rejected"
     db = sqlite3.connect("sample.db")
     db.execute("CREATE TABLE packets (id INTEGER PRIMARY KEY, opcode TEXT, payload TEXT)")
     db.executemany("INSERT INTO packets(opcode, payload) VALUES ('SMSG_TEST',?)", [(str(i),) for i in range(100)])

@@ -23,7 +23,7 @@ from routers.library import capture_upload, library_change
 from parsers.archives import ARCHIVE_EXTS, SNIFF_EXTS, SQLITE_EXTS, SEVEN_ZIP_EXE, extract_all_nested
 from parsers.awps_converter import awps_records
 from parsers.sqlite_handler import SIDECAR_HINT, open_capture, sidecar_owner
-from parsers.txt_pkt_handler import HEADER_REGEX
+from parsers.txt_pkt_handler import iter_packets_from_txt
 
 upload_router = APIRouter()
 MAX_UPLOAD = int(os.getenv("WPP_MAX_UPLOAD_MIB", "512")) * 1024**2
@@ -106,8 +106,7 @@ def _count_pkt_packets(pkt_path: str) -> int:
 def packet_count(path: Path) -> int:
     ext = path.suffix.lower()
     if ext == ".txt":
-        with path.open(encoding="utf-8-sig", errors="replace") as f:
-            return sum(1 for line in f if HEADER_REGEX.match(line))
+        return sum(1 for _ in iter_packets_from_txt(path))
     if ext in (".pkt", ".bin"):
         return _count_pkt_packets(path)
     if ext == ".awps":
