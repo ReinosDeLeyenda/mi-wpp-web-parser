@@ -1,4 +1,11 @@
-from fastapi import Request
+import json
+import logging
+import time
+import psutil
+from contextlib import closing
+from functools import lru_cache
+from fastapi import HTTPException, Request
+from paths import within_root
 import re
 from routers.ram_utils import save_ram_samples
 import statistics
@@ -25,9 +32,12 @@ def get_real_active_tasks(temp_dir: str) -> list[str]:
     try:
         if temp_dir and os.path.isdir(temp_dir):
             for entry in os.listdir(temp_dir):
-                if entry.startswith("idx_"):
+                if entry.startswith("idx_") and os.path.isfile(os.path.join(temp_dir, entry, ".wpp-index-owner")):
                     sub = os.path.join(temp_dir, entry)
                     if os.path.isdir(sub):
+                        with open(os.path.join(sub, ".wpp-index-owner"), encoding="ascii") as marker:
+                            if not psutil.pid_exists(int(marker.read())):
+                                continue
                         found_name = entry
                         for _, _, fs in os.walk(sub):
                             for fn in fs:
@@ -68,130 +78,70 @@ def get_system_stats():
             temp_free_gb = round(du.free / (1024 ** 3), 2)
     except Exception:
         pass
-    parsed_count, indexed_bases, partial_errors_count, partial_errors_list = 0, set(), 0, []
-    sep = " -" + chr(62) + " "
-    try:
-        conn = get_db()
-        rows = conn.execute("SELECT filename FROM sniff_files").fetchall()
-        parsed_count = len(rows)
-        for r in rows:
-            fn = r["filename"]
-            if fn:
-                indexed_bases.add(fn)
-                if sep in fn:
-                    indexed_bases.add(fn.split(_sep, 1)[0])
-        cols = [r[1] for r in conn.execute("PRAGMA table_info(sniff_files)").fetchall()]
-        conds = []
-        if "status" in cols: conds.append("LOWER(COALESCE(status,'')) IN ('partial','error','incomplete','warn','warning')")
-        if "error" in cols: conds.append("COALESCE(error,'') != ''")
-        if "errors" in cols: conds.append("COALESCE(errors,0) > 0")
-        if "progress" in cols: conds.append("(progress IS NOT NULL AND progress > 0 AND progress < 100)")
-        if "packets" in cols: conds.append("(packets IS NOT NULL AND packets = 0)")
-        try:
-            _sdir = load_config().get("sniffs_dir", "")
-            _sep = " -" + chr(62) + " "
-            ps_bad = conn.execute("SELECT filename, error_msg FROM parse_stats WHERE status = 'error' ORDER BY updated_at DESC").fetchall()
-            if ps_bad:
-                partial_errors_count = len(ps_bad)
-                partial_errors_list = []
-                for r in ps_bad[:300]:
-                    fn = r["filename"]
-                    if not fn:
-                        continue
-                    base_p = os.path.join(_sdir, fn.split(_sep, 1)[0]) if _sdir else ""
-                    sz_str = ""
-                    if _sdir and base_p and os.path.isfile(base_p):
-                        b = os.path.getsize(base_p)
-                        sz_str = f" [{b / (1024*1024):.2f} MB]" if b >= 1024*1024 else f" [{b / 1024:.1f} KB]"
-                    partial_errors_list.append(f"{fn}{sz_str} ({r['error_msg'] or 'Error'})")
-        except Exception:
-            pass
-        if not partial_errors_count and conds:
-            bad = conn.execute(f"SELECT filename FROM sniff_files WHERE {' OR '.join(conds)}").fetchall()
-            partial_errors_count = len(bad)
-            partial_errors_list = [str(r["filename"]) for r in bad[:200] if r["filename"]]
-        conn.close()
-    except Exception:
-        pass
-    unparsed_count = 0
-    try:
-        sniffs_dir = cfg.get("sniffs_dir", "")
-        if sniffs_dir and os.path.isdir(sniffs_dir):
-            for root_d, _, fnames in os.walk(sniffs_dir):
-                for fn in fnames:
-                    low = fn.lower()
-                    if low.endswith(SNIFF_EXTS + ARCHIVE_EXTS) and not is_non_sniff_junk(low):
-                        if os.path.relpath(os.path.join(root_d, fn), sniffs_dir) not in indexed_bases:
-                            unparsed_count += 1
-    except Exception:
-        pass
-
-    packet_stats = {"min": 0, "max": 0, "avg": 0, "median": 0, "files": 0, "tiny_count": 0, "tiny_list": []}
-    try:
-        conn = get_db()
-        rows_p = conn.execute("""
-            SELECT sf.id, sf.filename, SUM(fo.pkt_count) AS pkts
-            FROM sniff_files sf
-            JOIN file_opcodes fo ON sf.id = fo.file_id
-            GROUP BY sf.id
-            HAVING pkts > 0
-        """).fetchall()
-        valid_vals = [int(r["pkts"]) for r in rows_p if int(r["pkts"]) > 5]
-        tiny_rows = [r for r in rows_p if int(r["pkts"]) <= 5]
-        base_vals = valid_vals if valid_vals else [int(r["pkts"]) for r in rows_p]
-        if base_vals:
-            packet_stats = {
-                "min": min(base_vals),
-                "max": max(base_vals),
-                "avg": round(statistics.mean(base_vals)),
-                "median": round(statistics.median(base_vals)),
-                "files": len(base_vals),
-                "tiny_count": len(tiny_rows),
-                "tiny_list": [f"[{r['pkts']} pkts] {r['filename']}" for r in sorted(tiny_rows, key=lambda x: int(x["pkts"]))[:200]],
-            }
-        conn.close()
-    except Exception:
-        pass
-
-
-    format_counts = {}
-    try:
-        conn = get_db()
-        for r in conn.execute("SELECT filename FROM sniff_files").fetchall():
-            fn = (r["filename"] or "").lower()
-            target = fn.split(sep, 1)[1] if sep in fn else fn
-            if ".awps" in target:
-                k = "AWPS"
-            elif ".sqlite" in target or ".db" in target:
-                k = "SQLITE"
-            elif ".bin" in target:
-                k = "BIN"
-            elif ".txt" in target:
-                k = "TXT"
-            else:
-                k = "PKT"
-            format_counts[k] = format_counts.get(k, 0) + 1
-        conn.close()
-    except Exception:
-        pass
-
     return {
         "ram_used_gb": ram_used_gb, "ram_avail_gb": ram_avail_gb, "ram_limit_gb": ram_limit_gb,
-        "ram_stats": record_and_summarize_ram(ram_used_gb), "packet_stats": packet_stats, "format_counts": format_counts,
+        "ram_stats": record_and_summarize_ram(ram_used_gb),
         "active_workers": active_workers, "max_workers": max_workers,
         "active_sniffs": get_real_active_tasks(temp_dir),
         "temp_total_gb": temp_total_gb, "temp_free_gb": temp_free_gb,
-        "parsed_sniffs": parsed_count, "unparsed_sniffs": unparsed_count,
-        "partial_errors": partial_errors_count, "partial_errors_list": partial_errors_list,
+        **_library_stats(cfg.get("sniffs_dir", ""), int(time.monotonic() // 15)),
     }
+
+@lru_cache(maxsize=1)
+def _library_stats(root, interval):
+    """Share the expensive disk scan between dashboard requests for 15 seconds."""
+    with closing(get_db()) as conn:
+        counts = conn.execute("""
+            SELECT f.filename, SUM(fo.pkt_count) AS pkts
+            FROM sniff_files f LEFT JOIN file_opcodes fo ON f.id=fo.file_id
+            GROUP BY f.id
+        """).fetchall()
+        failures = conn.execute("""
+            SELECT filename, error_msg FROM parse_stats WHERE status='error' ORDER BY updated_at DESC
+        """).fetchall()
+    indexed = set()
+    fmt = {}
+    values, tiny = [], []
+    for row in counts:
+        filename = row["filename"]
+        indexed.add(filename.split(" -> ", 1)[0])
+        ext = os.path.splitext(filename)[1].lower()
+        kind = {".txt":"TXT", ".awps":"AWPS", ".db":"SQLITE", ".sqlite":"SQLITE",
+                ".sqlite3":"SQLITE", ".bin":"BIN"}.get(ext, "PKT")
+        fmt[kind] = fmt.get(kind, 0) + 1
+        if row["pkts"]:
+            values.append(row["pkts"])
+            if row["pkts"] <= 5:
+                tiny.append((row["pkts"], filename))
+    base = [n for n in values if n > 5] or values or [0]
+    unparsed = 0
+    if root and os.path.isdir(root):
+        for folder, dirs, names in os.walk(root):
+            dirs[:] = [d for d in dirs if d != ".wpp-quarantine"]
+            for name in names:
+                if name.lower().endswith(SNIFF_EXTS + ARCHIVE_EXTS) and not is_non_sniff_junk(name):
+                    if os.path.relpath(os.path.join(folder, name), root) not in indexed:
+                        unparsed += 1
+    return {
+        "parsed_sniffs": len(counts), "unparsed_sniffs": unparsed, "format_counts": fmt,
+        "partial_errors": len(failures),
+        "partial_error_items": [{"filename": r["filename"], "reason": r["error_msg"] or "Error"} for r in failures[:300]],
+        "partial_errors_list": [f"{r['filename']} ({r['error_msg'] or 'Error'})" for r in failures[:300]],
+        "packet_stats": {
+            "min": min(base), "max": max(base), "avg": round(statistics.mean(base)),
+            "median": round(statistics.median(base)), "files": len(values), "tiny_count": len(tiny),
+            "tiny_list": [f"[{n} pkts] {name}" for n, name in sorted(tiny)[:200]],
+        },
+    }
+
 
 @telemetry_router.post("/api/graceful-shutdown")
 async def graceful_shutdown():
     SHUTDOWN_FLAG["requested"] = True
     try:
         save_ram_samples()
-    except Exception:
-        pass
+    except OSError:
+        logging.exception("Cannot persist RAM history")
     td = load_config().get("temp_dir", "")
     last_shown = None
     waited = 0.0
@@ -209,6 +159,9 @@ async def graceful_shutdown():
                 break
         await asyncio.sleep(0.8)
         waited += 0.8
+    if get_real_active_tasks(td):
+        SHUTDOWN_FLAG["requested"] = False
+        raise HTTPException(409, "Work is still in progress. Please retry later.")
     cleanup_orphan_temps(td, max_age_sec=0)
     threading.Timer(0.8, lambda: os._exit(0)).start()
     return {"status": "ok"}
@@ -323,23 +276,23 @@ def get_timeout_sniffs():
     sdir = cfg.get("sniffs_dir", "")
     sep = " -" + chr(62) + " "
     items = []
-    try:
-        conn = get_db()
-        rows = conn.execute("SELECT filename, error_msg, updated_at FROM parse_stats WHERE status = 'error' AND LOWER(COALESCE(error_msg,'')) LIKE '%timeout%' ORDER BY updated_at DESC").fetchall()
-        conn.close()
-        seen = set()
-        for r in rows:
-            fn = str(r["filename"] or "")
-            base_rel = fn.split(_sep, 1)[0]
-            if not base_rel or base_rel in seen:
-                continue
-            seen.add(base_rel)
-            full_p = os.path.join(_sdir, base_rel)
-            if os.path.isfile(full_p):
-                sz_mb = round(os.path.getsize(full_p) / (1024 * 1024), 2)
-                items.append({"rel_path": base_rel, "reason": r["error_msg"] or "Timeout", "size_mb": sz_mb})
-    except Exception:
-        pass
+    if not sdir:
+        return {"count": 0, "items": []}
+    with closing(get_db()) as conn:
+        rows = conn.execute("SELECT filename, error_msg FROM parse_stats WHERE status='error' AND LOWER(error_msg) LIKE '%timeout%' ORDER BY updated_at DESC").fetchall()
+    seen = set()
+    for row in rows:
+        name = row["filename"].split(sep, 1)[0]
+        if name in seen:
+            continue
+        seen.add(name)
+        try:
+            path = within_root(sdir, name)
+            if os.path.isfile(path):
+                items.append({"rel_path": name, "reason": row["error_msg"],
+                              "size_mb": round(os.path.getsize(path) / 1024**2, 2)})
+        except (OSError, HTTPException):
+            logging.warning("Timeout entry unavailable: %s", name)
     return {"count": len(items), "items": items}
 
 @telemetry_router.post("/api/force-parse-timeout")
@@ -348,7 +301,7 @@ def force_parse_timeout_sniff(req: ForceTimeoutReq):
     from parser_engine import process_single_entry
     cfg = load_config()
     sdir = cfg.get("sniffs_dir", "")
-    full_p = os.path.join(_sdir, req.rel_path)
+    full_p = within_root(sdir, req.rel_path)
     if not os.path.isfile(full_p):
         raise HTTPException(status_code=404, detail="Archivo no encontrado en disco.")
     pkts = process_single_entry(req.rel_path, cfg["wpp_path"], sdir, cfg["temp_dir"], force_no_timeout=True)

@@ -3,5 +3,6 @@ uvicorn>=0.32.0
 pydantic>=2.9.0
 py7zr>=1.1.5
 rarfile>=4.2
+psutil>=5.9
 
 python-multipart

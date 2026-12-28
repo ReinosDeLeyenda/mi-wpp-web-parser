@@ -27,7 +27,15 @@ function showPartialErrorsModal() {
   }
 }
 
+let telemetryPending = false;
+function statsVisible() {
+  return Boolean(document.getElementById('stats-panel')?.getClientRects().length);
+}
+
 async function refreshTelemetryGauges() {
+  if (telemetryPending || document.hidden || !window.WPP_ADMIN) return;
+  if (!statsVisible() && !document.getElementById('g-ram-used')?.getClientRects().length) return;
+  telemetryPending = true;
   try {
     const res = await fetch('/api/system-stats');
     if (!res.ok) return;
@@ -37,7 +45,7 @@ async function refreshTelemetryGauges() {
     document.getElementById('g-ram-avail').textContent = d.ram_avail_gb.toFixed(2);
     document.getElementById('g-ram-limit').textContent = d.ram_limit_gb.toFixed(1);
     if (d.ram_stats) { window._latestRamStats = d.ram_stats; renderRamStatsCard(); }
-    if (d.packet_stats) { window._latestPacketStats = d.packet_stats; renderPacketStatsCard(); renderCorruptSniffsCard(); renderTimeoutSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats(); }
+    if (d.packet_stats && statsVisible()) { window._latestPacketStats = d.packet_stats; renderPacketStatsCard(); renderCorruptSniffsCard(); renderTimeoutSniffsCard(); if (d.format_counts) { window._latestFormatCounts = d.format_counts; renderFormatStatsCard(); } fetchAndRenderBuildStats(); }
     const ramPct = d.ram_limit_gb > 0 ? Math.min(100, (d.ram_used_gb / d.ram_limit_gb) * 100) : 0;
     const barRam = document.getElementById('bar-ram');
     barRam.style.width = ramPct.toFixed(1) + '%';
@@ -57,7 +65,7 @@ async function refreshTelemetryGauges() {
 
     document.getElementById('g-sniffs-parsed').textContent = d.parsed_sniffs.toLocaleString();
     document.getElementById('g-sniffs-unparsed').textContent = d.unparsed_sniffs.toLocaleString();
-    window._lastPartialErrors = d.partial_errors_list || [];
+    window._lastPartialErrors = d.partial_error_items || d.partial_errors_list || [];
     const partialEl = document.getElementById('g-sniffs-partial');
     if (partialEl) {
       partialEl.textContent = (d.partial_errors || 0).toLocaleString();
@@ -67,7 +75,11 @@ async function refreshTelemetryGauges() {
     const totalSniffs = d.parsed_sniffs + d.unparsed_sniffs;
     const sniffsPct = totalSniffs > 0 ? Math.min(100, (d.parsed_sniffs / totalSniffs) * 100) : 0;
     document.getElementById('bar-sniffs').style.width = sniffsPct.toFixed(1) + '%';
-  } catch (e) {}
+  } catch (e) {
+    console.warn('Unable to refresh statistics', e);
+  } finally {
+    telemetryPending = false;
+  }
 }
 
 let shuttingDown = false;
@@ -88,7 +100,7 @@ async function triggerSafeShutdown() {
       const d = await r.json();
       const sniffs = d.active_sniffs || [];
       if (sniffs.length > 0) {
-        listEl.innerHTML = sniffs.map(s => `<li>${s}</li>`).join('');
+        listEl.replaceChildren(...sniffs.map(s => Object.assign(document.createElement('li'), {textContent:s})));
       } else {
         listEl.innerHTML = '<li>Finalizando limpieza de temporales...</li>';
       }
@@ -96,10 +108,15 @@ async function triggerSafeShutdown() {
   }, 700);
 
   try {
-    await fetch('/api/graceful-shutdown', { method: 'POST' });
-  } catch (err) {}
-
-  clearInterval(pollTimer);
+    await window.api('/api/graceful-shutdown', { method: 'POST' });
+  } catch (err) {
+    overlay.style.display = 'none';
+    shuttingDown = false;
+    showToast(err.message, 'error');
+    return;
+  } finally {
+    clearInterval(pollTimer);
+  }
   titleEl.style.color = '#3fb950';
   titleEl.textContent = 'Ahora puede cerrar esta pestaña.';
   listEl.style.display = 'none';
@@ -108,29 +125,8 @@ async function triggerSafeShutdown() {
 
 window.shutdownServer = triggerSafeShutdown;
 
-const _origFetch = window.fetch;
-window.fetch = function(input, init) {
-  const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-  if (url.includes('/shutdown') && !url.includes('/api/graceful-shutdown')) {
-    triggerSafeShutdown();
-    return new Promise(() => {});
-  }
-  const p = _origFetch.apply(this, arguments);
-  if (url.includes('/api/stats')) {
-    p.then(async (resp) => {
-      let clonedData = null;
-      try { clonedData = await resp.clone().json(); } catch (e) {}
-      setTimeout(() => {
-        if (typeof applyEnhancedStatsLayout === 'function') applyEnhancedStatsLayout();
-        if (clonedData) populateBuildsFromStatsPayload(clonedData);
-      }, 80);
-    });
-  }
-  return p;
-};
-
-setInterval(refreshTelemetryGauges, 2500);
-refreshTelemetryGauges();
+setInterval(refreshTelemetryGauges, 15000);
+document.addEventListener('visibilitychange', refreshTelemetryGauges);
 
 window._latestRamStats = null;
 
@@ -254,11 +250,11 @@ async function renderCorruptSniffsCard() {
     const rowsHtml = d.items.map(it => `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:#0d1117;border:1px solid #21262d;border-radius:6px;margin-top:6px;flex-wrap:wrap;">
         <div style="font-family:monospace;font-size:12px;color:#e6edf3;">
-          ${it.rel_path} <span style="color:#8b949e;">(${it.size_mb} MB)</span>
+          ${esc(it.rel_path)} <span style="color:#8b949e;">(${it.size_mb} MB)</span>
         </div>
         <div style="display:flex;gap:6px;">
-          <button class="secondary" style="font-size:11px;padding:3px 8px;border-color:#3fb950;color:#3fb950;" onclick="repairSingleCorrupt('${it.rel_path.replace(/\\/g, '\\\\')}', false, this)">Arreglar</button>
-          <button class="danger" style="font-size:11px;padding:3px 8px;" onclick="repairSingleCorrupt('${it.rel_path.replace(/\\/g, '\\\\')}', true, this)">Arreglar y borrar corrupto</button>
+          <button class="secondary" style="font-size:11px;padding:3px 8px;border-color:#3fb950;color:#3fb950;" data-path="${encodeURIComponent(it.rel_path)}" onclick="repairSingleCorrupt(decodeURIComponent(this.dataset.path), false, this)">Repair</button>
+          <button class="danger" style="font-size:11px;padding:3px 8px;" data-path="${encodeURIComponent(it.rel_path)}" onclick="repairSingleCorrupt(decodeURIComponent(this.dataset.path), true, this)">Repair and quarantine</button>
         </div>
       </div>
     `).join('');
@@ -267,7 +263,7 @@ async function renderCorruptSniffsCard() {
         <strong style="color:#f85149;font-size:13.5px;">Sniffs Corruptos / Truncados (${d.count})</strong>
         <div style="display:flex;gap:6px;">
           <button class="secondary" style="font-size:11px;padding:3px 9px;border-color:#3fb950;color:#3fb950;" onclick="repairAllCorrupt(false, this)">Arreglar Todos</button>
-          <button class="danger" style="font-size:11px;padding:3px 9px;" onclick="repairAllCorrupt(true, this)">Arreglar Todos y borrar corruptos</button>
+          <button class="danger" style="font-size:11px;padding:3px 9px;" onclick="repairAllCorrupt(true, this)">Repair all and quarantine</button>
         </div>
       </div>
       <div style="max-height:220px;overflow-y:auto;">${rowsHtml}</div>
@@ -299,7 +295,7 @@ async function repairSingleCorrupt(relPath, deleteOriginal, btn) {
 }
 
 async function repairAllCorrupt(deleteOriginal, btn) {
-  if (deleteOriginal && !confirm('¿Reparar todos los sniffs corruptos e indexarlos, eliminando los originales dañados?')) return;
+  if (deleteOriginal && !confirm(WPP_I18N.t('Repair all and move originals to quarantine?'))) return;
   if (btn) { btn.disabled = true; btn.textContent = 'Reparando lote...'; }
   try {
     const r = await fetch('/api/corrupt-sniffs');
@@ -564,18 +560,6 @@ function applyEnhancedStatsLayout() {
   fetchAndRenderBuildStats();
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-  if (typeof window.loadGlobalStats === 'function' && !window._hookedGlobalStats) {
-    window._hookedGlobalStats = true;
-    const origLoadGlobalStats = window.loadGlobalStats;
-    window.loadGlobalStats = async function() {
-      await origLoadGlobalStats.apply(this, arguments);
-      applyEnhancedStatsLayout();
-    };
-  }
-});
-
-
 async function renderTimeoutSniffsCard() {
   const container = document.getElementById('stats-content');
   if (!container) return;
@@ -604,7 +588,7 @@ async function renderTimeoutSniffsCard() {
     const rowsHtml = d.items.map(it => {
       const encPath = encodeURIComponent(it.rel_path);
       return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:#0d1117;border:1px solid #21262d;border-radius:6px;margin-top:6px;flex-wrap:wrap;">' +
-        '<div style="font-family:monospace;font-size:12px;color:#e6edf3;">' + it.rel_path + ' <span style="color:#8b949e;">(' + it.size_mb + ' MB - ' + it.reason + ')</span></div>' +
+        '<div style="font-family:monospace;font-size:12px;color:#e6edf3;">' + esc(it.rel_path) + ' <span style="color:#8b949e;">(' + it.size_mb + ' MB - ' + esc(it.reason) + ')</span></div>' +
         '<button class="secondary" style="font-size:11px;padding:3px 10px;border-color:#d29922;color:#d29922;font-weight:bold;" onclick="forceAnalyzeTimeoutSniff(decodeURIComponent(this.dataset.enc), this)" data-enc="' + encPath + '">Forzar Análisis</button>' +
       '</div>';
     }).join('');
@@ -720,7 +704,7 @@ window._missingAttempted = window._missingAttempted || {};
 let _missingWorkerRunning = false;
 
 async function populateMissingStatsInBackground() {
-  if (_missingWorkerRunning || !Array.isArray(window._buildStatsList)) return;
+  if (document.hidden || !statsVisible() || !window.WPP_ADMIN || _missingWorkerRunning || !Array.isArray(window._buildStatsList)) return;
   _missingWorkerRunning = true;
 
   const setStatus = (html) => {
@@ -770,6 +754,7 @@ async function populateMissingStatsInBackground() {
     setStatus(`<span class="wpp-spin"></span> Calculando Missing (0/${total})...`);
 
     for (const item of pending) {
+      if (document.hidden || !statsVisible()) break;
       window._missingAttempted[item.build] = true;
       const totalBad = (item.skipped || 0) + (item.errors || 0) + (item.no_struct || 0);
       const gCnt = gCounts[String(item.build)] || 0;

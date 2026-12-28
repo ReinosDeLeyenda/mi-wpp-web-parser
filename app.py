@@ -14,8 +14,6 @@ from functools import lru_cache
 from paths import within_root
 import builtins
 import asyncio
-import threading
-import time
 import sys
 import os
 
@@ -263,9 +261,9 @@ def browse_folder():
     return {"path": path.replace("/", "\\") if path else ""}
 
 @app.post("/api/shutdown")
-def shutdown_server():
-    threading.Thread(target=lambda: (time.sleep(0.3), os._exit(0)), daemon=True).start()
-    return {"status": "shutting_down"}
+async def shutdown_server():
+    from routers.telemetry import graceful_shutdown
+    return await graceful_shutdown()
 
 @app.on_event("startup")
 async def _configure_win_loop():

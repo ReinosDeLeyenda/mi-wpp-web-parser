@@ -19,7 +19,7 @@ from parser_engine import (
     inspect_archive_contents, process_single_entry, extract_sniffs_from_archive, choose_archive_member, mp_worker_process_entry,
 )
 from routers.telemetry import (
-    telemetry_router, ACTIVE_BATCH_FILES, ACTIVE_BATCH_LOCK, SHUTDOWN_FLAG, cleanup_orphan_temps,
+    telemetry_router, ACTIVE_BATCH_FILES, ACTIVE_BATCH_LOCK, SHUTDOWN_FLAG, cleanup_orphan_temps, _library_stats,
 )
 
 router = APIRouter()
@@ -112,6 +112,7 @@ def parse_sniff(filename: str = Query(...)):
     finally:
         with ACTIVE_BATCH_LOCK:
             ACTIVE_BATCH_FILES.discard(filename)
+        _library_stats.cache_clear()
         cleanup_orphan_temps(cfg["temp_dir"])
     elapsed = round((datetime.now() - t0).total_seconds(), 2)
     print(f"\033[92m<<< FIN indexado: {filename} ({count:,} pkts en {elapsed:.2f}s)\033[0m", flush=True)
@@ -255,6 +256,10 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
                     break
 
                 while len(active_futures) < workers and pending_q and not _is_cancelled():
+                    if active_futures:
+                        from routers.ram_utils import get_process_ram_gb
+                        if get_process_ram_gb() >= max_ram_gb:
+                            break
                     avail = get_available_temp_bytes()
                     chosen_idx = None
                     for idx, (_rp, _cb, _est) in enumerate(pending_q):
@@ -340,6 +345,7 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
     finally:
         with ACTIVE_BATCH_LOCK:
             ACTIVE_BATCH_FILES.clear()
+        _library_stats.cache_clear()
         PARSE_PROGRESS["active"] = False
         CANCEL_REQUESTED = False
 
@@ -421,7 +427,7 @@ def delete_sniff_file(file_id: int):
     conn.execute("DELETE FROM file_entities WHERE file_id = ?", (file_id,))
     conn.execute("DELETE FROM sniff_files WHERE id = ?", (file_id,))
     conn.commit()
-    conn.execute("VACUUM")
+    _library_stats.cache_clear()
     conn.close()
     return {"status": "ok"}
 
@@ -464,4 +470,5 @@ def delete_sniff_files_batch(req: BatchDeleteRequest):
                 conn.execute("DELETE FROM sniff_files WHERE id=?", (fid,))
                 conn.execute("DELETE FROM parse_stats WHERE filename=?", (name,))
         rollback.pop_all()
+        _library_stats.cache_clear()
     return {"deleted": len(confirmed), "disk_deleted": 0, "quarantined": removed}
