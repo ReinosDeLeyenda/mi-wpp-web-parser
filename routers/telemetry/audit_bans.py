@@ -31,7 +31,6 @@ audit_router = APIRouter()
 
 @audit_router.get("/api/audit-stats")
 def get_server_audit_stats(request: Request):
-    from fastapi import HTTPException
     from routers import auth_routes
     from audit_logger import ensure_audit_tables
     user = auth_routes.get_current_user(request)
@@ -62,7 +61,6 @@ def get_server_audit_stats(request: Request):
 
 @audit_router.post("/api/audit-bans")
 async def add_security_ban(request: Request):
-    from fastapi import HTTPException
     from routers import auth_routes
     from audit_logger import ensure_audit_tables, invalidate_bans_cache, _normalize_asn
     from database import get_db, DB_WRITE_LOCK
@@ -117,7 +115,6 @@ async def add_security_ban(request: Request):
 
 @audit_router.delete("/api/audit-bans/{ban_id}")
 def remove_security_ban(ban_id: int, request: Request):
-    from fastapi import HTTPException
     from routers import auth_routes
     from audit_logger import ensure_audit_tables, invalidate_bans_cache
     from database import get_db, DB_WRITE_LOCK

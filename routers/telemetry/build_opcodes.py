@@ -176,8 +176,7 @@ def _count_pkt_raw_opcodes(pkt_path: str) -> dict[int, int]:
     return counts
 
 def _analyze_build_opcodes_and_examples(build_str: str, target_opcode: str = "", target_kind: str = "", force_refresh: bool = False):
-    import tempfile, shutil, subprocess, json
-    from database import load_config
+    import tempfile, subprocess, json
     from parser_engine import extract_sniffs_from_archive
     from parsers.txt_pkt_handler import HEADER_REGEX, IGNORED_OPCODES
 

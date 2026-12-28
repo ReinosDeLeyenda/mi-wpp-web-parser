@@ -33,10 +33,6 @@ diagnostics_router = APIRouter()
 class ForceTimeoutReq(BaseModel):
     rel_path: str
 
-class DeleteErrorSniffReq(BaseModel):
-    rel_path: str
-    delete_disk: bool = False
-
 @diagnostics_router.get("/api/timeout-sniffs")
 def get_timeout_sniffs():
     cfg = load_config()
@@ -112,7 +108,7 @@ def _find_repaired_sibling(sdir: str, rel_path: str, inner_fn: str = ""):
 @diagnostics_router.post("/api/diagnose-sniff")
 @library_change()
 def diagnose_sniff_error(req: ForceTimeoutReq):
-    import tempfile, shutil, subprocess
+    import tempfile, subprocess
     from fastapi import HTTPException
     from parsers.archives import extract_all_nested, RAW_SNIFF_EXTS
     from parser_engine import choose_archive_member

@@ -25,7 +25,8 @@ test('capture names retain their exact identity outside markup and handlers', ()
   const modal = {style: {}, querySelectorAll: () => [button]};
   const table = {querySelectorAll: () => []};
   const env = page({'partial-errors-html-modal': modal, 'build-op-list-col': table});
-  vm.runInContext(source('errors_modal'), env);
+  vm.runInContext(source('modules/modals/partial_errors'), env);
+  vm.runInContext(source('modules/modals/build_opcodes'), env);
   let opened;
   env.openInspectSniffModal = name => { opened = name; };
   env._latestPartialErrorsList = [{filename: label + ' -> a : b.pkt', reason: label}];
