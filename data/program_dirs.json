@@ -44,5 +44,13 @@
     "visibility": "admin",
     "parent_id": "dir-0cb89acb",
     "created_by": "Aokromes"
+  },
+  {
+    "name": "Wow BC",
+    "description": "wow bc wow.exe storage",
+    "visibility": "admin",
+    "parent_id": "",
+    "id": "dir-5258ea6aa16d",
+    "created_by": "Aokromes"
   }
 ]

@@ -106,7 +106,7 @@
     }
   }
 
-  function editor(folder, item) {
+  function editor(folder, item, droppedFile = null) {
     const local = localDownload(item);
     const dialog = document.createElement('dialog');
     dialog.id = folder ? 'program-dir-modal' : 'program-editor-modal';
@@ -185,6 +185,34 @@
         save.disabled = false;
       }
     };
+    if (!folder && form.elements.file) {
+      const fileInput = form.elements.file;
+      const fileLabel = fileInput.closest('label');
+      if (fileLabel) {
+        fileLabel.style.cssText = 'border:2px dashed #557799;border-radius:10px;padding:12px;background:#0e1929;transition:border-color 0.15s;';
+        fileLabel.ondragover = e => { e.preventDefault(); fileLabel.style.borderColor = 'var(--gold)'; };
+        fileLabel.ondragleave = () => { fileLabel.style.borderColor = '#557799'; };
+        fileLabel.ondrop = e => {
+          e.preventDefault();
+          e.stopPropagation();
+          fileLabel.style.borderColor = '#557799';
+          if (e.dataTransfer?.files?.length) {
+            fileInput.files = e.dataTransfer.files;
+            if (!form.elements.name.value.trim()) {
+              form.elements.name.value = e.dataTransfer.files[0].name.replace(/\.[^.]+$/, '');
+            }
+          }
+        };
+      }
+      if (droppedFile) {
+        const dt = new DataTransfer();
+        dt.items.add(droppedFile);
+        fileInput.files = dt.files;
+        if (!form.elements.name.value.trim()) {
+          form.elements.name.value = droppedFile.name.replace(/\.[^.]+$/, '');
+        }
+      }
+    }
     document.body.append(dialog);
     dialog.showModal();
   }
@@ -329,6 +357,56 @@
       if ((item.dir_id || '') === current) grid.append(renderCard(item, false));
     }
     if (!grid.childElementCount) grid.textContent = translate('This folder is empty.');
+  }
+
+
+  const panel = byId('programs-panel');
+  if (panel && !panel.dataset.dndBound) {
+    panel.dataset.dndBound = '1';
+    let dragDepth = 0;
+    panel.addEventListener('dragenter', e => {
+      if (!catalog?.can_manage_dirs || !e.dataTransfer?.types?.includes('Files')) return;
+      e.preventDefault();
+      dragDepth++;
+      panel.style.outline = '2px dashed var(--gold)';
+      panel.style.outlineOffset = '-6px';
+    });
+    panel.addEventListener('dragover', e => {
+      if (!catalog?.can_manage_dirs || !e.dataTransfer?.types?.includes('Files')) return;
+      e.preventDefault();
+    });
+    panel.addEventListener('dragleave', () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) panel.style.outline = '';
+    });
+    panel.addEventListener('drop', async e => {
+      if (!catalog?.can_manage_dirs || !e.dataTransfer?.files?.length) return;
+      if (e.target.closest('dialog')) return;
+      e.preventDefault();
+      dragDepth = 0;
+      panel.style.outline = '';
+      const files = Array.from(e.dataTransfer.files);
+      if (files.length === 1) {
+        editor(false, null, files[0]);
+        return;
+      }
+      grid.textContent = `${translate('Uploading and validating…')} (${files.length})`;
+      for (const f of files) {
+        const fd = new FormData();
+        fd.append('name', f.name.replace(/\.[^.]+$/, '') || f.name);
+        fd.append('tag', 'Utility');
+        fd.append('description', '');
+        fd.append('visibility', 'user');
+        fd.append('dir_id', current);
+        fd.append('file', f);
+        try {
+          await api('/api/programs', {method: 'POST', body: fd});
+        } catch (err) {
+          showToast(`${f.name}: ${err.message}`, 'error');
+        }
+      }
+      await loadProgramsPanel();
+    });
   }
 
   window.loadProgramsPanel = async () => {
