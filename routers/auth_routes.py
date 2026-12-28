@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -11,13 +12,13 @@ import urllib.request
 from contextlib import closing
 from threading import BoundedSemaphore
 
-from fastapi import APIRouter, Request, Response, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from access import deployment_mode
 from audit_logger import log_audit_event
-from database import get_db, DB_WRITE_LOCK
+from database import DB_WRITE_LOCK, get_db
 
 auth_router = APIRouter()
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -122,17 +123,25 @@ class UpdateProfileReq(BaseModel):
     new_password: str = Field(default="", max_length=4096)
 
 
-def _setup_token_required():
-    return deployment_mode() != "local" or bool(os.getenv("WPP_SETUP_TOKEN"))
+def needs_owner():
+    with closing(get_db()) as conn:
+        return not conn.execute("SELECT 1 FROM users LIMIT 1").fetchone()
+
+
+def _setup_token(request):
+    return getattr(request.app.state, "setup_token", "") or os.getenv("WPP_SETUP_TOKEN", "")
+
+
+def _setup_token_required(token):
+    return deployment_mode() != "local" or bool(token)
 
 
 @auth_router.get("/api/auth/status")
 def auth_status(request: Request):
-    with closing(get_db()) as conn:
-        needs_setup = not conn.execute("SELECT 1 FROM users LIMIT 1").fetchone()
+    needs_setup = needs_owner()
     user = get_current_user(request) or {}
     return {
-        "needs_setup": needs_setup, "setup_token_required": _setup_token_required(),
+        "needs_setup": needs_setup, "setup_token_required": _setup_token_required(_setup_token(request)),
         "mode": deployment_mode(), "authenticated": bool(user),
         "username": user.get("username", ""), "email": user.get("email", ""), "role": user.get("role", ""),
         "github_enabled": not needs_setup and all(_get_github_oauth_creds()),
@@ -165,8 +174,8 @@ def _insert_account(conn, req, role):
 
 @auth_router.post("/api/auth/setup")
 def auth_setup_admin(req: AuthSetupReq, response: Response, request: Request):
-    expected = os.getenv("WPP_SETUP_TOKEN", "")
-    if _setup_token_required() and (not expected or not hmac.compare_digest(req.setup_token.encode(), expected.encode())):
+    expected = _setup_token(request)
+    if _setup_token_required(expected) and (not expected or not hmac.compare_digest(req.setup_token.encode(), expected.encode())):
         raise HTTPException(403, "Set WPP_SETUP_TOKEN on the server and provide the matching token.")
     with DB_WRITE_LOCK, closing(get_db()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -174,6 +183,12 @@ def auth_setup_admin(req: AuthSetupReq, response: Response, request: Request):
             raise HTTPException(409, "Setup already completed. Sign in to continue.")
         user = _insert_account(conn, req, "owner")
         _issue_session(conn, request, response, user)
+    request.app.state.setup_token = ""
+    if token_file := getattr(request.app.state, "setup_token_file", None):
+        try:
+            token_file.unlink(missing_ok=True)
+        except OSError:
+            logging.getLogger(__name__).warning("Cannot remove the expired setup token file.")
     log_audit_event(request, "login", user["username"], "owner", "Owner setup")
     return {"status": "ok", **user}
 

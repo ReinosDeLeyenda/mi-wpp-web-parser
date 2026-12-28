@@ -1,0 +1,29 @@
+services:
+  web:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:${WPP_PORT:-8000}:8000"
+    volumes:
+      - state:/var/lib/wpp
+      - captures:/captures
+    environment:
+      WPP_SETUP_TOKEN: ${WPP_SETUP_TOKEN:-}
+      WPP_MAX_UPLOAD_MIB: ${WPP_MAX_UPLOAD_MIB:-512}
+      WPP_UPLOAD_SLOTS: ${WPP_UPLOAD_SLOTS:-2}
+      WPP_MAX_EXPANDED_MIB: ${WPP_MAX_EXPANDED_MIB:-4096}
+      WPP_MAX_MEMBERS: ${WPP_MAX_MEMBERS:-2048}
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 2m
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/auth/status', timeout=3).close()"]
+      interval: 10s
+      start_period: 20s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  state:
+  captures:
