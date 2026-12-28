@@ -136,6 +136,7 @@ window.WPP_LABELS = [
   ["Creature / NPC Entry...", "Entry de Criatura / NPC...", "Entry de Créature / PNJ..."],
   ["Current", "Actual", "Actuel"],
   ["Current password", "Contraseña actual", "Mot de passe actuel"],
+  ["Accounts created through GitHub use GitHub to sign in. This form requires an existing local password.", "Las cuentas creadas a través de GitHub inician sesión con GitHub. Este formulario requiere una contraseña local existente.", "Les comptes créés via GitHub se connectent avec GitHub. Ce formulaire nécessite un mot de passe local existant."],
   ["Custom Webhook", "Webhook Personalizado", "Webhook Personnalisé"],
   ["Custom webhook", "Webhook personalizado", "Webhook personnalisé"],
   ["Database Duplicate Sniffs Detector", "Detector de Sniffs Duplicados en Base de Datos", "Détecteur de Sniffs en Double dans la Base"],

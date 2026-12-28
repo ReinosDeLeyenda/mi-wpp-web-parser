@@ -98,6 +98,7 @@ portalReady.then(auth => {
     byId('primary-link').href = '/search';
     byId('prof-current-info').textContent = [auth.username, auth.email, t({owner:'Owner', admin:'Administrator', user:'User'}[auth.role])].filter(Boolean).join(' · ');
     byId('link-github').hidden = !auth.github_enabled || auth.github_linked;
+    byId('github-profile-help').hidden = !auth.github_linked;
     bindForm('profile', 'update-profile', () => location.replace('/'));
     if (view === 'profile') byId('profile-modal').showModal();
     if (WPP_ADMIN && view === 'users') {
