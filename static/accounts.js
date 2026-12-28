@@ -46,7 +46,10 @@ portalReady.then(auth => {
       const meta = document.createElement('small');
       meta.textContent = [user.email, t({owner: 'Owner', admin: 'Administrator', user: 'User'}[user.role])].filter(Boolean).join(' · ');
       details.append(meta);
-      row.append(details);
+      const leftWrap = document.createElement('div');
+      leftWrap.style.cssText = 'display:flex;align-items:center;gap:10px;min-width:0;';
+      leftWrap.append(renderUserAvatar(user.username, user.avatar_url, 34), details);
+      row.append(leftWrap);
       if (user.username !== auth.username && (user.role === 'user' || (WPP_OWNER && user.role === 'admin'))) {
         const remove = document.createElement('button');
         remove.textContent = 'Remove';
@@ -96,7 +99,12 @@ portalReady.then(auth => {
   } else {
     byId('primary-link').textContent = 'Explore captures';
     byId('primary-link').href = '/search';
-    byId('prof-current-info').textContent = [auth.username, auth.email, t({owner:'Owner', admin:'Administrator', user:'User'}[auth.role])].filter(Boolean).join(' · ');
+    const profInfo = byId('prof-current-info');
+    profInfo.style.cssText = 'display:flex;align-items:center;gap:12px;';
+    profInfo.replaceChildren(
+      renderUserAvatar(auth.username, auth.avatar_url, 46),
+      document.createTextNode([auth.username, auth.email, t({owner:'Owner', admin:'Administrator', user:'User'}[auth.role])].filter(Boolean).join(' · '))
+    );
     byId('link-github').hidden = !auth.github_enabled || auth.github_linked;
     byId('github-profile-help').hidden = !auth.github_linked;
     bindForm('profile', 'update-profile', () => location.replace('/'));

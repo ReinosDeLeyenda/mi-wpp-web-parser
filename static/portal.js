@@ -99,6 +99,25 @@
 
   if (page === '/upload') header.querySelector('#sign-in').onclick = () => loginTarget.set('upload');
 
+  window.renderUserAvatar = (username, avatarUrl, size = 36) => {
+    const badge = document.createElement('span');
+    badge.className = 'wpp-avatar';
+    badge.style.width = badge.style.height = size + 'px';
+    badge.style.fontSize = Math.round(size * 0.38) + 'px';
+    const text = document.createElement('span');
+    text.textContent = (username || '?').slice(0, 2).toUpperCase();
+    badge.append(text);
+    if (avatarUrl) {
+      const img = document.createElement('img');
+      img.src = avatarUrl;
+      img.alt = username || '';
+      img.referrerPolicy = 'no-referrer';
+      img.onload = () => { text.remove(); badge.append(img); };
+      img.onerror = () => img.remove();
+    }
+    return badge;
+  };
+
   window.portalReady = api('/api/auth/status').then(auth => {
     const role = auth.authenticated ? auth.role : auth.needs_setup ? 'setup' : 'guest';
     window.WPP_ROLE = role;
@@ -107,7 +126,20 @@
     document.body.dataset.role = role;
     document.body.dataset.mode = auth.mode;
     if (auth.authenticated) {
-      menu.querySelector('summary span').textContent = auth.username.slice(0, 2).toUpperCase();
+      const summary = menu.querySelector('summary');
+      const initials = auth.username.slice(0, 2).toUpperCase();
+      summary.querySelector('span').textContent = initials;
+      if (auth.avatar_url) {
+        const img = document.createElement('img');
+        img.src = auth.avatar_url;
+        img.alt = auth.username;
+        img.referrerPolicy = 'no-referrer';
+        img.onload = () => {
+          summary.querySelector('span').style.display = 'none';
+          summary.appendChild(img);
+        };
+        img.onerror = () => img.remove();
+      }
       menu.querySelector('.identity').textContent = auth.username;
       if (page === '/upload') header.querySelector('nav a[href="/upload"]').setAttribute('aria-current', 'page');
     }

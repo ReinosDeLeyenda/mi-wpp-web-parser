@@ -1,4 +1,4 @@
-import base64
+﻿import base64
 import hashlib
 import hmac
 import json
@@ -136,14 +136,25 @@ def _setup_token_required(token):
     return deployment_mode() != "local" or bool(token)
 
 
+def _gravatar_url(email: str, size: int = 80) -> str:
+    clean = (email or "").strip().lower()
+    if not clean:
+        return ""
+    digest = hashlib.md5(clean.encode("utf-8")).hexdigest()
+    base = "https://gravatar.com" + "/avatar/"
+    return f"{base}{digest}?s={size}&d=404"
+
+
 @auth_router.get("/api/auth/status")
 def auth_status(request: Request):
     needs_setup = needs_owner()
     user = get_current_user(request) or {}
+    avatar_url = _gravatar_url(user.get("email", ""), 80)
     return {
         "needs_setup": needs_setup, "setup_token_required": _setup_token_required(_setup_token(request)),
         "mode": deployment_mode(), "authenticated": bool(user),
         "username": user.get("username", ""), "email": user.get("email", ""), "role": user.get("role", ""),
+        "avatar_url": avatar_url,
         "github_enabled": not needs_setup and all(_get_github_oauth_creds()),
         "github_linked": bool(user.get("github_id")),
     }
@@ -161,7 +172,7 @@ def _insert_account(conn, req, role):
     name = req.username.strip()
     email = req.email.strip()
     if not re.fullmatch(r"[\w. -]{3,64}", name):
-        raise HTTPException(400, "Use 3–64 letters, numbers, spaces, dots, underscores or hyphens.")
+        raise HTTPException(400, "Use 3â€“64 letters, numbers, spaces, dots, underscores or hyphens.")
     _validate_email(conn, email)
     if conn.execute("SELECT 1 FROM users WHERE username=? COLLATE NOCASE", (name,)).fetchone():
         raise HTTPException(409, "Username already in use.")
@@ -251,7 +262,7 @@ def list_users(request: Request):
     with closing(get_db()) as conn:
         rows = conn.execute("""SELECT id, username, email, role, created_at FROM users
                             WHERE ? OR role='user' ORDER BY id""", (owner,)).fetchall()
-    return {"users": [dict(r) for r in rows]}
+    return {"users": [{**dict(r), "avatar_url": _gravatar_url(r["email"], 72)} for r in rows]}
 
 
 @auth_router.post("/api/auth/users")
