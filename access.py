@@ -1,4 +1,4 @@
-"""Server-side access policy for the local, private and public deployments."""
+﻿"""Server-side access policy for the local, private and public deployments."""
 
 import ipaddress
 import math
@@ -69,7 +69,7 @@ POLICY = {
             "/api/auth/users", "/api/parse", "/api/parse-selected", "/api/parse-all",
             "/api/cancel-parse", "/api/repair-corrupt", "/api/delete-files-batch",
             "/api/delete-junk-files", "/api/restore-file", "/api/delete-error-sniff",
-            "/api/reset-ram-stats", "/api/force-parse-timeout", "/api/diagnose-sniff",
+            "/api/reset-ram-stats", "/api/force-parse-timeout", "/api/reparse-build/{build}", "/api/diagnose-sniff",
             "/api/export-guessed-examples", "/api/audit-bans", "/api/programs", "/api/programs/batch", "/api/program-dirs",
         },
         "PUT": {"/api/programs/{prog_id}", "/api/program-dirs/{dir_id}"},

@@ -110,6 +110,7 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
                 '<option value="25">25 ejemplos por opcode (.txt)</option>' +
               '</select>' +
           '<button id="btn-refresh-build-op-modal" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#d29922;color:#d29922;">Reanalizar</button>' +
+          '<button id="btn-reparse-all-build-sniffs" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#f85149;color:#f85149;font-weight:bold;">Reanalizar Todo</button>' +
           '<button id="btn-close-build-op-modal" class="secondary" style="padding:4px 12px;">Cerrar</button>' +
         '</div>' +
       '</div>' +
@@ -134,6 +135,30 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
   const closeBtn = document.getElementById('btn-close-build-op-modal');
   const refBtn = document.getElementById('btn-refresh-build-op-modal');
   if (refBtn) refBtn.onclick = () => openBuildOpcodesModal(buildStr, true);
+  const reparseAllBtn = document.getElementById('btn-reparse-all-build-sniffs');
+  if (reparseAllBtn) {
+    reparseAllBtn.onclick = async () => {
+      const msg = window._t
+        ? _t('¿Re-parsear TODOS los sniffs de la build {build} con el ejecutable actual de WPP?', {build: buildStr})
+        : `¿Re-parsear TODOS los sniffs de la build ${buildStr} con el ejecutable actual de WPP?`;
+      if (!confirm(msg)) return;
+      reparseAllBtn.disabled = true;
+      reparseAllBtn.textContent = window._t ? _t('Encolando...') : 'Encolando...';
+      try {
+        const res = await fetch('/api/reparse-build/' + encodeURIComponent(buildStr), { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Error');
+        if (typeof showToast === 'function') {
+          showToast(`Build ${buildStr}: ${data.queued || 0} sniffs encolados para re-parseo.`, 'success');
+        }
+        reparseAllBtn.textContent = `⏳ (${data.queued || 0})`;
+      } catch (e) {
+        alert('Error: ' + e.message);
+        reparseAllBtn.disabled = false;
+        reparseAllBtn.textContent = window._t ? _t('Reanalizar Todo') : 'Reanalizar Todo';
+      }
+    };
+  }
   const listCol = document.getElementById('build-op-list-col');
   const pollTimer = setInterval(async () => {
     if (!listCol.isConnected) return clearInterval(pollTimer);

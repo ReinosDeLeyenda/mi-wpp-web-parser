@@ -966,5 +966,9 @@ window.WPP_LANG_EN = {
   "Ordenar: Fecha (Más recientes)": "Sort: Date (Newest)",
   "Ordenar: Fecha (Más antiguos)": "Sort: Date (Oldest)",
   "Ordenar: Versión (Mayor a menor)": "Sort: Version (Newest)",
-  "Ordenar: Versión (Menor a mayor)": "Sort: Version (Oldest)"
+  "Ordenar: Versión (Menor a mayor)": "Sort: Version (Oldest)",
+  "Reanalizar Todo": "Re-analyze All",
+  "Re-parsear todos los sniffs de esta build con WPP": "Re-parse all sniffs of this build with WPP",
+  "¿Re-parsear TODOS los sniffs de la build {build} con el ejecutable actual de WPP?": "Re-parse ALL sniffs for build {build} using the current WPP executable?",
+  "Encolando...": "Queueing...",
 };

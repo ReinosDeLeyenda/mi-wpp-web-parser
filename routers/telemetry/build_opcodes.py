@@ -1,4 +1,4 @@
-from routers.library import library_change, library_busy
+﻿from routers.library import library_change, library_busy
 import json
 import logging
 import time
@@ -11,7 +11,7 @@ import re
 from routers.ram_utils import save_ram_samples
 import statistics
 import os, shutil, asyncio, threading
-from fastapi import APIRouter
+from fastapi import APIRouter, BackgroundTasks
 from database import get_db, load_config
 from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS
 from routers.ram_utils import get_process_ram_gb, record_and_summarize_ram, clear_ram_history, cleanup_orphan_temps
@@ -188,7 +188,7 @@ def _analyze_build_opcodes_and_examples(build_str: str, target_opcode: str = "",
             row_c = c_cache.execute("SELECT payload_json FROM build_opcode_cache WHERE build = ?", (build_str,)).fetchone()
             c_cache.close()
             if row_c and row_c["payload_json"]:
-                BUILD_OP_PROGRESS[build_str] = {"done": 1, "total": 1, "current": "Cargado desde caché", "pct": 100}
+                BUILD_OP_PROGRESS[build_str] = {"done": 1, "total": 1, "current": "Cargado desde cachÃ©", "pct": 100}
                 return json.loads(row_c["payload_json"])
         except Exception:
             pass
@@ -548,7 +548,7 @@ def export_build_category_examples(build: str, per_opcode: int = 5, exclude_opco
 
     out_lines = [
         "======================================================================",
-        f" EXPORTACION MASIVA POR OPCODE — BUILD {build} (hasta {per_opcode} ejemplos/opcode)",
+        f" EXPORTACION MASIVA POR OPCODE â€” BUILD {build} (hasta {per_opcode} ejemplos/opcode)",
         "======================================================================",
         ""
     ]
@@ -639,4 +639,42 @@ def export_single_build_opcode_examples(build: str, opcode: str, limit: int = 5)
         headers={"Content-Disposition": f'attachment; filename="ejemplos_{safe_b}_{safe_op}.txt"'}
     )
 
+@build_opcodes_router.post("/api/reparse-build/{build}")
+def reparse_all_build_sniffs(build: str, background_tasks: BackgroundTasks):
+    import re
+    from database import load_config
+    from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS
+    from routers.parse_routes import parse_selected_items, BatchParseRequest
 
+    if not re.fullmatch(r"[0-9]{4,6}", build):
+        raise HTTPException(400, "Invalid build number.")
+
+    cfg = load_config()
+    sdir = cfg.get("sniffs_dir") or ""
+    if not sdir or not os.path.isdir(sdir):
+        raise HTTPException(400, "Sniffs directory is not configured.")
+
+    matching_rel = []
+    valid_exts = tuple(SNIFF_EXTS) + tuple(ARCHIVE_EXTS)
+    for root, _, files in os.walk(sdir):
+        for fn in files:
+            if not fn.lower().endswith(valid_exts):
+                continue
+            full_p = os.path.join(root, fn)
+            rel_p = os.path.relpath(full_p, sdir)
+            if build in rel_p:
+                matching_rel.append(rel_p)
+
+    # Limpiar cache de opcodes de esta build para forzar recalculo tras el reparseo
+    try:
+        conn = get_db()
+        with conn:
+            conn.execute("DELETE FROM build_opcode_cache WHERE build = ?", (build,))
+    except Exception:
+        pass
+
+    if not matching_rel:
+        return {"status": "empty", "queued": 0, "message": f"No sniffs found for build {build}."}
+
+    return parse_selected_items(BatchParseRequest(paths=matching_rel), skip_existing=False)
+    return {"status": "started", "queued": len(matching_rel), "build": build}
