@@ -4,6 +4,14 @@ Search a World of Warcraft packet library by expansion, patch, direction, opcode
 
 **Upgrading an existing server?** [Back up the library and local settings first](#upgrade-an-existing-library). This version stops tracking four runtime files in Git.
 
+<details>
+<summary>Preview desktop search and mobile uploads</summary>
+
+<img src="docs/images/search.png" alt="Desktop capture search with expansion filters" width="720">
+<img src="docs/images/upload.png" alt="Mobile upload form with validation requirements" width="250">
+
+</details>
+
 ## Start with Docker Compose
 
 From the repository root, use Docker with Linux containers and a current Compose plugin. The first build needs internet access and takes a few minutes to compile the [pinned WowPacketParser decoder](https://github.com/TrinityCore/WowPacketParser/tree/ba4741b85cc5eea440e0c7662caea80418241cda). Python, .NET and archive tools are included.
@@ -73,6 +81,8 @@ Indexing preserves sources by default. **Automatically replace verified raw SQLi
 
 ## Run a shared server
 
+These settings apply to native Uvicorn deployments. The included Compose service uses a loopback port and a local HTTP health check. A custom origin or TLS proxy needs a matching health check and explicit container environment settings.
+
 Set environment variables on the server before launching Uvicorn. Use one web worker so authentication throttling, upload slots and library coordination share one process. Parser workers are configured separately. Use the command above behind a local proxy. The Windows launcher always selects local mode.
 
 | Mode | Configuration |
@@ -105,7 +115,7 @@ Uploads require Content-Length. Authentication bodies are limited to 64 KiB. Set
 
 ### Integrations and privacy
 
-- Configure GitHub in owner settings or supply `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. Register the origin plus `/api/auth/github/callback`. Existing users link GitHub from their signed-in profile. Set `WPP_GITHUB_SIGNUP=1` only to allow new accounts.
+- Configure GitHub in owner settings or supply `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. Register the origin plus `/api/auth/github/callback`. Set `WPP_GITHUB_SIGNUP=1` only to allow new GitHub-only accounts. Profile changes require a local password. For both sign-in methods, create the local account first, then link GitHub from **My account**.
 - Telegram, Discord, custom HTTPS webhooks and automatic indexing after upload start disabled. See [notification defaults](data/notifications.example.json). Testing a channel saves settings and sends a message. Notifications can include filenames and usernames. `WPP_WEBHOOK_HOSTS` restricts custom destinations to an explicit comma-separated list and can allow private hosts.
 - Protect `sniffs.db`, its sidecars, `config.json`, `data/` and the capture library with OS permissions. Audit records include addresses, accounts and activity. Define your own retention schedule. Setting `WPP_GEO_API_KEY` enables external IP enrichment. Keep it unset to avoid that disclosure.
 - Sign out to revoke the current session. Password changes revoke previous sessions.
