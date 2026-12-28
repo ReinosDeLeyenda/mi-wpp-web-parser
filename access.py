@@ -1,7 +1,11 @@
 """Server-side access policy for the local, private and public deployments."""
 
 import ipaddress
+import math
 import os
+from collections import OrderedDict, deque
+from threading import Lock
+from time import monotonic
 
 from fastapi import Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -12,6 +16,29 @@ from audit_logger import extract_client_ip, is_request_banned, trusted_proxy
 
 GUEST, USER, ADMIN, OWNER = range(4)
 ROLES = {"user": USER, "admin": ADMIN, "owner": OWNER}
+_auth_windows = OrderedDict()
+_auth_lock = Lock()
+
+
+def auth_retry_after(client):
+    """Reserve a login/setup attempt before parsing the request or running a password hash."""
+    client = ipaddress.ip_address(client)
+    if client.version == 6:
+        # Privacy addresses in one subnet share the same budget.
+        client = client.ipv4_mapped or ipaddress.IPv6Network((int(client), 64), strict=False)
+    with _auth_lock:
+        now = monotonic()
+        attempts = _auth_windows.setdefault(client, deque())
+        _auth_windows.move_to_end(client)
+        if len(_auth_windows) > 4096:
+            _auth_windows.popitem(last=False)
+        while attempts and attempts[0] <= now - 60:
+            attempts.popleft()
+        if len(attempts) >= 12:
+            return math.ceil(attempts[0] + 60 - now)
+        attempts.append(now)
+        return 0
+
 
 # Key by matched route template so a new action needs an explicit permission.
 POLICY = {
@@ -143,6 +170,21 @@ async def access_guard(request: Request, call_next):
                          if verb == method and pattern.fullmatch(path)), None)
     if required is None:
         return deny(403, "Route unavailable.")
+    if method == "POST" and path.startswith("/api/auth/"):
+        sizes = request.headers.getlist("content-length")
+        if not sizes and path == "/api/auth/logout":
+            sizes = ["0"]
+        if (len(sizes) != 1 or not sizes[0].isdecimal() or len(sizes[0]) > 19
+                or "transfer-encoding" in request.headers):
+            return deny(411, "A known request size is required.")
+        if int(sizes[0]) > 64 * 1024:
+            return deny(413, "Authentication request exceeds 64 KiB.")
+        if path in {"/api/auth/login", "/api/auth/setup"}:
+            delay = auth_retry_after(extract_client_ip(request))
+            if delay:
+                response = deny(429, "Too many sign-in attempts. Try again in a minute.")
+                response.headers["Retry-After"] = str(delay)
+                return response
     if deployment_mode() != "local" and path in {
         "/api/browse-file", "/api/browse-folder", "/api/open-folder", "/api/open-sniffs-folder",
     }:

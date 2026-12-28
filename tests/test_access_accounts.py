@@ -31,6 +31,57 @@ def account(name,role='user'):
 
 
 class AccountTests(unittest.TestCase):
+    def test_auth_limits_and_recovery(self):
+        run_in_app("""
+from concurrent.futures import ThreadPoolExecutor
+import access
+with client() as c, patch.object(access, 'monotonic', return_value=10) as clock:
+    path = '/api/auth/login'
+    logout = c.build_request('POST','/api/auth/logout')
+    logout.headers.pop('content-length',None)
+    assert c.send(logout).status_code == 200
+    assert c.post('/api/auth/logout',content=b' ' * (64 * 1024)).status_code == 200
+    assert c.post(path,content=b' ' * (64 * 1024 + 1)).status_code == 413
+    assert c.post(path,content=iter([b'{}'])).status_code == 411
+    with patch.object(auth_routes, 'verify_password', wraps=auth_routes.verify_password) as verify:
+        assert c.post(path,json=account('unknown')).status_code == 401
+        verify.assert_called_once()
+    for _ in range(11):
+        assert c.post(path,json={}).status_code == 422
+    blocked = c.post('/api/auth/setup',json=account('first'))
+    assert blocked.status_code == 429 and blocked.headers['retry-after']=='60'
+    assert c.get('/api/auth/status').status_code == 200
+    with TestClient(app,base_url='http://127.0.0.1',client=('127.0.0.2',1234)) as other:
+        assert other.post(path,json={}).status_code == 422
+    clock.return_value = 70
+    with patch.object(auth_routes.hashlib,'pbkdf2_hmac',side_effect=ValueError):
+        try:
+            auth_routes.hash_password('sample')
+        except ValueError:
+            pass
+    for _ in range(4):
+        assert auth_routes._password_slots.acquire(blocking=False)
+    try:
+        assert c.post('/api/auth/setup',json=account('first')).status_code == 429
+        assert c.get('/api/auth/status').json()['needs_setup']
+        busy = c.post(path,json=account('first'))
+        assert busy.status_code == 429 and busy.headers['retry-after']=='2'
+    finally:
+        for _ in range(4):
+            auth_routes._password_slots.release()
+    assert c.post('/api/auth/setup',json=account('first')).status_code == 200
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        delays = list(pool.map(access.auth_retry_after, ['192.0.2.10'] * 20))
+    assert delays.count(0) == 12 and delays.count(60) == 8
+    assert access.auth_retry_after('::ffff:192.0.2.10') == 60
+    for i in range(12):
+        assert access.auth_retry_after('2001:db8::' + str(i)) == 0
+    assert access.auth_retry_after('2001:db8::999') == 60
+    for i in range(4097):
+        access.auth_retry_after('2001:db8:%x::1' % i)
+    assert len(access._auth_windows) == 4096
+""")
+
     def test_accounts_and_session_revocation(self):
         run_in_app("""
 with client() as owner, client() as admin, client() as member:

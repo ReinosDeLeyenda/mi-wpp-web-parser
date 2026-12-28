@@ -9,6 +9,7 @@ import time
 import urllib.parse
 import urllib.request
 from contextlib import closing
+from threading import BoundedSemaphore
 
 from fastapi import APIRouter, Request, Response, HTTPException
 from fastapi.responses import RedirectResponse
@@ -21,6 +22,7 @@ from database import get_db, DB_WRITE_LOCK
 auth_router = APIRouter()
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 SESSION_SECONDS = 30 * 86400
+_password_slots = BoundedSemaphore(4)
 
 
 def _ensure_users_table():
@@ -61,7 +63,12 @@ _ensure_users_table()
 
 def hash_password(password: str, salt_hex: str = "") -> tuple[str, str]:
     salt = bytes.fromhex(salt_hex) if salt_hex else secrets.token_bytes(16)
-    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 260_000).hex(), salt.hex()
+    if not _password_slots.acquire(blocking=False):
+        raise HTTPException(429, "Server busy. Try again shortly.", headers={"Retry-After": "2"})
+    try:
+        return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 260_000).hex(), salt.hex()
+    finally:
+        _password_slots.release()
 
 
 def verify_password(password: str, stored_hash: str, salt_hex: str) -> bool:
@@ -176,7 +183,9 @@ def auth_login(req: AuthLoginReq, response: Response, request: Request):
     name = req.username.strip()
     with closing(get_db()) as conn:
         row = conn.execute("SELECT * FROM users WHERE username=? OR email=?", (name, name)).fetchone() if name else None
-        if not row or not verify_password(req.password, row["password_hash"], row["salt"]):
+        # Keep the password verification cost comparable for unknown accounts.
+        credentials = row or {"password_hash": "00" * 32, "salt": "00" * 16}
+        if not verify_password(req.password, credentials["password_hash"], credentials["salt"]) or not row:
             log_audit_event(request, "failed_login", name[:254], "guest", "Sign-in failed")
             raise HTTPException(401, "Incorrect username or password.")
         with DB_WRITE_LOCK, conn:
