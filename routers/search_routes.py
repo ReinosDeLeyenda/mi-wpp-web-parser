@@ -1,4 +1,5 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
+from functools import lru_cache
 from contextlib import closing
 import hashlib
 from pathlib import Path
@@ -9,88 +10,130 @@ from fastapi.responses import PlainTextResponse
 import re
 import os
 from database import get_db, load_config
-from parser_engine import SQLITE_EXTS, _has_sidecars, _same_source, iter_packets_on_demand, load_packets_list_on_demand
+from parser_engine import SQLITE_EXTS, _has_sidecars, _same_source, iter_packets_on_demand
 
 router = APIRouter()
 
-def build_boolean_sql(query_str: str, table_alias: str, column_name: str, is_opcode: bool = False):
-    """Convierte expresiones con AND, OR, NOT en subconsultas EXISTS / NOT EXISTS sobre SQLite."""
-    q = (query_str or "").strip()
-    if not q:
-        return "", []
+@lru_cache(maxsize=64)
+def _terms(query: str):
+    if len(query) > 2048 or "\0" in query:
+        raise HTTPException(422, "Search expression is too long or invalid.")
+    groups = []
+    for branch in re.split(r"\s+OR\s+", query.strip(), flags=re.I):
+        group = []
+        for token in re.split(r"\s+AND\s+", branch, flags=re.I):
+            token = token.strip()
+            value = re.sub(r"^(NOT\s+|-)", "", token, flags=re.I).strip()
+            if value:
+                group.append((value.lower(), value != token))
+        if group:
+            groups.append(group)
+    if sum(map(len, groups)) > 64:
+        raise HTTPException(422, "Use at most 64 search terms.")
+    return groups
 
-    # Dividir por OR (case-insensitive)
-    or_groups = [g.strip() for g in re.split(r"\s+\bOR\b\s+", q, flags=re.IGNORECASE) if g.strip()]
-    or_clauses, params = [], []
 
-    for grp in or_groups:
-        # Dividir cada grupo OR por AND (o espacios entre tokens que no sean NOT)
-        tokens = [t.strip() for t in re.split(r"\s+\bAND\b\s+", grp, flags=re.IGNORECASE) if t.strip()]
-        and_clauses = []
-        for tok in tokens:
-            is_not = False
-            if re.match(r"^NOT\s+", tok, flags=re.IGNORECASE):
-                is_not = True
-                tok = re.sub(r"^NOT\s+", "", tok, flags=re.IGNORECASE).strip()
-            elif tok.startswith("-") and len(tok) > 1:
-                is_not = True
-                tok = tok[1:].strip()
+@lru_cache(maxsize=256)
+def _entity_value(term):
+    match = re.fullmatch(
+        r"(quest|creature|unit|gameobject|item|spell|entry|npc|area|map|achievement|"
+        r"lfgdungeon|battleground|pagetext|npctext|gossip|zone|phase|player)"
+        r"(?:id)?\s*:\s*(.+)", term)
+    if match:
+        kind, value = match.groups()
+        if kind in ("entry", "unit", "npc", "creature"):
+            kind = "(?:entry|unit|npc|creature)"
+        if value.isdecimal():
+            value = value.lstrip("0") or "0"
+            return re.compile(rf"\b{kind}(?:id)?\b[:\s=]+0*{re.escape(value)}\b", re.I), value
+        return None, value
+    return None, term
 
-            if not tok:
-                continue
 
-            if is_opcode:
-                sub = f"EXISTS (SELECT 1 FROM file_opcodes fo JOIN opcodes o ON fo.opcode_id = o.id WHERE fo.file_id = f.id AND (o.opcode LIKE ? OR o.opcode_hex LIKE ?))"
-                params.extend([f"%{tok}%", f"%{tok}%"])
-            else:
-                # Si el usuario pone "Spell:1234" o "Unit:500" (alias de Entry), buscar tambien variantes equivalentes
-                sub = f"EXISTS (SELECT 1 FROM file_entities fe WHERE fe.file_id = f.id AND fe.entity LIKE ?)"
-                params.append(f"%{tok}%")
+def _matches_term(term, target):
+    pattern, value = _entity_value(term)
+    return bool(pattern.search(target)) if pattern else value in target.lower()
 
-            and_clauses.append(f"NOT {sub}" if is_not else sub)
-
-        if and_clauses:
-            or_clauses.append("(" + " AND ".join(and_clauses) + ")")
-
-    if not or_clauses:
-        return "", []
-    return " AND (" + " OR ".join(or_clauses) + ")", params
 
 def match_boolean_text(query_str: str, text_target: str) -> bool:
-    """Evalua AND, OR, NOT sobre un texto en memoria (para filtrar paquetes dentro de un sniff abierto)."""
-    q = (query_str or "").strip()
-    if not q:
-        return True
-    target_low = text_target.lower()
-    or_groups = [g.strip() for g in re.split(r"\s+\bOR\b\s+", q, flags=re.IGNORECASE) if g.strip()]
-    for grp in or_groups:
-        tokens = [t.strip() for t in re.split(r"\s+\bAND\b\s+", grp, flags=re.IGNORECASE) if t.strip()]
-        all_ok = True
-        for tok in tokens:
-            is_not = False
-            if re.match(r"^NOT\s+", tok, flags=re.IGNORECASE):
-                is_not = True
-                tok = re.sub(r"^NOT\s+", "", tok, flags=re.IGNORECASE).strip()
-            elif tok.startswith("-") and len(tok) > 1:
-                is_not = True
-                tok = tok[1:].strip()
-            if not tok:
-                continue
-            m_ent = re.match(r"^(quest|creature|unit|gameobject|item|spell|entry|npc|area|map|achievement)\s*:\s*(.+)$", tok, flags=re.IGNORECASE)
-            if m_ent:
-                ent_val = m_ent.group(2).strip().lower()
-                if ent_val.isdigit():
-                    found = bool(re.search(rf"(?:^|[\s:=\(\[])0*{re.escape(ent_val)}(?:$|[\s\)\],\.])", target_low))
-                else:
-                    found = (ent_val in target_low) or (tok.lower() in target_low)
-            else:
-                found = tok.lower() in target_low
-            if (is_not and found) or (not is_not and not found):
-                all_ok = False
-                break
-        if all_ok:
-            return True
-    return False
+    groups = _terms(query_str)
+    return not groups or any(all(_matches_term(term, text_target) != negate
+                                 for term, negate in group) for group in groups)
+
+
+def _fts_candidates(groups):
+    # Trigrams narrow candidates. The shared predicate still checks aliases, negation and short terms.
+    clauses = []
+    for group in groups:
+        literals = [_entity_value(term)[1] for term, negate in group if not negate]
+        usable = [v for v in literals if len(v) >= 3 and v.isascii()]
+        if not usable:
+            return None
+        clauses.append('"' + max(usable, key=len).replace('"', '""') + '"')
+    return " OR ".join(clauses)
+
+
+def _matching_files(conn, expansion, patch, opcode, search, direction):
+    full_text = load_config().get("full_text_index") is True
+    filtered = bool(opcode.strip() or search.strip() or direction.strip())
+    filters, params = [], []
+    if expansion and expansion != "all":
+        filters.append("f.expansion=?")
+        params.append(expansion)
+    if patch:
+        filters.append("f.patch=?")
+        params.append(patch)
+
+    unindexed = 0
+    if full_text:
+        scope = " AND ".join(filters) or "1"
+        unindexed = conn.execute(f"""
+            SELECT COUNT(*) FROM sniff_files f LEFT JOIN index_metadata m ON m.file_id=f.id
+            WHERE coalesce(m.full_text, 0)=0 AND {scope}
+        """, params).fetchone()[0]
+
+    _terms(opcode)
+    groups = _terms(search)
+    if opcode.strip() or direction.strip():
+        conn.create_function("matches_opcode", 1, lambda text: match_boolean_text(opcode, text))
+        filters.append("""x.opcode_id IN (
+            SELECT id FROM opcodes WHERE (?='' OR direction=?) AND matches_opcode(opcode || ' ' || opcode_hex)
+        )""")
+        params.extend([direction.strip(), direction.strip()])
+
+    if full_text and groups:
+        source = "packet_payloads"
+        count = "COUNT(*)"
+        expr = _fts_candidates(groups)
+        if expr and conn.execute("SELECT 1 FROM sqlite_master WHERE name='packet_fts'").fetchone():
+            filters.append("x.id IN (SELECT rowid FROM packet_fts WHERE packet_fts MATCH ?)")
+            params.append(expr)
+        conn.create_function("matches_payload", 1, lambda text: match_boolean_text(search, text))
+        filters.append("matches_payload(x.payload)")
+    else:
+        source = "file_opcodes"
+        count = "NULL" if groups else "SUM(x.pkt_count)"
+        if groups:
+            # Lightweight indexes identify files only. The view verifies matches packet by packet.
+            conn.create_function("matches_entity", 2, _matches_term)
+            conditions = []
+            for group in groups:
+                parts = []
+                for term, negate in group:
+                    parts.append(("NOT " if negate else "") +
+                                 "EXISTS (SELECT 1 FROM file_entities e WHERE e.file_id=f.id AND matches_entity(?, e.entity))")
+                    params.append(term)
+                conditions.append(" AND ".join(parts))
+            filters.append("(" + " OR ".join(conditions) + ")")
+
+    where = " AND ".join(filters) or "1"
+    rows = conn.execute(f"""
+        SELECT f.id, f.filename, f.expansion, f.patch, f.parsed_at, {count} AS match_count
+        FROM sniff_files f JOIN {source} x ON x.file_id=f.id
+        WHERE {where} GROUP BY f.id ORDER BY f.filename
+    """, params)
+    return rows, {"filtered": filtered, "full_text_index": full_text, "unindexed_count": unindexed}
+
 
 @router.get("/api/opcode-suggestions")
 def get_opcode_suggestions(q: str = Query("")):
@@ -108,32 +151,12 @@ def get_opcode_suggestions(q: str = Query("")):
 
 @router.get("/api/expansion-counts")
 def get_expansion_counts(opcode: str = Query(""), search: str = Query(""), direction: str = Query("")):
-    conn = get_db()
-    c = conn.cursor()
-    has_filter = bool(opcode.strip() or search.strip() or direction.strip())
-    if not has_filter:
-        counts = {r["expansion"]: r["cnt"] for r in c.execute("SELECT expansion, COUNT(*) as cnt FROM sniff_files GROUP BY expansion").fetchall()}
-        counts["all"] = c.execute("SELECT COUNT(*) FROM sniff_files").fetchone()[0]
-        conn.close()
-        return {"counts": counts, "filtered": False}
+    with closing(get_db()) as conn:
+        rows, result = _matching_files(conn, "", "", opcode, search, direction)
+        counts = Counter(row["expansion"] for row in rows)
+        counts["all"] = sum(counts.values())
+        return {**result, "counts": dict(counts)}
 
-    q = "SELECT f.id, f.expansion FROM sniff_files f WHERE 1=1"
-    p = list()
-    op_sql, op_p = build_boolean_sql(opcode, "fo", "opcode", is_opcode=True)
-    ent_sql, ent_p = build_boolean_sql(search, "fe", "entity", is_opcode=False)
-    q += op_sql + ent_sql
-    p.extend(op_p + ent_p)
-
-    if direction.strip():
-        q += " AND EXISTS (SELECT 1 FROM file_opcodes fo2 JOIN opcodes o2 ON fo2.opcode_id = o2.id WHERE fo2.file_id = f.id AND o2.direction = ?)"
-        p.append(direction.strip())
-
-    counts = {"all": 0}
-    for r in c.execute(q, p).fetchall():
-        counts[r["expansion"]] = counts.get(r["expansion"], 0) + 1
-        counts["all"] += 1
-    conn.close()
-    return {"counts": counts, "filtered": True}
 
 @router.get("/api/patch-counts")
 def get_patch_counts(expansion: str = Query("")):
@@ -145,32 +168,10 @@ def get_patch_counts(expansion: str = Query("")):
 
 @router.get("/api/search-files")
 def search_files_with_matches(expansion: str = Query(""), patch: str = Query(""), opcode: str = Query(""), search: str = Query(""), direction: str = Query("")):
-    conn = get_db()
-    c = conn.cursor()
-    has_filter = bool(opcode.strip() or search.strip() or direction.strip())
+    with closing(get_db()) as conn:
+        rows, result = _matching_files(conn, expansion, patch, opcode, search, direction)
+        return {**result, "files": [dict(row) for row in rows]}
 
-    q = "SELECT f.id, f.filename, f.expansion, f.patch, f.parsed_at, COALESCE((SELECT SUM(pkt_count) FROM file_opcodes WHERE file_id = f.id), 0) as match_count FROM sniff_files f WHERE 1=1"
-    p = list()
-    if expansion and expansion != "all":
-        q += " AND f.expansion = ?"
-        p.append(expansion)
-    if patch:
-        q += " AND f.patch = ?"
-        p.append(patch)
-
-    op_sql, op_p = build_boolean_sql(opcode, "fo", "opcode", is_opcode=True)
-    ent_sql, ent_p = build_boolean_sql(search, "fe", "entity", is_opcode=False)
-    q += op_sql + ent_sql
-    p.extend(op_p + ent_p)
-
-    if direction.strip():
-        q += " AND EXISTS (SELECT 1 FROM file_opcodes fo2 JOIN opcodes o2 ON fo2.opcode_id = o2.id WHERE fo2.file_id = f.id AND o2.direction = ?)"
-        p.append(direction.strip())
-
-    q += " ORDER BY f.filename ASC"
-    res = [dict(r) for r in c.execute(q, p).fetchall()]
-    conn.close()
-    return {"files": res, "filtered": has_filter}
 
 @router.get("/api/packets")
 def search_packets(file_id: int | None = Query(None, gt=0), opcode: str = Query(""), search: str = Query(""),

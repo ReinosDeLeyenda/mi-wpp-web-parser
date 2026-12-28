@@ -12,7 +12,7 @@ import shutil
 import re
 import os
 from fastapi import HTTPException
-from database import get_db, load_config, DB_WRITE_LOCK
+from database import DB_WRITE_LOCK, ensure_full_text, full_text_available, get_db, load_config
 from paths import within_root
 from parsers.versions import detect_expansion_and_patch, detect_expansion_from_header
 from parsers.archives import MAX_EXPANDED, SQLITE_EXTS, RAW_SNIFF_EXTS, SNIFF_EXTS, ARCHIVE_EXTS, inspect_archive_contents, extract_all_nested
@@ -24,50 +24,46 @@ _CACHE_LOCK = threading.Lock()
 _CACHE_BYTES = 64 * 1024 * 1024
 PARSE_PROGRESS = {"active": False, "current": 0, "total": 0, "sub_pct": 0.0, "current_file": "", "packets": 0}
 
-def _commit_parsed_data(db_filename, exp_code, patch_code, raw_op_counts, entities_set, first, last):
-    """Abre SQLite unicamente unos milisegundos bajo DB_WRITE_LOCK para guardar todo el archivo."""
-    with DB_WRITE_LOCK:
-        conn = get_db()
-        try:
-            c = conn.cursor()
-            c.execute("BEGIN IMMEDIATE")
-            c.execute("SELECT id FROM sniff_files WHERE filename = ?", (db_filename,))
-            row = c.fetchone()
-            if row:
-                c.execute("UPDATE sniff_files SET expansion = ?, patch = ?, parsed_at=CURRENT_TIMESTAMP WHERE id = ?", (exp_code, patch_code, row[0]))
-                file_id = row[0]
-            else:
-                c.execute("INSERT OR IGNORE INTO sniff_files (filename, expansion, patch) VALUES (?, ?, ?)", (db_filename, exp_code, patch_code))
-                c.execute("SELECT id FROM sniff_files WHERE filename = ?", (db_filename,))
-                file_id = c.fetchone()[0]
+def _commit_parsed_data(conn, db_filename, version, counts, entities, first, last, full_text, source, before):
+    with DB_WRITE_LOCK, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if source and not _same_source(source, before):
+            raise HTTPException(409, "Capture changed while building its index. Please retry.")
+        if full_text and load_config().get("full_text_index") is not True:
+            raise HTTPException(409, "Full-text indexing was turned off during import. Please retry.")
+        conn.execute("""
+            INSERT INTO sniff_files(filename, expansion, patch) VALUES (?, ?, ?)
+            ON CONFLICT(filename) DO UPDATE SET expansion=excluded.expansion, patch=excluded.patch,
+                                                parsed_at=CURRENT_TIMESTAMP
+        """, (db_filename, *version))
+        file_id = conn.execute("SELECT id FROM sniff_files WHERE filename=?", (db_filename,)).fetchone()[0]
 
-            opcode_cache = {}
-            op_counts_by_id = {}
-            for (direction, opcode, opcode_hex), cnt in raw_op_counts.items():
-                key = (direction, opcode, opcode_hex)
-                if key not in opcode_cache:
-                    c.execute("INSERT OR IGNORE INTO opcodes (direction, opcode, opcode_hex) VALUES (?, ?, ?)", key)
-                    c.execute("SELECT id FROM opcodes WHERE direction=? AND opcode=? AND opcode_hex=?", key)
-                    opcode_cache[key] = c.fetchone()[0]
-                op_counts_by_id[opcode_cache[key]] = cnt
+        conn.executemany("INSERT OR IGNORE INTO opcodes(direction, opcode, opcode_hex) VALUES (?, ?, ?)", counts)
+        conn.execute("DELETE FROM file_opcodes WHERE file_id=?", (file_id,))
+        conn.executemany("""
+            INSERT INTO file_opcodes(file_id, opcode_id, pkt_count)
+            SELECT ?, id, ? FROM opcodes WHERE direction=? AND opcode=? AND opcode_hex=?
+        """, ((file_id, count, *key) for key, count in counts.items()))
+        conn.execute("DELETE FROM file_entities WHERE file_id=?", (file_id,))
+        conn.executemany("INSERT INTO file_entities(file_id, entity) VALUES (?, ?)",
+                         ((file_id, entity) for entity in entities))
+        conn.execute("DELETE FROM packet_payloads WHERE file_id=?", (file_id,))
+        if full_text:
+            ensure_full_text(conn)
+            conn.execute("""
+                INSERT INTO packet_payloads(file_id, opcode_id, payload)
+                SELECT ?, o.id, s.payload FROM staged_packets s
+                JOIN opcodes o USING(direction, opcode, opcode_hex)
+            """, (file_id,))
+        conn.execute("""
+            INSERT INTO index_metadata(file_id, revision, first_time, last_time, full_text)
+            VALUES (?, 1, ?, ?, ?)
+            ON CONFLICT(file_id) DO UPDATE SET revision=revision+1, full_text=excluded.full_text,
+                first_time=excluded.first_time, last_time=excluded.last_time
+        """, (file_id, first, last, full_text))
+    with _CACHE_LOCK:
+        ON_DEMAND_CACHE.pop(file_id, None)
 
-            c.execute("DELETE FROM file_opcodes WHERE file_id = ?", (file_id,))
-            c.execute("DELETE FROM file_entities WHERE file_id = ?", (file_id,))
-            if op_counts_by_id:
-                c.executemany("INSERT INTO file_opcodes (file_id, opcode_id, pkt_count) VALUES (?, ?, ?)", [(file_id, oid, cnt) for oid, cnt in op_counts_by_id.items()])
-            if entities_set:
-                c.executemany("INSERT INTO file_entities (file_id, entity) VALUES (?, ?)", [(file_id, ent) for ent in entities_set])
-            c.execute("""
-                INSERT INTO index_metadata(file_id, revision, first_time, last_time)
-                VALUES (?, 1, ?, ?)
-                ON CONFLICT(file_id) DO UPDATE SET revision=revision+1,
-                    first_time=excluded.first_time, last_time=excluded.last_time
-            """, (file_id, first, last))
-            conn.commit()
-            with _CACHE_LOCK:
-                ON_DEMAND_CACHE.pop(file_id, None)
-        finally:
-            conn.close()
 
 def _same_source(path: Path, before) -> bool:
     now = path.lstat()
@@ -174,27 +170,38 @@ def index_txt_to_db(txt_path: str, db_filename: str) -> int:
 
 
 def _index_packets(filename, version, packets):
-    root = load_config()["sniffs_dir"]
+    cfg = load_config()
+    root = cfg["sniffs_dir"]
+    full_text = cfg.get("full_text_index") is True
+    if full_text and not full_text_available():
+        raise HTTPException(422, "This SQLite installation lacks FTS5 trigram support.")
     source = Path(within_root(root, filename.partition(" -> ")[0])) if root else None
     before = source.stat() if source else None
     counts, entities = {}, set()
     total, first, last = 0, "", ""
-    for packet in packets:
-        key = (packet["direction"], packet["opcode"], packet["opcode_hex"])
-        counts[key] = counts.get(key, 0) + 1
-        if total == 0:
-            first = packet["timestamp"]
-        last = packet["timestamp"]
-        payload = packet["payload"]
-        if version[0] == "all" and "Build:" in payload:
-            version = detect_expansion_and_patch(payload[:200])
-        for kind, value in ENTITY_REGEX.findall(payload):
-            entities.add(f"{kind}:{value}")
-        total += 1
-    if source and not _same_source(source, before):
-        raise HTTPException(409, "Capture changed while building its index. Please retry.")
-    if total:
-        _commit_parsed_data(filename, *version, counts, entities, first, last)
+
+    with closing(get_db()) as conn:
+        if full_text:
+            # Stage on disk without holding a write lock on the shared library during decoding.
+            conn.execute("PRAGMA temp_store=FILE")
+            conn.execute("CREATE TEMP TABLE staged_packets(direction, opcode, opcode_hex, payload)")
+        for packet in packets:
+            key = (packet["direction"], packet["opcode"], packet["opcode_hex"])
+            counts[key] = counts.get(key, 0) + 1
+            if total == 0:
+                first = packet["timestamp"]
+            last = packet["timestamp"]
+            payload = packet["payload"]
+            if version[0] == "all" and "Build:" in payload:
+                version = detect_expansion_and_patch(payload[:200])
+            for kind, value in ENTITY_REGEX.findall(payload):
+                entities.add(f"{kind}:{value}")
+            if full_text:
+                conn.execute("INSERT INTO staged_packets VALUES (?, ?, ?, ?)", (*key, payload))
+            total += 1
+        conn.commit()
+        if total:
+            _commit_parsed_data(conn, filename, version, counts, entities, first, last, full_text, source, before)
     return total
 
 
