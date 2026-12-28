@@ -4,6 +4,32 @@ from test_access_accounts import run_in_app
 
 
 class ProgramTests(unittest.TestCase):
+    def test_empty_catalog_and_legacy_sample(self):
+        run_in_app("""
+from routers import programs_routes as p
+with client() as owner:
+    owner.post('/api/auth/setup',json=account('first')).raise_for_status()
+    def catalog():
+        return owner.get('/api/programs').json()['programs']
+    assert catalog()==[]
+    sample=dict(id='ymir-default',name='Ymir',uploaded_by='system',url='https://github.com')
+    p.save_json(p.DATA_FILE,[sample])
+    assert catalog()==[]
+    owner.post('/api/programs',data=dict(name='New',url='https://example.org')).raise_for_status()
+    assert p._load_programs()[0]==sample
+    assert [item['name'] for item in catalog()]==['New']
+    sample['url']='https://example.org/real'
+    p.save_json(p.DATA_FILE,[sample])
+    assert catalog()[0]['download_url']==sample['url']
+    p.DATA_FILE.write_text('{')
+    try:
+        p._load_programs()
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('Invalid catalog must not be treated as empty')
+""")
+
     def test_program_visibility_storage_and_downloads(self):
         run_in_app("""
 from pathlib import Path

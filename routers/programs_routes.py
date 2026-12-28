@@ -21,22 +21,9 @@ DIRS_FILE = Path("data/program_dirs.json")
 UPLOAD_DIR = Path("data/programs")
 LEGACY_DIR = Path("static/programs")
 
-DEFAULT_PROGRAMS = [
-    {
-        "id": "ymir-default",
-        "name": "Ymir",
-        "tag": "Sniffer",
-        "description": "World of Warcraft capture tool for multiple game versions.",
-        "url": "https://github.com",
-        "file_path": "",
-        "visibility": "user",
-        "dir_id": "",
-        "uploaded_by": "system"
-    }
-]
 
 def _load_programs():
-    return read_json(DATA_FILE, [dict(item) for item in DEFAULT_PROGRAMS])
+    return read_json(DATA_FILE, [])
 
 
 def _directories():
@@ -44,6 +31,12 @@ def _directories():
 
 
 def _visible(user, item, dirs):
+    # Older installations wrote a sample entry pointing to the GitHub home page.
+    # Keep the metadata intact and show it only once a real destination is set.
+    if (item and item.get("id") == "ymir-default" and item.get("name") == "Ymir"
+            and item.get("url") == "https://github.com" and item.get("uploaded_by") == "system"
+            and not item.get("file_path") and not item.get("dir_id")):
+        return False
     seen = set()
     while item:
         if item["id"] in seen or ROLES.get(item.get("visibility", "user"), 99) > ROLES[user["role"]]:
