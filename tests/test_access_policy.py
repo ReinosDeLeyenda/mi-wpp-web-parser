@@ -62,6 +62,7 @@ for path, verbs in app.openapi()["paths"].items():
         assert (verb.upper(), path) in PERMISSIONS, (verb, path)
 with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as c:
     assert c.get("/api/auth/status").status_code == 200
+    assert c.get("/favicon.ico").status_code == 204
     assert c.get("/api/settings").status_code == 401
     assert c.get("/api/download/1").status_code == 401
     assert c.get("/search", follow_redirects=False).headers["location"] == "/?login=1"

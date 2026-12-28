@@ -446,3 +446,8 @@ def export_opcode_packets(
         headers={"Content-Disposition": f'attachment; filename="{fname}"'}
     )
 
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon_empty():
+    from fastapi.responses import Response
+    return Response(status_code=204)

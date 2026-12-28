@@ -43,3 +43,4 @@ venv/
 .ruff_cache/
 .coverage
 core.[0-9]*
+_backup_html/
