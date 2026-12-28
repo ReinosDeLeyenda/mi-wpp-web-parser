@@ -49,6 +49,11 @@ with client() as owner:
     assert [g["kind"] for g in groups] == ["exact","probable"], groups
     def remove(g):
         return owner.post("/api/delete-files-batch",json={"file_ids":[g["duplicates"][0]["id"]],"delete_disk_files":True})
+    duplicate_id = groups[0]["duplicates"][0]["id"]
+    disk_only = owner.post("/api/delete-files-batch",json={"file_ids":[duplicate_id],
+                           "delete_db":False, "delete_disk_files":True})
+    assert disk_only.status_code == 400
+    assert owner.get("/api/download/" + str(duplicate_id)).is_success
     assert remove(groups[1]).status_code == 409
     assert len(list(library.glob("*.txt"))) == 3
     with patch("routers.parse_routes.check_quarantined_copy", side_effect=RuntimeError("interrupted")):

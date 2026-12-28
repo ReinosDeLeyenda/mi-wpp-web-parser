@@ -446,8 +446,8 @@ class BatchDeleteRequest(BaseModel):
 
 @router.post("/api/delete-files-batch")
 def delete_sniff_files_batch(req: BatchDeleteRequest):
-    if not req.delete_db and not req.delete_disk_files:
-        raise HTTPException(400, "Select a cleanup action.")
+    if not req.delete_db:
+        raise HTTPException(400, "Duplicate cleanup requires removing the selected index entries.")
     removed = []
     with CLEANUP_LOCK, ExitStack() as rollback:
         root = load_config()["sniffs_dir"]
