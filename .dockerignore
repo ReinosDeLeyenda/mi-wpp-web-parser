@@ -9,6 +9,7 @@
 !paths.py
 !parsers/*.py
 !routers/*.py
+!routers/telemetry/*.py
 !wow_versions.json
 !index.html
 !search.html
