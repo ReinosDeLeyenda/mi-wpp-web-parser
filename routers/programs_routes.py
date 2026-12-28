@@ -64,16 +64,28 @@ def _check_destination(user, entry, dirs):
 
 
 def _external_url(url):
+    url = (url or "").strip()
     try:
         parts = urlsplit(url)
-        if parts.scheme in {"https", "http"} and parts.hostname and not parts.username:
+        if parts.scheme in {"https", "http"} and parts.hostname and parts.username is None:
             return url
     except ValueError:
         pass
-    raise HTTPException(400, "Provide an HTTP(S) link or upload a file.")
+    # A malformed legacy link should not hide the rest of the catalog.
+    return ""
+
+
+def _has_upload(item):
+    # Older versions retained file_path after replacing an upload with an external link.
+    # Only the active destination can authorize serving or deleting a stored file.
+    path = (item.get("file_path") or "").replace("\\", "/")
+    legacy_url = "/static/programs/" + os.path.basename(path)
+    return bool(path) and item.get("url") in (legacy_url, _download_url(item))
 
 
 def _disk_path(item):
+    if not _has_upload(item):
+        raise HTTPException(404, "Program file not found.")
     path = Path(item.get("file_path", "").replace("\\", "/"))
     if not path.is_file() or path.is_symlink() or path.resolve().parent not in (
         UPLOAD_DIR.resolve(), LEGACY_DIR.resolve()
@@ -95,9 +107,11 @@ def _download_url(item):
 
 def _public_item(item):
     result = dict(item)
-    if result.pop("file_path", ""):
+    result.pop("file_path", None)
+    if _has_upload(item):
         result["url"] = _download_url(item)
     else:
+        result.pop("filename", None)
         result["url"] = _external_url(item.get("url", ""))
     result["download_url"] = result["url"]
     return result
@@ -121,7 +135,7 @@ def download_program(prog_id: str, request: Request):
 def track_external_program_download(prog_id: str, request: Request):
     user = get_current_user(request)
     item = _require_item(user, _load_programs(), prog_id, _directories())
-    if not item.get("file_path"):
+    if not _has_upload(item) and _external_url(item.get("url", "")):
         _record_download(request, user, item)
     return {"status": "ok"}
 
@@ -139,7 +153,7 @@ def list_programs(request: Request):
     for item in _load_programs():
         if _visible(user, item, dirs):
             name = item["name"]
-            legacy = os.path.basename(item.get("url", "").split("?")[0]).removeprefix(item["id"] + "_")
+            legacy = os.path.basename((item.get("url") or "").split("?")[0]).removeprefix(item["id"] + "_")
             count = sum(counts.get(key, 0) for key in {name, legacy} if key)
             programs.append(dict(_public_item(item), can_manage=manage, download_count=count))
     return {
@@ -216,7 +230,7 @@ def _store_item(request, fields, url, file, prog_id=None):
         url = url.strip()
         replacement = bool(file and file.filename)
         change_url = bool(url and url != _download_url(target))
-        previous = _disk_path(target) if target.get("file_path") and (replacement or change_url) else None
+        previous = _disk_path(target) if _has_upload(target) and (replacement or change_url) else None
         if replacement:
             UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
             dest = UPLOAD_DIR / uuid.uuid4().hex
@@ -235,8 +249,11 @@ def _store_item(request, fields, url, file, prog_id=None):
                 dest.unlink(missing_ok=True)
                 raise
         else:
-            if change_url or not target.get("file_path"):
-                target.update(url=_external_url(url or target.get("url", "")), file_path="")
+            if change_url or not _has_upload(target):
+                link = _external_url(url or target.get("url", ""))
+                if not link:
+                    raise HTTPException(400, "Provide an HTTP(S) link or upload a file.")
+                target.update(url=link, file_path="")
                 target.pop("filename", None)
             save_json(DATA_FILE, items)
         if previous:
@@ -263,7 +280,7 @@ def delete_program(prog_id: str, request: Request):
     with WRITE_LOCK:
         items = _load_programs()
         target = _require_item(get_current_user(request), items, prog_id, _directories())
-        path = _disk_path(target) if target.get("file_path") else None
+        path = _disk_path(target) if _has_upload(target) else None
         items.remove(target)
         save_json(DATA_FILE, items)
         if path:

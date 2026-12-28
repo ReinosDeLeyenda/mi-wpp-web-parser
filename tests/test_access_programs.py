@@ -4,6 +4,40 @@ from test_access_accounts import run_in_app
 
 
 class ProgramTests(unittest.TestCase):
+    def test_legacy_link_supersedes_a_previous_upload(self):
+        run_in_app("""
+from pathlib import Path
+from routers import programs_routes as p
+with client() as owner:
+    owner.post('/api/auth/setup',json=account('first')).raise_for_status()
+    p.LEGACY_DIR.mkdir()
+    old = p.LEGACY_DIR / 'item_old.txt'
+    old.write_bytes(b'previous upload')
+    link = 'https://example.org/current'
+    legacy = dict(id='item',name='Link',file_path=str(old),url=link)
+    invalid = dict(id='broken',name='Unavailable',url='not a URL')
+    p.save_json(p.DATA_FILE,[legacy,invalid])
+    def catalog():
+        return owner.get('/api/programs').json()['programs']
+    current, broken = catalog()
+    assert current['url'] == current['download_url'] == link and 'file_path' not in current
+    assert not broken['download_url']
+    assert owner.get('/api/programs/item/download').status_code == 404
+    assert owner.get('/static/programs/item_old.txt').status_code == 404
+    owner.post('/api/programs/item/track-download').raise_for_status()
+    assert catalog()[0]['download_count'] == 1
+    assert owner.put('/api/programs/broken', data=dict(name='Invalid',url='not a URL')).status_code == 400
+    owner.put('/api/programs/item',data=dict(name='Updated',url=link)).raise_for_status()
+    assert not p._load_programs()[0]['file_path']
+    assert old.read_bytes() == b'previous upload'
+    for url in [link, '/static/programs/other.txt', None, '   ']:
+        p.save_json(p.DATA_FILE,[dict(legacy,url=url)])
+        assert catalog()[0]['download_url'] == (link if url == link else '')
+        assert owner.get('/api/programs/item/download').status_code == 404
+        owner.delete('/api/programs/item').raise_for_status()
+        assert old.read_bytes() == b'previous upload'
+""")
+
     def test_empty_catalog_and_legacy_sample(self):
         run_in_app("""
 from routers import programs_routes as p
