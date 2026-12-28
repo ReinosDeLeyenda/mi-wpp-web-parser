@@ -38,7 +38,7 @@ def detect_expansion_and_patch(text: str) -> tuple[str, str]:
         return (forced_exp or exp), patch
 
     # 4. Build tras palabra clave
-    m_build = re.search(r"(?:build|version)[:\s=]+(?:[\d\.]+[\s\._-]+)?(\d{4,6})\b", text, re.IGNORECASE)
+    m_build = re.search(r"(?:build|version)[:\s=]+(?:\d[\d.]{0,31}[\s._-]+)?(\d{4,6})\b", text, re.IGNORECASE)
     if m_build:
         exp, patch = map_build_info(int(m_build.group(1)))
         return (forced_exp or exp), patch
@@ -53,13 +53,28 @@ def detect_expansion_and_patch(text: str) -> tuple[str, str]:
         return forced_exp, ""
     return "all", ""
 
+HEADER_CHARS = 128 * 1024
+
+
+def read_sniff_header(txt_path: str, lines: int) -> list[str]:
+    """Ignore oversized preambles. A partial line could truncate a build number."""
+    remaining, header = HEADER_CHARS, []
+    with open(txt_path, "r", encoding="utf-8-sig", errors="replace") as stream:
+        for _ in range(lines):
+            line = stream.readline(remaining + 1)
+            if not line or len(line) > remaining:
+                break
+            header.append(line)
+            remaining -= len(line)
+    return header
+
+
 def detect_expansion_from_header(txt_path: str, rel_name: str = "") -> tuple[str, str]:
     exp, patch = detect_expansion_and_patch(rel_name or os.path.basename(txt_path))
     if exp != "all":
         return exp, patch
     try:
-        with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
-            return detect_expansion_and_patch("".join(f.readline() for _ in range(50)))
+        return detect_expansion_and_patch("".join(read_sniff_header(txt_path, 50)))
     except Exception:
         return "all", ""
 

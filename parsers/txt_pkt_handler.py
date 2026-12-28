@@ -5,6 +5,7 @@ import re
 import os
 from fastapi import HTTPException
 from database import get_db, DB_WRITE_LOCK
+from parsers.versions import HEADER_CHARS, read_sniff_header
 
 IGNORED_OPCODES = {
     "SMSG_ON_MONSTER_MOVE", "SMSG_MOVE_UPDATE", "CMSG_MOVE_HEARTBEAT",
@@ -14,7 +15,7 @@ IGNORED_OPCODES = {
 }
 
 HEADER_REGEX = re.compile(
-    r"^(ServerToClient|ClientToServer):\s+(\S+)\s+\((0x[0-9A-Fa-f]+)\).*?Time:\s+([\d/:\.\s]+)\s+Number:\s+(\d+)"
+    r"^(ServerToClient|ClientToServer):\s+(\S+)\s+\((0x[0-9A-Fa-f]+)\).*?Time:\s+(\d[\d/:.\s]{0,63})\s+Number:\s+(\d{1,20})\b"
 )
 ENTITY_REGEX = re.compile(
     r"\b(Spell|Entry|Quest|Item|Map|Area|Creature|GameObject|LFGDungeon|Battleground|"
@@ -48,24 +49,15 @@ def record_wpp_stat(db_filename: str, status: str, error_msg: str = "", out_log:
 
 def _is_raw_hexdump(txt_path: str) -> bool:
     try:
-        with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
-            sample = "".join(f.readline() for _ in range(30))
-        return "| 00 01 02 03 04 05 06 07" in sample
+        return any("| 00 01 02 03 04 05 06 07" in line for line in read_sniff_header(txt_path, 30))
     except Exception:
         return False
 
 def is_valid_wpp_txt(txt_path: str) -> bool:
     try:
-        with open(txt_path, "r", encoding="utf-8", errors="replace") as f:
-            for _ in range(120):
-                line = f.readline()
-                if not line:
-                    break
-                if HEADER_REGEX.match(line):
-                    return True
+        return any(HEADER_REGEX.match(line) for line in read_sniff_header(txt_path, 120))
     except Exception:
-        pass
-    return False
+        return False
 
 def _run_wpp_safe(cmd, force_no_timeout: bool = False):
     pkt_f = cmd[-1]
@@ -146,7 +138,7 @@ def iter_packets_from_txt(txt_path: str):
         while line := f.readline(max_chars + 1):
             if len(line) > max_chars:
                 raise HTTPException(413, "Decoded line exceeds the packet limit.")
-            m = HEADER_REGEX.match(line)
+            m = HEADER_REGEX.match(line) if len(line) <= HEADER_CHARS else None
             if m:
                 length = 0
                 if cur:

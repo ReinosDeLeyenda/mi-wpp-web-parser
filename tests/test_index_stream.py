@@ -9,12 +9,28 @@ from fastapi import HTTPException
 
 import database
 import parser_engine as engine
-from parsers import sqlite_handler
+from parsers import sqlite_handler, txt_pkt_handler, versions
 from routers import search_routes
 import test_index_sources as fixtures
 
 
 class StreamTests(fixtures.IndexFixture):
+    def test_text_probes_have_a_size_limit_even_on_one_long_line(self):
+        source = self.root / "text.txt"
+        source.write_text("x" * (256 * 1024) + "\nBuild: 47720\n" + fixtures.packet_text("test")
+                          + "| 00 01 02 03 04 05 06 07", encoding="utf8")
+        self.assertFalse(txt_pkt_handler.is_valid_wpp_txt(source))
+        self.assertFalse(txt_pkt_handler._is_raw_hexdump(source))
+        self.assertEqual(versions.detect_expansion_from_header(source), ("all", ""))
+        source.write_text("Build: 47720", encoding="utf8")
+        with patch.object(versions, "HEADER_CHARS", len("Build: 4772")):
+            self.assertEqual(versions.detect_expansion_from_header(source), ("all", ""))
+        source.write_text("x\f" + fixtures.packet_text("test"), encoding="utf8")
+        self.assertFalse(txt_pkt_handler.is_valid_wpp_txt(source))
+        source.write_text(fixtures.packet_text("Build: 47720"), encoding="utf-8-sig")
+        self.assertTrue(txt_pkt_handler.is_valid_wpp_txt(source))
+        self.assertEqual(versions.detect_expansion_from_header(source), versions.map_build_info(47720))
+
     def test_reindex_invalidates_worker_cache(self):
         source = self.root / "text.txt"
         source.write_text(fixtures.packet_text("old", 100), encoding="utf8")
