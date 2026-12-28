@@ -11,11 +11,12 @@ test('English by default, translated controls, raw data preserved', () => {
     Node: {ELEMENT_NODE: 1, TEXT_NODE: 3}, window: {}, document: {documentElement: {}, body},
     MutationObserver: class { observe() {} }
   });
-  for (const file of ['i18n_dict.js', 'tools_i18n.js', 'i18n.js']) {
-    vm.runInContext(fs.readFileSync('static/' + file, 'utf8'), env);
+  for (const file of ['es.js', 'en.js', 'fr.js', 'core.js']) {
+    vm.runInContext(fs.readFileSync('static/i18n/' + file, 'utf8'), env);
   }
   const i18n = env.window.WPP_I18N;
   assert.equal(i18n.current, 'en');
+  assert.equal(i18n.t('ui.t0002'), 'Menu');
   const count = {nodeType: 3, data: i18n.t('{count} captures', {count: '1,234'}), parentElement: label.parentElement};
   body.childNodes.push(count);
   assert.equal(i18n.t('Base de datos completa'), 'Entire library');

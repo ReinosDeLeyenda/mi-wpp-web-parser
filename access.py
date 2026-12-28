@@ -158,7 +158,8 @@ async def access_guard(request: Request, call_next):
         # Old installations stored program binaries under a publicly mounted directory.
         parts = path.split("/")[2:]
         if ("\\" in path or ":" in path or any(p in {"", ".", ".."} for p in parts)
-                or (len(parts) > 1 and parts[0] != "ai_guess")):
+                or (len(parts) > 1 and (parts[0] not in {"ai_guess", "i18n", "modules"}
+                                         or not parts[-1].endswith(".js")))):
             return deny(404, "File not found.")
         return await call_next(request)
 

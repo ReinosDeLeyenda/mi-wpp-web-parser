@@ -16,7 +16,7 @@ function page(elements) {
     }
   });
   env.window = env;
-  vm.runInContext(source('app').match(/function esc\(value\) \{[^]*?\n\}/)[0], env);
+  vm.runInContext(source('modules/utils'), env);
   return env;
 }
 

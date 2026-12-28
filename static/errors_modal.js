@@ -633,7 +633,7 @@ window.loadBuildOpcodeExample = loadBuildOpcodeExample;
     overlay.style.display = visible ? 'flex' : 'none';
   };
 
-  // 1) Envolver directamente window.runSearch() de app.js
+  // 1) Envolver directamente window.runSearch() de explorer.js
   const hookRunSearch = () => {
     if (typeof window.runSearch === 'function' && !window.runSearch._wrappedSpinner) {
       const origRunSearch = window.runSearch;

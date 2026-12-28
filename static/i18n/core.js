@@ -1,5 +1,10 @@
 (() => {
   const languages = ['en', 'es', 'fr'];
+  // Keep upstream UI keys separate from the translated labels shown in the DOM.
+  const tables = {en: window.WPP_LANG_EN, es: window.WPP_LANG_ES, fr: window.WPP_LANG_FR};
+  window.WPP_LABELS = Object.entries(tables.en)
+    .filter(([key]) => !Object.hasOwn(tables.es, key))
+    .map(([es, en]) => [en, es, tables.fr[es]]);
   const labels = new Map();
   for (const row of window.WPP_LABELS) {
     for (const text of row) labels.set(text, row);
@@ -24,7 +29,9 @@
 
   function t(text, params = {}) {
     if (!text || typeof text !== 'string') return text;
-    const value = labels.get(text)?.[languages.indexOf(current)] || text;
+    const value = Object.hasOwn(tables.es, text)
+      ? tables[current][text] || tables.es[text]
+      : labels.get(text)?.[languages.indexOf(current)] || text;
     return value.replace(/\{(\w+)\}/g, (token, name) => Object.hasOwn(params, name) ? String(params[name]) : token);
   }
 

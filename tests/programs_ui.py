@@ -20,8 +20,8 @@ def check(page):
     page.goto("https://programs.test/search?view=programs")
     for sheet in ["portal.css", "styles.css"]:
         page.add_style_tag(path=STATIC / sheet)
-    for script in ["i18n_dict.js", "i18n.js"]:
-        page.add_script_tag(path=STATIC / script)
+    for script in ["es.js", "en.js", "fr.js", "core.js"]:
+        page.add_script_tag(path=STATIC / "i18n" / script)
     page.add_script_tag(content="""
         const translate = WPP_I18N.t;
         const byId = id => document.getElementById(id);

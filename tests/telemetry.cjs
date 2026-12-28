@@ -16,7 +16,9 @@ test('batch repairs use the visible rows, require confirmation and report partia
     }
   });
   env.window = env;
-  vm.runInContext(fs.readFileSync('static/telemetry.js', 'utf8'), env);
+  for (const file of ['gauges_and_shutdown', 'stats_cards', 'builds_table', 'dups_batch']) {
+    vm.runInContext(fs.readFileSync('static/modules/telemetry/' + file + '.js', 'utf8'), env);
+  }
   const reviewed = ['one.pkt', 'two.pkt'].map(rel_path => ({rel_path}));
   const button = {dataset: {}, closest: () => ({reviewed})};
   await env.runReviewed(button, 'quarantine');

@@ -33,6 +33,8 @@ def main():
         assert compose("exec", "-T", "web", "id", "-u") != "0"
         token = compose("exec", "-T", "web", "cat", token_path)
         with client() as web:
+            for module in ("i18n/core", "modules/explorer", "modules/telemetry/stats_cards"):
+                web.get(f"/static/{module}.js").raise_for_status()
             assert web.post("/api/auth/setup", json=owner).status_code == 403
             invalid = dict(owner, setup_token=token, password="short")
             assert web.post("/api/auth/setup", json=invalid).status_code == 400
