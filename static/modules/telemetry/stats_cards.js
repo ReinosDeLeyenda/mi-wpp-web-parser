@@ -305,11 +305,8 @@ function openTinyCapturesModal(list) {
       viewPktsBtn.textContent = translate('Ver paquetes');
       viewPktsBtn.onclick = () => {
         modal.style.display = 'none';
-        const fFile = document.getElementById('f-file');
-        if (fFile) {
-          fFile.value = relPath.split(' -> ')[0];
-          if (typeof switchView === 'function') switchView('search');
-          if (typeof runSearch === 'function') runSearch(true);
+        if (typeof window.openSniffPacketsByPath === 'function') {
+          window.openSniffPacketsByPath(relPath);
         }
       };
 

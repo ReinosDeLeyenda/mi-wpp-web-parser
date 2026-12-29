@@ -356,3 +356,57 @@ function syncSearchQueries(debounce = false) {
     else runSearch();
 }
 addSearchRow();
+
+window.openSniffPacketsByPath = async function(relPath) {
+  const clean = String(relPath || '').trim();
+  if (!clean) return;
+  if (new URLSearchParams(location.search).get('view')) {
+    location.assign('/search?file=' + encodeURIComponent(clean));
+    return;
+  }
+  const outer = clean.split(' -> ')[0];
+  const baseName = outer.split(/[\\/]/).pop();
+  const mExp = outer.match(/^(V\d+)[\\/]/i);
+  const expId = mExp ? mExp[1].toUpperCase() : '';
+
+  try {
+    const tryExps = expId ? [expId, ''] : [''];
+    let match = null;
+    for (const ex of tryExps) {
+      const params = new URLSearchParams({ expansion: ex, patch: '', opcode: '', search: '', direction: '' });
+      const data = await api('/api/search-files?' + params.toString());
+      const files = data.files || [];
+      match = files.find(f =>
+        f.filename === clean ||
+        f.filename === outer ||
+        f.filename.endsWith('\\' + baseName) ||
+        f.filename.endsWith('/' + baseName) ||
+        f.filename.includes(baseName)
+      );
+      if (match) break;
+    }
+    if (!match) {
+      if (typeof showToast === 'function') showToast('Archivo no encontrado en el índice de paquetes.', 'error');
+      return;
+    }
+    selectedExpansion = match.expansion || expId || 'V9';
+    selectedPatch = '';
+    selectedFileId = match.id;
+    selectedFileName = match.filename;
+    byId('search-panel')?.classList.remove('hidden');
+    byId('home-view').classList.add('hidden');
+    byId('explorer-view').classList.remove('hidden');
+    byId('btn-back-home').hidden = false;
+    byId('current-exp-badge').textContent = selectedExpansion;
+    await runSearch(0);
+  } catch (err) {
+    if (typeof showToast === 'function') showToast(err.message, 'error');
+  }
+};
+
+window.addEventListener('DOMContentLoaded', () => {
+  const targetFile = new URLSearchParams(location.search).get('file');
+  if (targetFile) {
+    setTimeout(() => window.openSniffPacketsByPath(targetFile), 120);
+  }
+});

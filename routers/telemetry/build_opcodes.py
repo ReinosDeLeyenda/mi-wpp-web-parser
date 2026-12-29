@@ -864,3 +864,136 @@ def move_sniff_file(req: MoveSniffReq):
     from routers.telemetry import _library_stats
     _library_stats.cache_clear()
     return {"status": "moved", "new_rel_path": new_posix}
+
+
+def _guess_exp_from_build(build_num: int, hint_text: str = "") -> str:
+    import re
+    m_ver = re.search(r"(?:^|[^0-9a-zA-Z])V?([1-9]|1[0-2])[._]([0-9]{1,2})[._][0-9]+", hint_text, re.IGNORECASE)
+    if m_ver:
+        return f"V{m_ver.group(1)}"
+    m_root = re.match(r"^(V(?:[1-9]|1[0-2]))(?:[/\\]|$)", hint_text.strip(), re.IGNORECASE)
+    if m_root:
+        return m_root.group(1).upper()
+
+    classic_v1 = {31687, 31727, 31830, 31882, 32089, 32790, 32887, 33526, 33598, 33645, 33728, 33920, 34219,
+                  35186, 35395, 35753, 36035, 36325, 36714, 37497, 44730, 44834, 44908, 45437, 46575, 48611,
+                  52129, 52188, 54332, 54649, 55002, 55140, 55639, 56857, 57134, 57716, 57807, 57917, 57979,
+                  58555, 58844, 58866, 58912, 59185, 59415, 70790, 70840, 70862, 70888, 70938, 70959, 71037, 71139, 71309}
+    classic_v2 = {40011, 40120, 40203, 40593, 40617, 40725, 40892, 41446, 41510, 41812, 42010, 42083, 42328,
+                  42598, 42873, 42917, 42940, 43400, 43638, 43861, 44061, 44171, 44232, 44325, 44400, 44833, 69110}
+    classic_v3 = {35854, 45327, 45338, 45435, 45506, 45572, 45613, 45704, 45745, 45770, 45772, 45854, 45942,
+                  46158, 46182, 46248, 46368, 46779, 46902, 47168, 47612, 47631, 47720, 47800, 47966, 48019,
+                  48120, 48340, 48503, 48632, 49345, 49822, 49936, 49890, 50000, 50063, 50129, 50172, 50250,
+                  50375, 50438, 50664, 51739, 51943, 52237, 52393, 52607, 52649, 52808, 53622, 53788, 54261}
+    classic_v4 = {54481, 54525, 54558, 54647, 54670, 54737, 54851, 54901, 55006, 55056, 55141, 55262, 55460,
+                  55639, 56014, 56489, 56713, 57564, 57916, 58158, 58558, 59069, 59185, 59297, 59346, 59734,
+                  59962, 60142}
+    classic_v5 = {66565, 66839, 67158, 67509, 68317}
+
+    if build_num in classic_v1: return "V1"
+    if build_num in classic_v2: return "V2"
+    if build_num in classic_v3: return "V3"
+    if build_num in classic_v4: return "V4"
+    if build_num in classic_v5: return "V5"
+
+    if build_num <= 6141: return "V1"
+    if build_num <= 8606: return "V2"
+    if build_num <= 12340: return "V3"
+    if build_num <= 15595: return "V4"
+    if build_num <= 18414: return "V5"
+    if build_num <= 21742: return "V6"
+    if build_num <= 26972: return "V7"
+    if build_num <= 35662: return "V8"
+    if build_num <= 45745: return "V9"
+    if build_num <= 55000: return "V10"
+    if build_num <= 64999: return "V11"
+    return "V12"
+
+class AutoSortReq(BaseModel):
+    subpath: str = ""
+    dry_run: bool = False
+
+@build_opcodes_router.post("/api/auto-sort-unparsed")
+def auto_sort_unparsed_sniffs(req: AutoSortReq):
+    import re
+    from database import load_config
+    from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS
+
+    cfg = load_config()
+    sdir = cfg.get("sniffs_dir") or ""
+    if not sdir or not os.path.isdir(sdir):
+        raise HTTPException(400, "Sniffs directory is not configured.")
+
+    scan_root = within_root(sdir, req.subpath.strip().lstrip("/\\")) if req.subpath.strip() else os.path.abspath(sdir)
+    if not os.path.isdir(scan_root):
+        raise HTTPException(404, "Target folder not found.")
+
+    build_to_dir = {}
+    for root, dirs, _ in os.walk(sdir):
+        dirs[:] = [d for d in dirs if d != ".wpp-quarantine"]
+        rel_d = os.path.relpath(root, sdir).replace("\\", "/")
+        if rel_d == ".":
+            continue
+        m_dir = re.search(r"(?:^|[^0-9])([1-9][0-9]{3,5})(?:[^0-9]|$)", os.path.basename(rel_d))
+        if m_dir:
+            build_to_dir.setdefault(m_dir.group(1), rel_d)
+
+    valid_exts = tuple(SNIFF_EXTS) + tuple(ARCHIVE_EXTS)
+    moved = []
+    skipped = []
+
+    with closing(get_db()) as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS file_build_cache (filename TEXT PRIMARY KEY, build TEXT)")
+        for root, dirs, files in os.walk(scan_root):
+            dirs[:] = [d for d in dirs if d != ".wpp-quarantine"]
+            for fn in sorted(files):
+                if not fn.lower().endswith(valid_exts):
+                    continue
+                full_p = os.path.join(root, fn)
+                rel_p = os.path.relpath(full_p, sdir)
+                parent_rel = os.path.dirname(rel_p).replace("\\", "/")
+                if re.search(r"(?:^|[^0-9])([1-9][0-9]{3,5})(?:[^0-9]|$)", parent_rel):
+                    continue
+
+                detected = _resolve_real_build(sdir, rel_p, conn)
+                if not detected or detected == "CORRUPT" or not detected.isdigit():
+                    skipped.append({"rel_path": rel_p.replace("\\", "/"), "reason": detected or "Build no detectada"})
+                    continue
+
+                target_sub = build_to_dir.get(detected)
+                if not target_sub:
+                    exp_folder = _guess_exp_from_build(int(detected), rel_p)
+                    target_sub = f"{exp_folder}/{exp_folder}_build_{detected}"
+                    build_to_dir[detected] = target_sub
+
+                dest_dir = within_root(sdir, target_sub)
+                dst = os.path.join(dest_dir, fn)
+                if os.path.abspath(full_p) == os.path.abspath(dst):
+                    continue
+                if os.path.exists(dst):
+                    skipped.append({"rel_path": rel_p.replace("\\", "/"), "reason": f"Ya existe en {target_sub}"})
+                    continue
+
+                if not req.dry_run:
+                    os.makedirs(dest_dir, exist_ok=True)
+                    shutil.move(full_p, dst)
+                    new_rel = os.path.relpath(dst, sdir)
+                    with conn:
+                        for old_k, new_k in ((rel_p.replace("/", "\\"), new_rel.replace("/", "\\")), (rel_p.replace("\\", "/"), new_rel.replace("\\", "/"))):
+                            conn.execute("UPDATE parse_stats SET filename = ? WHERE filename = ?", (new_k, old_k))
+                            conn.execute("UPDATE parse_stats SET filename = REPLACE(filename, ?, ?) WHERE filename LIKE ?", (old_k + " -> ", new_k + " -> ", old_k + " -> %"))
+                            conn.execute("UPDATE sniff_files SET filename = ? WHERE filename = ?", (new_k, old_k))
+                            conn.execute("UPDATE sniff_files SET filename = REPLACE(filename, ?, ?) WHERE filename LIKE ?", (old_k + " -> ", new_k + " -> ", old_k + " -> %"))
+                        conn.execute("DELETE FROM file_build_cache WHERE filename = ?", (rel_p,))
+
+                moved.append({
+                    "from": rel_p.replace("\\", "/"),
+                    "to": f"{target_sub}/{fn}",
+                    "build": detected
+                })
+
+    if moved and not req.dry_run:
+        from routers.telemetry import _library_stats
+        _library_stats.cache_clear()
+
+    return {"moved_count": len(moved), "skipped_count": len(skipped), "moved": moved[:200], "skipped": skipped[:100]}

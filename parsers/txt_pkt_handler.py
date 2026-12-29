@@ -149,9 +149,11 @@ def iter_packets_from_txt(txt_path: str):
                 else:
                     cur, lines = {"id": int(pnum), "packet_number": int(pnum), "direction": pdir, "opcode": pop, "opcode_hex": phex, "timestamp": pts.strip()}, []
             elif cur is not None:
-                length += len(line)
-                if length > max_chars:
-                    raise HTTPException(413, "Decoded text packet exceeds the size limit.")
-                lines.append(line.rstrip())
+                if length <= max_chars:
+                    length += len(line)
+                    if length > max_chars:
+                        lines.append(f"... [Truncado: el paquete supera el límite de {max_chars // (1024 * 1024)} MB] ...")
+                    else:
+                        lines.append(line.rstrip())
         if cur:
             yield {**cur, "payload": "\n".join(lines).strip()}
