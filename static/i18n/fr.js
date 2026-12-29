@@ -1,4 +1,10 @@
 window.WPP_LANG_FR = {
+  "Waypoints y Esquema de Ruta": "Waypoints et Schéma de Trajet",
+  "Buscador de Waypoints y Esquema de Ruta": "Recherche de Waypoints et Schéma de Trajet",
+  "Extrayendo puntos de movimiento de la captura...": "Extraction des points de passage de la capture...",
+  "No se encontraron rutas con múltiples waypoints en esta captura.": "Aucun trajet avec plusieurs waypoints trouvé dans cette capture.",
+  "Copiar SQL": "Copier SQL",
+  "Copiar C#": "Copier C#",
   "Filtrar captura por este elemento": "Filtrer la capture par cet élément",
   "Cargando resumen de la captura...": "Chargement du résumé de la capture...",
   "Resumen de la captura": "Résumé de la capture",

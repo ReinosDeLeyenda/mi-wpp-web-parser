@@ -545,3 +545,71 @@ def get_capture_summary(file_id: int):
             "quests": _fmt(quests_c, 5),
             "objects": _fmt(objects_c, 5),
         }
+
+
+@router.get("/api/capture-waypoints")
+def get_capture_waypoints(file_id: int = Query(..., gt=0)):
+    import math
+    movers = {}
+    coord_re = re.compile(
+        r"(?:Points|Position|Destination|Spline|Waypoints?)[^\r\n]*?X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)",
+        re.IGNORECASE
+    )
+    guid_re = re.compile(r"(?:MoverGUID|UnitGUID|GUID|Full):\s*(0x[0-9A-Fa-f]{8,32})(?:[^\r\n]*?Entry:\s*(\d+))?", re.IGNORECASE)
+    entry_re = re.compile(r"\bEntry:\s*(\d+)\b")
+
+    for pkt in iter_packets_on_demand(int(file_id)):
+        op = pkt.get("opcode") or ""
+        body = pkt.get("payload") or ""
+        if "MOVE" not in op and "SPLINE" not in op and "Points:" not in body and "Destination:" not in body:
+            continue
+
+        m_g = guid_re.search(body)
+        guid = m_g.group(1) if m_g else ""
+        entry = (m_g.group(2) if (m_g and m_g.group(2)) else "") or (entry_re.search(body).group(1) if entry_re.search(body) else "")
+        key = f"Entry {entry} ({guid[-8:]})" if (entry and guid) else (f"Entry {entry}" if entry else (guid or "Unknown Mover"))
+        if key == "Unknown Mover":
+            continue
+
+        pts = coord_re.findall(body)
+        if not pts:
+            continue
+
+        rec = movers.setdefault(key, {"key": key, "entry": entry, "guid": guid, "points": []})
+        for xs, ys, zs in pts:
+            x, y, z = round(float(xs), 3), round(float(ys), 3), round(float(zs), 3)
+            if rec["points"]:
+                lx, ly, lz = rec["points"][-1]["x"], rec["points"][-1]["y"], rec["points"][-1]["z"]
+                if abs(x - lx) < 0.05 and abs(y - ly) < 0.05 and abs(z - lz) < 0.05:
+                    continue
+            rec["points"].append({
+                "x": x,
+                "y": y,
+                "z": z,
+                "pkt": pkt.get("packet_number"),
+                "op": op,
+                "ts": pkt.get("timestamp") or ""
+            })
+
+    result = []
+    for rec in movers.values():
+        pts = rec["points"]
+        if len(pts) < 2:
+            continue
+        dist = 0.0
+        for i in range(1, len(pts)):
+            dx = pts[i]["x"] - pts[i - 1]["x"]
+            dy = pts[i]["y"] - pts[i - 1]["y"]
+            dz = pts[i]["z"] - pts[i - 1]["z"]
+            dist += math.sqrt(dx * dx + dy * dy + dz * dz)
+        result.append({
+            "key": rec["key"],
+            "entry": rec["entry"],
+            "guid": rec["guid"],
+            "count": len(pts),
+            "distance": round(dist, 2),
+            "points": pts[:1000]
+        })
+
+    result.sort(key=lambda r: r["count"], reverse=True)
+    return {"file_id": file_id, "movers": result[:100]}

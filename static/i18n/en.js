@@ -1,4 +1,10 @@
 window.WPP_LANG_EN = {
+  "Waypoints y Esquema de Ruta": "Waypoints & Path Schema",
+  "Buscador de Waypoints y Esquema de Ruta": "Waypoint Finder & Path Schema",
+  "Extrayendo puntos de movimiento de la captura...": "Extracting movement waypoints from capture...",
+  "No se encontraron rutas con múltiples waypoints en esta captura.": "No multi-waypoint paths found in this capture.",
+  "Copiar SQL": "Copy SQL",
+  "Copiar C#": "Copy C#",
   "Filtrar captura por este elemento": "Filter capture by this entity",
   "Cargando resumen de la captura...": "Loading capture summary...",
   "Resumen de la captura": "Capture summary",
