@@ -221,8 +221,12 @@ function nextPage() { runSearch(currentOffset + limit); }
 
 function formatPayloadWithWowhead(raw) {
     const paths = {spellid:'spell', spell:'spell', gameobject:'object', creature:'npc', questid:'quest', quest:'quest', itemid:'item', item:'item'};
-    return esc(raw).replace(/\b(SpellID|Spell|GameObject|Creature|QuestID|Quest|ItemID|Item)\b([:\s=]+)(\d{1,8})\b/gi,
+    let html = esc(raw).replace(/\b(SpellID|Spell|GameObject|Creature|QuestID|Quest|ItemID|Item)\b([:\s=]+)(\d{1,8})\b/gi,
         (original, type, sep, id) => !Number(id) ? original : `${type}${sep}<a href="https://www.wowhead.com/${paths[type.toLowerCase()]}=${id}" target="_blank" rel="noopener noreferrer">${id}</a>`);
+    if (typeof window.highlightGuidsInHtml === 'function') {
+        html = window.highlightGuidsInHtml(html);
+    }
+    return html;
 }
 
 async function copySinglePacket(button) {
