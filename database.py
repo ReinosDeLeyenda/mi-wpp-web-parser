@@ -16,6 +16,9 @@ def get_db():
     conn = sqlite3.connect(DB_PATH, timeout=60.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA cache_size=-262144")
+    conn.execute("PRAGMA mmap_size=2147483648")
+    conn.execute("PRAGMA temp_store=MEMORY")
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='remove_packet_payloads'").fetchone():
         return conn
     conn.executescript('''

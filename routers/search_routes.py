@@ -116,27 +116,50 @@ def _matching_files(conn, expansion, patch, opcode, search, direction):
         conn.create_function("matches_payload", 1, lambda text: match_boolean_text(search, text))
         filters.append("matches_payload(x.payload)")
     else:
+        has_op_filter = bool(opcode.strip() or direction.strip())
         source = "file_opcodes"
         count = "NULL" if groups else "SUM(x.pkt_count)"
         if groups:
-            # Lightweight indexes identify files only. The view verifies matches packet by packet.
             conn.create_function("matches_entity", 2, _matches_term)
+            def _fast_entity_clause(term, negate):
+                m = re.match(r"^([a-z]+)(?:id)?\s*:\s*(\d+)$", term.strip().lower())
+                if m:
+                    k, val = m.groups()
+                    val = val.lstrip("0") or "0"
+                    aliases = ("unit", "entry", "npc", "creature") if k in ("unit", "entry", "npc", "creature") else (k,)
+                    cands = []
+                    for a in aliases:
+                        for prefix_case in (a, a.capitalize(), a.upper()):
+                            cands.extend([f"{prefix_case}:{val}", f"{prefix_case}id:{val}", f"{prefix_case}ID:{val}", f"{prefix_case}: {val}", f"{prefix_case}={val}"])
+                    ph = ",".join("?" for _ in cands)
+                    prefix = "NOT " if negate else ""
+                    return f"{prefix}f.id IN (SELECT e.file_id FROM file_entities e WHERE e.entity IN ({ph}))", cands
+                prefix = "NOT " if negate else ""
+                return f"{prefix}EXISTS (SELECT 1 FROM file_entities e WHERE e.file_id=f.id AND matches_entity(?, e.entity))", [term]
+
             conditions = []
             for group in groups:
                 parts = []
                 for term, negate in group:
-                    parts.append(("NOT " if negate else "") +
-                                 "EXISTS (SELECT 1 FROM file_entities e WHERE e.file_id=f.id AND matches_entity(?, e.entity))")
-                    params.append(term)
+                    sql_part, p_list = _fast_entity_clause(term, negate)
+                    parts.append(sql_part)
+                    params.extend(p_list)
                 conditions.append(" AND ".join(parts))
             filters.append("(" + " OR ".join(conditions) + ")")
 
     where = " AND ".join(filters) or "1"
-    rows = conn.execute(f"""
-        SELECT f.id, f.filename, f.expansion, f.patch, f.parsed_at, {count} AS match_count
-        FROM sniff_files f JOIN {source} x ON x.file_id=f.id
-        WHERE {where} GROUP BY f.id ORDER BY f.filename
-    """, params)
+    if not (full_text and groups) and groups and not (opcode.strip() or direction.strip()):
+        rows = conn.execute(f"""
+            SELECT f.id, f.filename, f.expansion, f.patch, f.parsed_at, NULL AS match_count
+            FROM sniff_files f
+            WHERE {where} ORDER BY f.filename
+        """, params)
+    else:
+        rows = conn.execute(f"""
+            SELECT f.id, f.filename, f.expansion, f.patch, f.parsed_at, {count} AS match_count
+            FROM sniff_files f JOIN {source} x ON x.file_id=f.id
+            WHERE {where} GROUP BY f.id ORDER BY f.filename
+        """, params)
     return rows, {"filtered": filtered, "full_text_index": full_text, "unindexed_count": unindexed}
 
 
