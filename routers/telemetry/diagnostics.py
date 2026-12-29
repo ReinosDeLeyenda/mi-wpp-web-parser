@@ -279,6 +279,7 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
 class DeleteErrorSniffReq(BaseModel):
     rel_path: str
     delete_disk: bool = False
+    force: bool = False
 
 @diagnostics_router.post("/api/delete-error-sniff")
 @library_change()
@@ -303,7 +304,7 @@ def delete_error_sniff(req: DeleteErrorSniffReq):
             if not req.delete_disk:
                 return {"status": "deleted", "deleted_rows": 0, "quarantined": None}
             raise HTTPException(409, "This error is no longer current.")
-        if req.delete_disk and any(r["status"] == "ok" for r in rows):
+        if req.delete_disk and not req.force and any(r["status"] == "ok" for r in rows):
             raise HTTPException(409, "This error is no longer current.")
         quarantined_id = None
         if req.delete_disk:

@@ -414,3 +414,109 @@ window.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => window.openSniffPacketsByPath(targetFile), 120);
   }
 });
+
+(function initSmallCaptureToolbar() {
+  let tinyFilesCache = null;
+
+  async function getTinyFilesList(force = false) {
+    if (tinyFilesCache && !force) return tinyFilesCache;
+    try {
+      const res = await fetch('/api/system-stats');
+      if (!res.ok) return [];
+      const data = await res.json();
+      const raw = data.packet_stats?.tiny_list || [];
+      tinyFilesCache = raw.map(entry => {
+        const m = String(entry || '').match(/^\[(\d+)\s*pkts?\]\s*(.+)$/i);
+        return m ? m[2].trim() : String(entry || '').trim();
+      }).filter(Boolean);
+    } catch (_) {
+      tinyFilesCache = [];
+    }
+    return tinyFilesCache;
+  }
+
+  async function refreshSmallCaptureBar() {
+    const titleEl = document.getElementById('selected-file-title');
+    if (!titleEl || !selectedFileName) return;
+    const headerRow = titleEl.parentElement;
+    if (!headerRow) return;
+
+    let bar = document.getElementById('small-capture-nav-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'small-capture-nav-bar';
+      bar.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto;';
+      const actionsBox = headerRow.querySelector('.actions-group, div') || headerRow;
+      actionsBox.prepend(bar);
+    }
+
+    const list = await getTinyFilesList(false);
+    const curNorm = selectedFileName.replace(/\\/g, '/');
+    const curOuter = curNorm.split(' -> ')[0];
+    const idx = list.findIndex(f => { const fn = f.replace(/\\/g, '/'); return fn === curNorm || fn.split(' -> ')[0] === curOuter; });
+
+    const prevPath = idx > 0 ? list[idx - 1] : '';
+    const nextPath = (idx >= 0 && idx + 1 < list.length) ? list[idx + 1] : '';
+
+    bar.innerHTML = '';
+
+    if (idx >= 0) {
+      const prevBtn = document.createElement('button');
+      prevBtn.type = 'button';
+      prevBtn.className = 'secondary';
+      prevBtn.textContent = '◀ Prev capture';
+      prevBtn.disabled = !prevPath;
+      prevBtn.onclick = () => prevPath && window.openSniffPacketsByPath(prevPath);
+
+      const counter = document.createElement('span');
+      counter.style.cssText = 'font-size:12px;color:#8b949e;padding:0 4px;font-family:monospace;';
+      counter.textContent = `Small ${idx + 1}/${list.length}`;
+
+      const nextBtn = document.createElement('button');
+      nextBtn.type = 'button';
+      nextBtn.className = 'secondary';
+      nextBtn.textContent = 'Next capture ▶';
+      nextBtn.disabled = !nextPath;
+      nextBtn.onclick = () => nextPath && window.openSniffPacketsByPath(nextPath);
+
+      bar.append(prevBtn, counter, nextBtn);
+    }
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'secondary';
+    delBtn.style.cssText = 'border-color:#f85149;color:#f85149;';
+    delBtn.textContent = 'Delete file';
+    delBtn.onclick = async () => {
+      if (!confirm(`Quarantine file and remove from index?\n\n${selectedFileName}`)) return;
+      delBtn.disabled = true;
+      try {
+        const res = await fetch('/api/delete-error-sniff', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ rel_path: selectedFileName, delete_disk: true, force: true })
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || 'Delete failed');
+        if (typeof showToast === 'function') showToast('File quarantined and removed from index.', 'success');
+        const updated = await getTinyFilesList(true);
+        const jumpTo = nextPath || prevPath || updated[0] || '';
+        if (jumpTo) {
+          window.openSniffPacketsByPath(jumpTo);
+        } else {
+          backToFilesList();
+        }
+      } catch (err) {
+        if (typeof showToast === 'function') showToast(err.message, 'error');
+        delBtn.disabled = false;
+      }
+    };
+    bar.append(delBtn);
+  }
+
+  const origLoadPackets = loadPackets;
+  loadPackets = async function(offset, signal) {
+    await origLoadPackets(offset, signal);
+    if (!signal?.aborted) refreshSmallCaptureBar();
+  };
+})();
