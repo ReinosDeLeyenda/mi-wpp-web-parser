@@ -1,4 +1,4 @@
-﻿"""Server-side access policy for the local, private and public deployments."""
+"""Server-side access policy for the local, private and public deployments."""
 
 import ipaddress
 import math
@@ -154,12 +154,14 @@ async def access_guard(request: Request, call_next):
     if banned:
         return deny(403, "Access denied.")
     path = request.url.path
-    if path.startswith(("/static/", "/logos/")):
+    if path.startswith(("/static/", "/static/maps/", "/logos/")):
         # Old installations stored program binaries under a publicly mounted directory.
         parts = path.split("/")[2:]
         if ("\\" in path or ":" in path or any(p in {"", ".", ".."} for p in parts)
-                or (len(parts) > 1 and (parts[0] not in {"ai_guess", "i18n", "modules"}
-                                         or not parts[-1].endswith(".js")))):
+                or (len(parts) > 1 and not (
+                    (parts[0] in {"ai_guess", "i18n", "modules"} and parts[-1].endswith(".js"))
+                    or (parts[0] == "maps" and parts[-1].lower().endswith((".png", ".jpg", ".jpeg", ".webp")))
+                ))):
             return deny(404, "File not found.")
         return await call_next(request)
 

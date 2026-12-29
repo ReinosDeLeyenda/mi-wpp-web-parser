@@ -1,4 +1,4 @@
-(function initImportAutoSort() {
+﻿(function initImportAutoSort() {
   function mountAutoSortCard() {
     const importPanel = document.getElementById('import-panel');
     if (!importPanel || document.getElementById('import-autosort-box')) return;
@@ -38,7 +38,7 @@
       previewBtn.disabled = true;
       applyBtn.disabled = true;
       resultsEl.style.display = 'block';
-      resultsEl.innerHTML = `<div style="color:#8b949e;font-size:12.5px;">${dryRun ? translate('Analizando cabeceras PKT...') : translate('Moviendo archivos y actualizando índice SQLite...')))}</div>`;
+      resultsEl.innerHTML = `<div style="color:#8b949e;font-size:12.5px;">${dryRun ? translate('Analizando cabeceras PKT...') : translate('Moviendo archivos y actualizando índice SQLite...')}</div>`;
 
       try {
         const res = await fetch('/api/auto-sort-unparsed', {
@@ -89,7 +89,7 @@
 
     previewBtn.onclick = () => runAutoSort(true);
     applyBtn.onclick = () => {
-      if (confirm(translate('¿Mover los archivos detectados a sus carpetas de expansión/build y actualizar la base de datos?'))) {
+      if (confirm('¿Mover los archivos detectados a sus carpetas de expansión/build y actualizar la base de datos?')) {
         runAutoSort(false);
       }
     };

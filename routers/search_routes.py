@@ -533,7 +533,7 @@ def get_capture_summary(file_id: int):
                     break
             return out
 
-        gossip_pkts = sum(int(r["pkt_count"] or 0) for r in op_rows if "GOSSIP_MESSAGE" in (r["opcode"] or "").upper())
+        gossip_pkts = sum(int(r["pkt_count"] or 0) for r in op_rows if any(k in (r["opcode"] or "").upper() for k in ("GOSSIP_MESSAGE", "SHOW_TAXI_NODES")))
         if gossip_pkts == 0:
             g_ent = conn.execute("SELECT COUNT(*) AS c FROM file_entities WHERE file_id = ? AND entity LIKE 'Gossip:%'", (file_id,)).fetchone()
             gossip_pkts = int(g_ent["c"] or 0) if g_ent else 0
@@ -720,7 +720,35 @@ def get_capture_gossip(file_id: int = Query(..., gt=0)):
             if spells: _attach_outcome(npc_e, {"type": "trainer", "pkt": pkt_num, "npc_entry": npc_e, "spells": spells[:120]})
         elif "SHOW_TAXI_NODES" in op and op.startswith("SMSG"):
             m_ent = entry_re.search(body)
-            _attach_outcome(m_ent.group(1) if m_ent else "0", {"type": "taxi", "pkt": pkt_num})
+            npc_e = m_ent.group(1) if m_ent else "0"
+            m_cur = re.search(r"\bNode\s*ID\s*:\s*(\d+)", body, re.IGNORECASE)
+            cur_node = int(m_cur.group(1)) if m_cur else 0
+            unlocked = []
+            for m_nm in re.finditer(r"^\[(\d+)\]\s*(?:NodeMask|CanLandNodes|Nodes)\s*:\s*(\d+)", body, re.MULTILINE | re.IGNORECASE):
+                idx_w = int(m_nm.group(1))
+                mask_val = int(m_nm.group(2))
+                bits = 64 if mask_val > 0xFFFFFFFF else (32 if mask_val > 0xFF else 8)
+                for b in range(bits):
+                    if (mask_val >> b) & 1:
+                        unlocked.append(idx_w * bits + b + 1)
+            taxi_obj = {
+                "type": "taxi",
+                "pkt": pkt_num,
+                "npc_entry": npc_e,
+                "current_node": cur_node,
+                "unlocked_nodes": unlocked[:500],
+            }
+            _attach_outcome(npc_e, taxi_obj)
+            if npc_e not in active_menu_by_npc:
+                menus.append({
+                    "pkt": pkt_num,
+                    "npc_entry": npc_e,
+                    "menu_id": "0",
+                    "text_id": "0",
+                    "greeting": f"Flight Master (Current Taxi Node #{cur_node} · {len(unlocked)} unlocked nodes)",
+                    "options": [{"index": 0, "icon": "2", "text": "Show me where I can fly.", "box_text": "", "box_money": 0, "clicked": True, "outcome": taxi_obj}],
+                    "quests": [],
+                })
         elif "GOSSIP_MESSAGE" in op:
             m_ent, m_menu, m_tid = entry_re.search(body), menu_re.search(body), text_id_re.search(body)
             npc_entry, menu_id, text_id = (m_ent.group(1) if m_ent else "0"), (m_menu.group(1) if m_menu else "0"), (m_tid.group(1) if m_tid else "0")
