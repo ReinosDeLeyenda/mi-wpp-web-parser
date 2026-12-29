@@ -21,7 +21,14 @@ from parsers.txt_pkt_handler import IGNORED_OPCODES, ENTITY_REGEX, is_valid_wpp_
 
 ON_DEMAND_CACHE = {}
 _CACHE_LOCK = threading.Lock()
-_CACHE_BYTES = 64 * 1024 * 1024
+_CACHE_BYTES = 2048 * 1024 * 1024
+
+def release_on_demand_cache(file_id: int | None = None):
+    with _CACHE_LOCK:
+        if file_id is None:
+            ON_DEMAND_CACHE.clear()
+        else:
+            ON_DEMAND_CACHE.pop(int(file_id), None)
 PARSE_PROGRESS = {"active": False, "current": 0, "total": 0, "sub_pct": 0.0, "current_file": "", "packets": 0}
 
 def _commit_parsed_data(conn, db_filename, version, counts, entities, first, last, full_text, source, before):

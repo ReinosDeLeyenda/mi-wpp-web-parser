@@ -124,7 +124,18 @@ async function runSearch(offset = 0) {
     }
 }
 
+function releaseActiveCaptureCache(fid) {
+    if (!fid) return;
+    const url = '/api/release-capture?file_id=' + encodeURIComponent(fid);
+    if (navigator.sendBeacon) navigator.sendBeacon(url, '');
+    else fetch(url, { method: 'POST', keepalive: true }).catch(() => {});
+}
+window.addEventListener('beforeunload', () => {
+    if (typeof selectedFileId !== 'undefined' && selectedFileId) releaseActiveCaptureCache(selectedFileId);
+});
+
 function backToFilesList() {
+    releaseActiveCaptureCache(selectedFileId);
     selectedFileId = selectedFileName = '';
     runSearch();
 }

@@ -854,3 +854,9 @@ def get_capture_gossip(file_id: int = Query(..., gt=0)):
         else:
             m["seen_count"] = 1; by_sig[sig] = m; deduped.append(m)
     return {"file_id": file_id, "menus": deduped[:150]}
+
+@router.post("/api/release-capture")
+def release_capture_cache(file_id: int | None = Query(None)):
+    from parser_engine import release_on_demand_cache
+    release_on_demand_cache(file_id)
+    return {"ok": True, "released": file_id}
