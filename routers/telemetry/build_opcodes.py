@@ -997,3 +997,72 @@ def auto_sort_unparsed_sniffs(req: AutoSortReq):
         _library_stats.cache_clear()
 
     return {"moved_count": len(moved), "skipped_count": len(skipped), "moved": moved[:200], "skipped": skipped[:100]}
+
+
+@build_opcodes_router.get("/api/compare-builds")
+def compare_build_opcodes(build_a: str, build_b: str, refresh: bool = False):
+    ba = build_a.strip()
+    bb = build_b.strip()
+    if not ba or not bb:
+        raise HTTPException(400, "Both build_a and build_b are required.")
+
+    res_a = _analyze_build_opcodes_and_examples(ba, force_refresh=refresh)
+    res_b = _analyze_build_opcodes_and_examples(bb, force_refresh=refresh)
+
+    map_a = {item["opcode"]: item for item in (res_a.get("opcodes") or []) if item.get("opcode")}
+    map_b = {item["opcode"]: item for item in (res_b.get("opcodes") or []) if item.get("opcode")}
+    all_ops = sorted(set(map_a.keys()) | set(map_b.keys()))
+
+    def _status_of(it):
+        if not it:
+            return "missing"
+        if (it.get("errors") or 0) > 0:
+            return "errors"
+        if (it.get("no_struct") or 0) > 0:
+            return "no_struct"
+        if (it.get("skipped") or 0) > 0 and (it.get("ok") or 0) == 0:
+            return "skipped"
+        return "ok"
+
+    diffs = []
+    counts = {"fixed": 0, "regressed": 0, "added": 0, "removed": 0, "hex_changed": 0, "unchanged": 0}
+
+    for op in all_ops:
+        a = map_a.get(op)
+        b = map_b.get(op)
+        st_a = _status_of(a)
+        st_b = _status_of(b)
+        hex_a = (a.get("hex") or a.get("opcode_hex") or "") if a else ""
+        hex_b = (b.get("hex") or b.get("opcode_hex") or "") if b else ""
+
+        if not a and b:
+            kind = "added"
+        elif a and not b:
+            kind = "removed"
+        elif st_a in ("errors", "no_struct") and st_b == "ok":
+            kind = "fixed"
+        elif st_a == "ok" and st_b in ("errors", "no_struct"):
+            kind = "regressed"
+        elif hex_a and hex_b and hex_a.lower() != hex_b.lower():
+            kind = "hex_changed"
+        else:
+            kind = "unchanged"
+
+        counts[kind] += 1
+        diffs.append({
+            "opcode": op,
+            "kind": kind,
+            "hex_a": hex_a,
+            "hex_b": hex_b,
+            "a": {"ok": a.get("ok", 0), "errors": a.get("errors", 0), "no_struct": a.get("no_struct", 0)} if a else None,
+            "b": {"ok": b.get("ok", 0), "errors": b.get("errors", 0), "no_struct": b.get("no_struct", 0)} if b else None,
+        })
+
+    return {
+        "build_a": ba,
+        "build_b": bb,
+        "scanned_a": res_a.get("scanned_files", 0),
+        "scanned_b": res_b.get("scanned_files", 0),
+        "counts": counts,
+        "items": diffs
+    }
