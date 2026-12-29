@@ -365,7 +365,7 @@ window.openSniffPacketsByPath = async function(relPath) {
   const clean = String(relPath || '').trim();
   if (!clean) return;
   if (new URLSearchParams(location.search).get('view')) {
-    location.assign('/search?file=' + encodeURIComponent(clean));
+    const curMp = new URLSearchParams(location.search).get('max_pkts'); location.assign('/search?file=' + encodeURIComponent(clean) + (curMp ? '&max_pkts=' + encodeURIComponent(curMp) : ''));
     return;
   }
   const outer = clean.split(' -> ')[0];
@@ -419,12 +419,14 @@ window.addEventListener('DOMContentLoaded', () => {
   let tinyFilesCache = null;
 
   async function getTinyFilesList(force = false) {
-    if (tinyFilesCache && !force) return tinyFilesCache;
+    const mp = parseInt(new URLSearchParams(location.search).get('max_pkts') || '5', 10) || 5;
+    if (tinyFilesCache && !force && tinyFilesCache._mp === mp) return tinyFilesCache;
     try {
-      const res = await fetch('/api/system-stats');
+      const url = mp > 5 ? `/api/small-sniffs?max_pkts=${mp}` : '/api/system-stats';
+      const res = await fetch(url);
       if (!res.ok) return [];
       const data = await res.json();
-      const raw = data.packet_stats?.tiny_list || [];
+      const raw = mp > 5 ? (data.items || []) : (data.packet_stats?.tiny_list || []);
       tinyFilesCache = raw.map(entry => {
         const m = String(entry || '').match(/^\[(\d+)\s*pkts?\]\s*(.+)$/i);
         return m ? m[2].trim() : String(entry || '').trim();
@@ -432,6 +434,7 @@ window.addEventListener('DOMContentLoaded', () => {
     } catch (_) {
       tinyFilesCache = [];
     }
+    if (tinyFilesCache) tinyFilesCache._mp = mp;
     return tinyFilesCache;
   }
 
@@ -445,8 +448,10 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!bar) {
       bar = document.createElement('div');
       bar.id = 'small-capture-nav-bar';
-      bar.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto;';
+      bar.style.cssText = 'display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;';
       const actionsBox = headerRow.querySelector('.actions-group, div') || headerRow;
+      actionsBox.style.marginLeft = 'auto';
+      actionsBox.style.justifyContent = 'flex-end';
       actionsBox.prepend(bar);
     }
 

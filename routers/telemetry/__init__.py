@@ -1,4 +1,4 @@
-from routers.library import library_change, library_busy
+﻿from routers.library import library_change, library_busy
 import json
 import logging
 import time
@@ -177,3 +177,63 @@ telemetry_router.include_router(diagnostics_router)
 telemetry_router.include_router(html_report_router)
 telemetry_router.include_router(build_opcodes_router)
 telemetry_router.include_router(audit_router)
+
+
+@telemetry_router.get("/api/small-sniffs")
+def get_small_sniffs(max_pkts: int = 20, limit: int = 500):
+    from database import load_config
+    cap = max(1, min(int(max_pkts), 10000))
+    lim = max(1, min(int(limit), 2000))
+    sdir = load_config().get("sniffs_dir") or ""
+    with closing(get_db()) as conn:
+        rows = conn.execute(
+            """
+            SELECT f.filename, COALESCE(SUM(fo.pkt_count), 0) AS pkts
+            FROM sniff_files f
+            LEFT JOIN file_opcodes fo ON f.id = fo.file_id
+            GROUP BY f.id
+            HAVING pkts > 0 AND pkts <= ?
+            ORDER BY pkts ASC, f.filename ASC
+            LIMIT ?
+            """,
+            (cap, lim)
+        ).fetchall()
+    details = []
+    for r in rows:
+        fn = r["filename"]
+        pk = int(r["pkts"] or 0)
+        sz = 0
+        if sdir:
+            outer = fn.split(" -> ")[0].strip()
+            fp = os.path.join(sdir, outer)
+            if os.path.isfile(fp):
+                try:
+                    sz = os.path.getsize(fp)
+                except OSError:
+                    sz = 0
+        details.append({"filename": fn, "pkts": pk, "size_bytes": sz})
+    return {
+        "max_pkts": cap,
+        "count": len(details),
+        "items": [f"[{d['pkts']} pkts] {d['filename']}" for d in details],
+        "details": details
+    }
+
+from pydantic import BaseModel
+
+class DeleteSmallBatchReq(BaseModel):
+    rel_paths: list[str]
+
+@telemetry_router.post("/api/delete-small-sniffs-batch")
+def delete_small_sniffs_batch(req: DeleteSmallBatchReq):
+    from routers.telemetry.diagnostics import delete_error_sniff, DeleteErrorSniffReq
+    deleted = 0
+    errors = []
+    for rp in (req.rel_paths or []):
+        try:
+            delete_error_sniff(DeleteErrorSniffReq(rel_path=rp, delete_disk=True, force=True))
+            deleted += 1
+        except Exception as exc:
+            errors.append(f"{rp}: {exc}")
+    _library_stats.cache_clear()
+    return {"deleted": deleted, "errors": errors}

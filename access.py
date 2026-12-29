@@ -59,8 +59,8 @@ POLICY = {
     ADMIN: {
         "GET": {
             "/api/auth/users", "/api/settings", "/api/progress", "/api/local-sniffs",
-            "/api/junk-files", "/api/quarantine", "/api/duplicates", "/api/corrupt-sniffs", "/api/system-stats",
-            "/api/build-stats", "/api/compare-builds", "/api/unknown-build-sniffs", "/api/timeout-sniffs", "/api/export-stats-html", "/api/error-breakdown",
+            "/api/junk-files", "/api/quarantine", "/api/duplicates", "/api/corrupt-sniffs", "/api/system-stats", "/api/small-sniffs",
+            "/api/build-stats", "/api/compare-builds", "/api/small-sniffs", "/api/unknown-build-sniffs", "/api/timeout-sniffs", "/api/export-stats-html", "/api/error-breakdown",
             "/api/build-opcodes-progress/{build}", "/api/build-opcodes/{build}",
             "/api/build-opcode-example", "/api/compare-builds", "/api/export-build-examples/{build}",
             "/api/build-opcode-examples", "/api/audit-stats",
@@ -68,7 +68,7 @@ POLICY = {
         "POST": {
             "/api/auth/users", "/api/parse", "/api/parse-selected", "/api/parse-all",
             "/api/cancel-parse", "/api/repair-corrupt", "/api/delete-files-batch",
-            "/api/delete-junk-files", "/api/restore-file", "/api/delete-error-sniff", "/api/auto-sort-unparsed",
+            "/api/delete-junk-files", "/api/restore-file", "/api/delete-error-sniff", "/api/auto-sort-unparsed", "/api/delete-small-sniffs-batch",
             "/api/reset-ram-stats", "/api/force-parse-timeout", "/api/reparse-build/{build}", "/api/move-sniff-file", "/api/auto-sort-unparsed", "/api/compare-builds", "/api/diagnose-sniff",
             "/api/export-guessed-examples", "/api/audit-bans", "/api/programs", "/api/programs/batch", "/api/program-dirs",
         },
