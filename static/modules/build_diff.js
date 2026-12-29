@@ -46,10 +46,10 @@
     }
     let raw = Array.from(document.querySelectorAll('#stats-content table tbody tr td:first-child')).map(td => ({ build: td.textContent.trim(), exp: guessExp(td.textContent.trim(), '') })).filter(x => x.build);
     try {
-      const r = await fetch('/api/builds');
+      const r = await fetch('/api/build-stats');
       if (r.ok) {
         const d = await r.json();
-        const ab = (d.builds || d || []).map(x => { const v = typeof x === 'object' ? String(x.build || x.id || '') : String(x); return v ? { build: v, exp: guessExp(v, typeof x === 'object' ? x.expansion : '') } : null; }).filter(Boolean);
+        const ab = (d.builds || d || []).map(x => { const v = typeof x === 'object' ? String(x.build || x.id || '') : String(x); return (v && /^\d+$/.test(v)) ? { build: v, exp: guessExp(v, typeof x === 'object' ? x.expansion : '') } : null; }).filter(Boolean);
         if (ab.length) raw = ab;
       }
     } catch (_) {}

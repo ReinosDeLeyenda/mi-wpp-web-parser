@@ -152,8 +152,10 @@ def get_build_stats():
             fn = str(r["filename"] or "")
             m = re.search(r"(?:^|[_\-\s\.\\\/])(\d{4,6})(?:[_\-\s\.\\\/]|$)", fn)
             b_tag = m.group(1) if m else "Desconocida"
+            m_exp = re.match(r"^(V(?:[1-9]|1[0-2]))(?:[/\\]|$)", fn.strip(), re.IGNORECASE)
+            exp_tag = m_exp.group(1).upper() if m_exp else (_guess_exp_from_build(int(b_tag), fn) if b_tag.isdigit() else "V1")
             if b_tag not in builds_map:
-                builds_map[b_tag] = {"build": b_tag, "sniffs": 0, "ok": 0, "skipped": 0, "errors": 0, "no_struct": 0}
+                builds_map[b_tag] = {"build": b_tag, "expansion": exp_tag, "sniffs": 0, "ok": 0, "skipped": 0, "errors": 0, "no_struct": 0}
             e = builds_map[b_tag]
             e["sniffs"] += 1
             e["ok"] += int(r["parsed_ok"] or 0)
@@ -714,7 +716,6 @@ def export_single_build_opcode_examples(build: str, opcode: str, limit: int = 5)
 def reparse_all_build_sniffs(build: str, background_tasks: BackgroundTasks):
     import re
     from database import load_config
-    from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS
     from routers.parse_routes import parse_selected_items, BatchParseRequest
 
     is_unknown = build in ("Desconocida", "Unknown", "0")
@@ -730,9 +731,6 @@ def reparse_all_build_sniffs(build: str, background_tasks: BackgroundTasks):
     if is_unknown:
         with closing(get_db()) as conn:
             conn.execute("CREATE TABLE IF NOT EXISTS file_build_cache (filename TEXT PRIMARY KEY, build TEXT)")
-        if rescan:
-            with conn:
-                conn.execute("DELETE FROM file_build_cache")
             rows = conn.execute("SELECT DISTINCT filename FROM parse_stats").fetchall()
         seen_paths = set()
         for r in rows:
@@ -917,7 +915,6 @@ class AutoSortReq(BaseModel):
 def auto_sort_unparsed_sniffs(req: AutoSortReq):
     import re
     from database import load_config
-    from parser_engine import SNIFF_EXTS, ARCHIVE_EXTS
 
     cfg = load_config()
     sdir = cfg.get("sniffs_dir") or ""
@@ -1001,16 +998,83 @@ def auto_sort_unparsed_sniffs(req: AutoSortReq):
 
 @build_opcodes_router.get("/api/compare-builds")
 def compare_build_opcodes(build_a: str, build_b: str, refresh: bool = False):
+    import json
     ba = build_a.strip()
     bb = build_b.strip()
     if not ba or not bb:
         raise HTTPException(400, "Both build_a and build_b are required.")
 
-    res_a = _analyze_build_opcodes_and_examples(ba, force_refresh=refresh)
-    res_b = _analyze_build_opcodes_and_examples(bb, force_refresh=refresh)
+    def _load_build_map(b_str: str):
+        op_map = {}
+        scanned = 0
+        # 1. Leer de SQLite (sniff_files + file_opcodes + opcodes) para cubrir builds 100% limpias y con errores
+        with closing(get_db()) as conn:
+            f_rows = conn.execute(
+                "SELECT id FROM sniff_files WHERE filename LIKE ? OR patch LIKE ?",
+                (f"%_{b_str}%", f"%{b_str}%")
+            ).fetchall()
+            if not f_rows:
+                f_rows = conn.execute(
+                    "SELECT id FROM sniff_files WHERE filename LIKE ?",
+                    (f"%{b_str}%",)
+                ).fetchall()
+            scanned = len(f_rows)
+            if f_rows:
+                ids = [r["id"] for r in f_rows]
+                placeholders = ",".join("?" * len(ids))
+                q = f"""
+                    SELECT op.opcode, op.opcode_hex, op.direction, SUM(fo.pkt_count) AS total_pkts
+                    FROM file_opcodes fo
+                    JOIN opcodes op ON op.id = fo.opcode_id
+                    WHERE fo.file_id IN ({placeholders})
+                    GROUP BY op.id
+                """
+                for r in conn.execute(q, ids).fetchall():
+                    name = r["opcode"]
+                    if not name:
+                        continue
+                    op_map[name] = {
+                        "opcode": name,
+                        "hex": r["opcode_hex"] or "",
+                        "direction": r["direction"] or "",
+                        "ok": int(r["total_pkts"] or 0),
+                        "errors": 0,
+                        "no_struct": 0,
+                        "skipped": 0,
+                    }
 
-    map_a = {item["opcode"]: item for item in (res_a.get("opcodes") or []) if item.get("opcode")}
-    map_b = {item["opcode"]: item for item in (res_b.get("opcodes") or []) if item.get("opcode")}
+            # 2. Enriquecer con contadores de errores / no_struct si la build tiene cache en build_opcode_cache
+            try:
+                row_c = conn.execute("SELECT payload_json FROM build_opcode_cache WHERE build = ?", (b_str,)).fetchone()
+                if row_c and row_c["payload_json"]:
+                    cached = json.loads(row_c["payload_json"])
+                    scanned = max(scanned, int(cached.get("scanned_files") or 0))
+                    for item in (cached.get("opcodes") or []):
+                        name = item.get("opcode")
+                        if not name:
+                            continue
+                        cur = op_map.setdefault(name, {
+                            "opcode": name,
+                            "hex": item.get("hex") or item.get("opcode_hex") or "",
+                            "direction": item.get("direction") or "",
+                            "ok": int(item.get("ok") or 0),
+                            "errors": 0,
+                            "no_struct": 0,
+                            "skipped": 0,
+                        })
+                        if not cur["hex"]:
+                            cur["hex"] = item.get("hex") or item.get("opcode_hex") or ""
+                        cur["errors"] = int(item.get("errors") or 0)
+                        cur["no_struct"] = int(item.get("no_struct") or 0)
+                        cur["skipped"] = int(item.get("skipped") or 0)
+                        if cur["ok"] == 0 and (item.get("ok") or 0) > 0:
+                            cur["ok"] = int(item.get("ok") or 0)
+            except Exception:
+                pass
+        return op_map, scanned
+
+    map_a, scanned_a = _load_build_map(ba)
+    map_b, scanned_b = _load_build_map(bb)
     all_ops = sorted(set(map_a.keys()) | set(map_b.keys()))
 
     def _status_of(it):
@@ -1032,8 +1096,8 @@ def compare_build_opcodes(build_a: str, build_b: str, refresh: bool = False):
         b = map_b.get(op)
         st_a = _status_of(a)
         st_b = _status_of(b)
-        hex_a = (a.get("hex") or a.get("opcode_hex") or "") if a else ""
-        hex_b = (b.get("hex") or b.get("opcode_hex") or "") if b else ""
+        hex_a = (a.get("hex") or "") if a else ""
+        hex_b = (b.get("hex") or "") if b else ""
 
         if not a and b:
             kind = "added"
@@ -1061,8 +1125,8 @@ def compare_build_opcodes(build_a: str, build_b: str, refresh: bool = False):
     return {
         "build_a": ba,
         "build_b": bb,
-        "scanned_a": res_a.get("scanned_files", 0),
-        "scanned_b": res_b.get("scanned_files", 0),
+        "scanned_a": scanned_a,
+        "scanned_b": scanned_b,
         "counts": counts,
         "items": diffs
     }
