@@ -583,54 +583,75 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
     pos_re = re.compile(r"\bPosition:\s*X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
     pt_re = re.compile(r"(?:\[\d+\]\s*)?(?:Points|Waypoints?|Spline):?[^\r\n]*?X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
     dest_re = re.compile(r"\bDestination:\s*X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
-    guid_re = re.compile(r"(?:MoverGUID|UnitGUID|GUID|Full):\s*(0x[0-9A-Fa-f]{8,32})(?:[^\r\n]*?Entry:\s*(\d+))?", re.IGNORECASE)
+    guid_re = re.compile(r"(?:MoverGUID|ObjectGuid|UnitGUID|GUID|Full):\s*(0x[0-9A-Fa-f]{8,32})(?:[^\r\n]*?Type:\s*(\w+))?(?:[^\r\n]*?Entry:\s*(\d+))?", re.IGNORECASE)
     entry_re = re.compile(r"\bEntry:\s*(\d+)\b")
+    block_split_re = re.compile(r"(?=^\s*\[\d+\]\s*(?:UpdateType|ObjectGuid):)", re.MULTILINE)
 
     for pkt in iter_packets_on_demand(int(file_id)):
         op = pkt.get("opcode") or ""
         body = pkt.get("payload") or ""
-        if "MOVE" not in op and "SPLINE" not in op and "Points:" not in body and "Destination:" not in body:
+        # Only process NPC/Spline movement or UpdateObject, never player movement updates
+        if "MONSTER_MOVE" not in op and "SPLINE" not in op and "UPDATE_OBJECT" not in op:
+            continue
+        if "MSG_MOVE_" in body or "Type: Player" in body and "UPDATE_OBJECT" not in op:
             continue
 
-        m_g = guid_re.search(body)
-        guid = m_g.group(1) if m_g else ""
-        entry = (m_g.group(2) if (m_g and m_g.group(2)) else "") or (entry_re.search(body).group(1) if entry_re.search(body) else "")
-        if not guid and not entry:
-            continue
-        uid = guid if guid else f"entry:{entry}"
-        label = f"Entry {entry} ({guid[-10:]})" if (entry and guid) else (f"Entry {entry}" if entry else guid)
+        blocks = block_split_re.split(body) if "UPDATE_OBJECT" in op else [body]
+        for blk in blocks:
+            if "Points:" not in blk and "Destination:" not in blk and "MONSTER_MOVE" not in op and "SPLINE" not in op:
+                continue
+            m_g = guid_re.search(blk)
+            if not m_g:
+                continue
+            guid, obj_type, entry = m_g.group(1), (m_g.group(2) or ""), (m_g.group(3) or "")
+            if obj_type and obj_type.lower() not in ("creature", "vehicle"):
+                continue
+            if not entry:
+                m_e = entry_re.search(blk)
+                entry = m_e.group(1) if m_e else ""
+            # Require either explicit Creature/Vehicle type or a valid NPC Entry ID
+            if not entry and obj_type.lower() not in ("creature", "vehicle"):
+                continue
 
-        ordered_pts = []
-        m_pos = pos_re.search(body)
-        if m_pos:
-            ordered_pts.append(m_pos.groups())
-        spline_pts = pt_re.findall(body)
-        if spline_pts:
-            ordered_pts.extend(spline_pts)
-        else:
-            m_dest = dest_re.search(body)
-            if m_dest:
-                ordered_pts.append(m_dest.groups())
+            ordered_pts = []
+            m_pos = pos_re.search(blk)
+            if m_pos:
+                ordered_pts.append(m_pos.groups())
+            spline_pts = pt_re.findall(blk)
+            if spline_pts:
+                ordered_pts.extend(spline_pts)
+            else:
+                m_dest = dest_re.search(blk)
+                if m_dest:
+                    ordered_pts.append(m_dest.groups())
 
-        if not ordered_pts:
-            continue
+            if not ordered_pts:
+                continue
 
-        rec = movers.setdefault(uid, {"key": label, "entry": entry, "guid": guid, "points": []})
-        for xs, ys, zs in ordered_pts:
-            x, y, z = round(float(xs), 3), round(float(ys), 3), round(float(zs), 3)
-            if rec["points"]:
-                lx, ly, lz = rec["points"][-1]["x"], rec["points"][-1]["y"], rec["points"][-1]["z"]
-                d = math.sqrt((x - lx) ** 2 + (y - ly) ** 2 + (z - lz) ** 2)
-                if d < 0.15 or d > 120.0:
-                    continue
-            rec["points"].append({
-                "x": x,
-                "y": y,
-                "z": z,
-                "pkt": pkt.get("packet_number"),
-                "op": op,
-                "ts": pkt.get("timestamp") or ""
-            })
+            label = f"Entry {entry} ({guid[-10:]})" if entry else guid
+            rec = movers.setdefault(guid, {"key": label, "entry": entry, "guid": guid, "points": [], "closed": False})
+            if rec["closed"]:
+                continue
+            for xs, ys, zs in ordered_pts:
+                x, y, z = round(float(xs), 3), round(float(ys), 3), round(float(zs), 3)
+                if rec["points"]:
+                    lx, ly, lz = rec["points"][-1]["x"], rec["points"][-1]["y"], rec["points"][-1]["z"]
+                    d = math.sqrt((x - lx) ** 2 + (y - ly) ** 2 + (z - lz) ** 2)
+                    if d < 0.25 or d > 90.0:
+                        continue
+                    if len(rec["points"]) >= 5:
+                        sx, sy, sz = rec["points"][0]["x"], rec["points"][0]["y"], rec["points"][0]["z"]
+                        if math.sqrt((x - sx) ** 2 + (y - sy) ** 2 + (z - sz) ** 2) < 1.2:
+                            rec["closed"] = True
+                            break
+                rec["points"].append({
+                    "x": x,
+                    "y": y,
+                    "z": z,
+                    "pkt": pkt.get("packet_number"),
+                    "op": op,
+                    "ts": pkt.get("timestamp") or ""
+                })
 
     result = []
     for rec in movers.values():
