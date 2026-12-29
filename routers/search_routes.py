@@ -580,10 +580,9 @@ def get_capture_summary(file_id: int):
 def get_capture_waypoints(file_id: int = Query(..., gt=0)):
     import math
     movers = {}
-    coord_re = re.compile(
-        r"(?:Points|Position|Destination|Spline|Waypoints?)[^\r\n]*?X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)",
-        re.IGNORECASE
-    )
+    pos_re = re.compile(r"\bPosition:\s*X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
+    pt_re = re.compile(r"(?:\[\d+\]\s*)?(?:Points|Waypoints?|Spline):?[^\r\n]*?X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
+    dest_re = re.compile(r"\bDestination:\s*X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
     guid_re = re.compile(r"(?:MoverGUID|UnitGUID|GUID|Full):\s*(0x[0-9A-Fa-f]{8,32})(?:[^\r\n]*?Entry:\s*(\d+))?", re.IGNORECASE)
     entry_re = re.compile(r"\bEntry:\s*(\d+)\b")
 
@@ -596,20 +595,33 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
         m_g = guid_re.search(body)
         guid = m_g.group(1) if m_g else ""
         entry = (m_g.group(2) if (m_g and m_g.group(2)) else "") or (entry_re.search(body).group(1) if entry_re.search(body) else "")
-        key = f"Entry {entry} ({guid[-8:]})" if (entry and guid) else (f"Entry {entry}" if entry else (guid or "Unknown Mover"))
-        if key == "Unknown Mover":
+        if not guid and not entry:
+            continue
+        uid = guid if guid else f"entry:{entry}"
+        label = f"Entry {entry} ({guid[-10:]})" if (entry and guid) else (f"Entry {entry}" if entry else guid)
+
+        ordered_pts = []
+        m_pos = pos_re.search(body)
+        if m_pos:
+            ordered_pts.append(m_pos.groups())
+        spline_pts = pt_re.findall(body)
+        if spline_pts:
+            ordered_pts.extend(spline_pts)
+        else:
+            m_dest = dest_re.search(body)
+            if m_dest:
+                ordered_pts.append(m_dest.groups())
+
+        if not ordered_pts:
             continue
 
-        pts = coord_re.findall(body)
-        if not pts:
-            continue
-
-        rec = movers.setdefault(key, {"key": key, "entry": entry, "guid": guid, "points": []})
-        for xs, ys, zs in pts:
+        rec = movers.setdefault(uid, {"key": label, "entry": entry, "guid": guid, "points": []})
+        for xs, ys, zs in ordered_pts:
             x, y, z = round(float(xs), 3), round(float(ys), 3), round(float(zs), 3)
             if rec["points"]:
                 lx, ly, lz = rec["points"][-1]["x"], rec["points"][-1]["y"], rec["points"][-1]["z"]
-                if abs(x - lx) < 0.05 and abs(y - ly) < 0.05 and abs(z - lz) < 0.05:
+                d = math.sqrt((x - lx) ** 2 + (y - ly) ** 2 + (z - lz) ** 2)
+                if d < 0.15 or d > 120.0:
                     continue
             rec["points"].append({
                 "x": x,
@@ -642,7 +654,6 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
 
     result.sort(key=lambda r: r["count"], reverse=True)
     return {"file_id": file_id, "movers": result[:100]}
-
 
 @router.get("/api/capture-gossip")
 def get_capture_gossip(file_id: int = Query(..., gt=0)):
