@@ -1,4 +1,9 @@
 window.WPP_LANG_EN = {
+  "Todas": "All captures",
+  "Sin entrada al mundo (Auth/Char)": "No world entry (Auth/Char only)",
+  "Con entrada al mundo": "Entered world",
+  "Mundo OK": "World OK",
+  "Solo Auth/Char": "Auth/Char only",
   "Comparar Builds (Diff)": "Compare Builds (Diff)",
   "Comparador (Diff) de Opcodes entre Builds": "Build Opcode Diff Comparator",
   "Base (A):": "Base (A):",

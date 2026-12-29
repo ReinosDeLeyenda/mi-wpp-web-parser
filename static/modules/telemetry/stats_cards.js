@@ -229,10 +229,10 @@ function openTinyCapturesModal(list, detailsList = null) {
     document.body.appendChild(modal);
   }
   let items = Array.isArray(detailsList) && detailsList.length
-    ? detailsList.map(d => ({ filename: d.filename, pkts: Number(d.pkts || 0), size_bytes: Number(d.size_bytes || 0) }))
+    ? detailsList.map(d => ({ filename: d.filename, pkts: Number(d.pkts || 0), size_bytes: Number(d.size_bytes || 0), has_world: Boolean(d.has_world) }))
     : (list || []).map(entry => {
         const m = String(entry || '').match(/^\[(\d+)\s*pkts?\]\s*(.+)$/i);
-        return { filename: (m ? m[2] : String(entry || '')).trim(), pkts: m ? Number(m[1]) : 0, size_bytes: 0 };
+        return { filename: (m ? m[2] : String(entry || '')).trim(), pkts: m ? Number(m[1]) : 0, size_bytes: 0, has_world: false };
       });
   const fmtSize = b => !b || b <= 0 ? '-' : b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(2)} MB`;
   const card = document.createElement('div');
@@ -252,13 +252,13 @@ function openTinyCapturesModal(list, detailsList = null) {
   card.appendChild(header);
   const toolbar = document.createElement('div');
   toolbar.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;';
-  toolbar.innerHTML = `<label style="display:flex;align-items:center;gap:5px;font-size:12px;color:#8b949e;cursor:pointer;"><input type="checkbox" id="tiny-select-all"> ${translate('Seleccionar visibles')}</label><button type="button" id="tiny-delete-selected-btn" class="secondary" disabled style="padding:4px 10px;font-size:12px;border-color:#f85149;color:#f85149;">Eliminar seleccionados (0)</button><input type="search" id="tiny-filter-input" placeholder="${translate('Filtrar por ruta, build o pkts...')}" style="flex:1;min-width:200px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 9px;font-size:12.5px;">`;
+  toolbar.innerHTML = `<label style="display:flex;align-items:center;gap:5px;font-size:12px;color:#8b949e;cursor:pointer;"><input type="checkbox" id="tiny-select-all"> ${translate('Seleccionar visibles')}</label><button type="button" id="tiny-delete-selected-btn" class="secondary" disabled style="padding:4px 10px;font-size:12px;border-color:#f85149;color:#f85149;">Eliminar seleccionados (0)</button><select id="tiny-world-filter" style="background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 7px;font-size:12px;"><option value="all">${translate('Todas')}</option><option value="no_world">${translate('Sin entrada al mundo (Auth/Char)')}</option><option value="world">${translate('Con entrada al mundo')}</option></select><input type="search" id="tiny-filter-input" placeholder="${translate('Filtrar por ruta, build o pkts...')}" style="flex:1;min-width:200px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 9px;font-size:12.5px;">`;
   card.appendChild(toolbar);
   const scroll = document.createElement('div');
   scroll.style.cssText = 'max-height:440px;overflow-y:auto;display:grid;gap:7px;';
   card.appendChild(scroll);
   const sortSel = threshWrap.querySelector('#tiny-sort-select'), maxInp = threshWrap.querySelector('#tiny-max-pkts-input'), reloadBtn = threshWrap.querySelector('#tiny-reload-btn');
-  const selectAllCb = toolbar.querySelector('#tiny-select-all'), delSelBtn = toolbar.querySelector('#tiny-delete-selected-btn'), filterInp = toolbar.querySelector('#tiny-filter-input');
+  const selectAllCb = toolbar.querySelector('#tiny-select-all'), delSelBtn = toolbar.querySelector('#tiny-delete-selected-btn'), worldSel = toolbar.querySelector('#tiny-world-filter'), filterInp = toolbar.querySelector('#tiny-filter-input');
   const selectedSet = new Set();
   const updateDelButton = () => { delSelBtn.textContent = `${translate('Eliminar seleccionados')} (${selectedSet.size})`; delSelBtn.disabled = selectedSet.size === 0; };
   function renderRows() {
@@ -266,7 +266,7 @@ function openTinyCapturesModal(list, detailsList = null) {
     const sorted = [...items].sort((a, b) => sortBy === 'pkts_desc' ? (b.pkts - a.pkts || a.filename.localeCompare(b.filename)) : sortBy === 'size_asc' ? (a.size_bytes - b.size_bytes || a.pkts - b.pkts) : sortBy === 'size_desc' ? (b.size_bytes - a.size_bytes || b.pkts - a.pkts) : (a.pkts - b.pkts || a.filename.localeCompare(b.filename)));
     scroll.replaceChildren(); let shown = 0;
     for (const it of sorted) {
-      if (q && !`${it.pkts} pkts ${fmtSize(it.size_bytes)} ${it.filename}`.toLowerCase().includes(q)) continue;
+      if (worldSel.value === 'no_world' && it.has_world) continue; if (worldSel.value === 'world' && !it.has_world) continue; if (q && !`${it.pkts} pkts ${fmtSize(it.size_bytes)} ${it.filename}`.toLowerCase().includes(q)) continue;
       shown++;
       const row = document.createElement('div'); row.dataset.tinyRow = '1';
       row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0d1117;border:1px solid #21262d;border-radius:6px;padding:7px 10px;flex-wrap:wrap;';
@@ -277,7 +277,7 @@ function openTinyCapturesModal(list, detailsList = null) {
       const sizeBadge = document.createElement('span'); sizeBadge.textContent = fmtSize(it.size_bytes); sizeBadge.style.cssText = 'background:#161b22;color:#8b949e;border:1px solid #30363d;border-radius:12px;padding:1px 7px;font-size:11px;font-family:monospace;white-space:nowrap;';
       const link = document.createElement('a'); link.href = '#'; link.dataset.raw = ''; link.textContent = it.filename; link.style.cssText = 'color:#58a6ff;text-decoration:none;font-family:monospace;font-size:12.5px;overflow-wrap:anywhere;';
       link.onclick = e => { e.preventDefault(); if (typeof openInspectSniffModal === 'function') openInspectSniffModal(it.filename, row); };
-      left.append(cb, badge, sizeBadge, link);
+      const worldBadge = document.createElement('span'); worldBadge.textContent = it.has_world ? translate('Mundo OK') : translate('Solo Auth/Char'); worldBadge.style.cssText = it.has_world ? 'background:#12261e;color:#3fb950;border:1px solid #2ea043;border-radius:12px;padding:1px 7px;font-size:11px;white-space:nowrap;' : 'background:#281719;color:#f85149;border:1px solid #da3633;border-radius:12px;padding:1px 7px;font-size:11px;white-space:nowrap;'; left.append(cb, badge, sizeBadge, worldBadge, link);
       const actions = document.createElement('div'); actions.style.cssText = 'display:flex;gap:6px;flex-shrink:0;';
       const inspectBtn = document.createElement('button'); inspectBtn.type = 'button'; inspectBtn.className = 'secondary'; inspectBtn.style.cssText = 'padding:4px 9px;font-size:12px;'; inspectBtn.textContent = translate('Inspeccionar');
       inspectBtn.onclick = () => { if (typeof openInspectSniffModal === 'function') openInspectSniffModal(it.filename, row); };
@@ -288,7 +288,7 @@ function openTinyCapturesModal(list, detailsList = null) {
     if (!shown) { const empty = document.createElement('div'); empty.style.cssText = 'color:#8b949e;font-size:13px;padding:14px 0;text-align:center;'; empty.textContent = translate('No captures found.'); scroll.appendChild(empty); }
     title.textContent = `${translate('Capturas')} <= ${maxInp.value || 5} pkts (${q ? `${shown}/${items.length}` : items.length})`;
   }
-  selectAllCb.onchange = () => { const q = filterInp.value.trim().toLowerCase(); for (const it of items) { if (q && !`${it.pkts} pkts ${fmtSize(it.size_bytes)} ${it.filename}`.toLowerCase().includes(q)) continue; if (selectAllCb.checked) selectedSet.add(it.filename); else selectedSet.delete(it.filename); } updateDelButton(); renderRows(); };
+  selectAllCb.onchange = () => { const q = filterInp.value.trim().toLowerCase(); for (const it of items) { if (worldSel.value === 'no_world' && it.has_world) continue; if (worldSel.value === 'world' && !it.has_world) continue; if (q && !`${it.pkts} pkts ${fmtSize(it.size_bytes)} ${it.filename}`.toLowerCase().includes(q)) continue; if (selectAllCb.checked) selectedSet.add(it.filename); else selectedSet.delete(it.filename); } updateDelButton(); renderRows(); };
   delSelBtn.onclick = async () => {
     const targets = Array.from(selectedSet); if (!targets.length || !confirm(`¿Mandar a cuarentena y eliminar del índice ${targets.length} archivo(s)?`)) return;
     delSelBtn.disabled = true; delSelBtn.textContent = 'Eliminando...';
@@ -303,10 +303,10 @@ function openTinyCapturesModal(list, detailsList = null) {
     const val = Math.max(1, parseInt(maxInp.value, 10) || 5); reloadBtn.disabled = true; title.textContent = `${translate('Buscando capturas')} <= ${val} pkts...`;
     try {
       const res = await fetch(`/api/small-sniffs?max_pkts=${val}`); const d = await res.json(); if (!res.ok) throw new Error(d.detail || 'Error');
-      items = (d.details || []).map(x => ({ filename: x.filename, pkts: Number(x.pkts || 0), size_bytes: Number(x.size_bytes || 0) }));
+      items = (d.details || []).map(x => ({ filename: x.filename, pkts: Number(x.pkts || 0), size_bytes: Number(x.size_bytes || 0), has_world: Boolean(x.has_world) }));
       selectedSet.clear(); selectAllCb.checked = false; updateDelButton(); renderRows();
     } catch (err) { title.textContent = `Error: ${err.message}`; } finally { reloadBtn.disabled = false; }
   }
-  sortSel.onchange = renderRows; filterInp.oninput = renderRows; reloadBtn.onclick = fetchByMaxPkts; maxInp.onkeydown = e => { if (e.key === 'Enter') fetchByMaxPkts(); };
+  sortSel.onchange = renderRows; worldSel.onchange = renderRows; filterInp.oninput = renderRows; reloadBtn.onclick = fetchByMaxPkts; maxInp.onkeydown = e => { if (e.key === 'Enter') fetchByMaxPkts(); };
   modal.replaceChildren(card); modal.style.display = 'flex'; renderRows(); if (!detailsList) fetchByMaxPkts();
 }

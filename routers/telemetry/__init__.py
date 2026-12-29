@@ -188,9 +188,12 @@ def get_small_sniffs(max_pkts: int = 20, limit: int = 500):
     with closing(get_db()) as conn:
         rows = conn.execute(
             """
-            SELECT f.filename, COALESCE(SUM(fo.pkt_count), 0) AS pkts
+            SELECT f.filename,
+                   COALESCE(SUM(fo.pkt_count), 0) AS pkts,
+                   MAX(CASE WHEN op.opcode IN ('SMSG_LOGIN_VERIFY_WORLD', 'SMSG_UPDATE_OBJECT') THEN 1 ELSE 0 END) AS has_world
             FROM sniff_files f
             LEFT JOIN file_opcodes fo ON f.id = fo.file_id
+            LEFT JOIN opcodes op ON op.id = fo.opcode_id
             GROUP BY f.id
             HAVING pkts > 0 AND pkts <= ?
             ORDER BY pkts ASC, f.filename ASC
@@ -211,7 +214,7 @@ def get_small_sniffs(max_pkts: int = 20, limit: int = 500):
                     sz = os.path.getsize(fp)
                 except OSError:
                     sz = 0
-        details.append({"filename": fn, "pkts": pk, "size_bytes": sz})
+        details.append({"filename": fn, "pkts": pk, "size_bytes": sz, "has_world": bool(r["has_world"])})
     return {
         "max_pkts": cap,
         "count": len(details),

@@ -1,4 +1,9 @@
 window.WPP_LANG_FR = {
+  "Todas": "Toutes",
+  "Sin entrada al mundo (Auth/Char)": "Sans entrée monde (Auth/Perso)",
+  "Con entrada al mundo": "Entré dans le monde",
+  "Mundo OK": "Monde OK",
+  "Solo Auth/Char": "Auth/Perso seul",
   "Comparar Builds (Diff)": "Comparer les Builds (Diff)",
   "Comparador (Diff) de Opcodes entre Builds": "Comparateur (Diff) d'Opcodes entre Builds",
   "Base (A):": "Base (A) :",
