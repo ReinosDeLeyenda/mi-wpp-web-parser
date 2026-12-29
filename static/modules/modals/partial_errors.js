@@ -63,6 +63,14 @@ function isEntryIncompatibleBuild(entry) {
 }
 
 function getAllVisibleErrorEntries(sourceRow) {
+  const tinyBox = sourceRow ? sourceRow.closest('#tiny-captures-html-modal') : (window._inspectSourceContainer === 'tiny' ? document.getElementById('tiny-captures-html-modal') : null);
+  if (tinyBox) {
+    return Array.from(tinyBox.querySelectorAll('[data-tiny-row]'), r => ({
+      relPath: (r.querySelector('a')?.textContent || '').trim(),
+      rowEl: r,
+      errText: ''
+    })).filter(x => x.relPath);
+  }
   const unkBox = sourceRow ? sourceRow.closest('#unknown-build-sniffs-box') : (window._inspectSourceContainer === 'unk' ? document.getElementById('unknown-build-sniffs-box') : null);
   if (unkBox) {
     return Array.from(unkBox.querySelectorAll('a'), a => ({
@@ -87,7 +95,7 @@ function confirmationPath(path) {
 }
 
 async function openInspectSniffModal(relPath, sourceRowEl) {
-  if (sourceRowEl) window._inspectSourceContainer = sourceRowEl.closest('#unknown-build-sniffs-box') ? 'unk' : 'err';
+  if (sourceRowEl) window._inspectSourceContainer = sourceRowEl.closest('#tiny-captures-html-modal') ? 'tiny' : (sourceRowEl.closest('#unknown-build-sniffs-box') ? 'unk' : 'err');
   let modal = document.getElementById('inspect-sniff-detail-modal');
   if (!modal) {
     modal = document.createElement('div');
@@ -221,7 +229,12 @@ async function openInspectSniffModal(relPath, sourceRowEl) {
       const result = await post('/api/delete-error-sniff', {rel_path: relPath, delete_disk: deleteDisk});
       statusEl.style.display = 'block';
       statusEl.style.color = '#63db91';
-      statusEl.textContent = WPP_I18N.t(result.quarantined ? 'Moved to quarantine.' : 'Index record removed.');
+      statusEl.textContent = 'Index record removed.';
+        const curEntries = getAllVisibleErrorEntries(sourceRowEl);
+        const idx = curEntries.findIndex(e => e.relPath === relPath);
+        const nextEntry = idx >= 0 ? (curEntries[idx + 1] || curEntries[idx - 1]) : null;
+        if (sourceRowEl) sourceRowEl.remove();
+        if (nextEntry) { setTimeout(() => openInspectSniffModal(nextEntry.relPath, nextEntry.rowEl), 250); return; }
       if (sourceRowEl) sourceRowEl.style.opacity = '0.3';
       if (typeof refreshTelemetryGauges === 'function') refreshTelemetryGauges();
     } catch (error) {

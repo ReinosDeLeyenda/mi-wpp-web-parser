@@ -94,8 +94,7 @@ function renderPacketStatsCard() {
       </button>
     </div>
   `;
-  box.querySelector('#tiny-captures').onclick = () =>
-    alert(p.tiny_list?.join('\n') || translate('No captures found.'));
+  box.querySelector('#tiny-captures').onclick = () => openTinyCapturesModal(p.tiny_list || []);
 }
 
 async function renderCorruptSniffsCard() {
@@ -218,4 +217,110 @@ function renderFormatStatsCard() {
       ${itemsHtml}
     </div>
   `;
+}
+
+function openTinyCapturesModal(list) {
+  let modal = document.getElementById('tiny-captures-html-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'tiny-captures-html-modal';
+    modal.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(1,4,9,0.82);z-index:100001;align-items:center;justify-content:center;padding:20px;';
+    modal.onclick = e => { if (e.target === modal) modal.style.display = 'none'; };
+    document.body.appendChild(modal);
+  }
+
+  const card = document.createElement('div');
+  card.style.cssText = 'background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:820px;width:100%;padding:22px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.75);';
+
+  const header = document.createElement('div');
+  header.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;';
+  const title = document.createElement('h3');
+  title.style.cssText = 'margin:0;font-size:17px;color:#d29922;';
+  title.textContent = `${translate('Vacíos (≤ 5 pkts)')} (${list.length})`;
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'secondary';
+  closeBtn.style.padding = '4px 12px';
+  closeBtn.textContent = translate('Cerrar');
+  closeBtn.onclick = () => { modal.style.display = 'none'; };
+  header.append(title, closeBtn);
+  card.appendChild(header);
+
+  if (!list.length) {
+    const empty = document.createElement('div');
+    empty.style.cssText = 'color:#8b949e;font-size:13px;padding:12px 0;';
+    empty.textContent = translate('No captures found.');
+    card.appendChild(empty);
+  } else {
+    const scroll = document.createElement('div');
+    scroll.style.cssText = 'max-height:460px;overflow-y:auto;display:grid;gap:8px;';
+
+    list.forEach(entry => {
+      const m = String(entry || '').match(/^\[(\d+)\s*pkts?\]\s*(.+)$/i);
+      const pktCount = m ? m[1] : '?';
+      const relPath = (m ? m[2] : String(entry || '')).trim();
+
+      const row = document.createElement('div');
+      row.dataset.tinyRow = '1';
+      row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;background:#0d1117;border:1px solid #21262d;border-radius:6px;padding:8px 12px;flex-wrap:wrap;';
+
+      const left = document.createElement('div');
+      left.style.cssText = 'display:flex;align-items:center;gap:8px;flex:1;min-width:260px;flex-wrap:wrap;';
+
+      const badge = document.createElement('span');
+      badge.textContent = `${pktCount} pkts`;
+      badge.style.cssText = 'background:#2b2111;color:#d29922;border:1px solid #d29922;border-radius:12px;padding:1px 8px;font-size:11px;font-family:monospace;white-space:nowrap;';
+
+      const link = document.createElement('a');
+      link.href = '#';
+      link.dataset.raw = '';
+      link.textContent = relPath;
+      link.style.cssText = 'color:#58a6ff;text-decoration:none;font-family:monospace;font-size:12.5px;overflow-wrap:anywhere;';
+      link.onclick = e => {
+        e.preventDefault();
+        if (typeof openInspectSniffModal === 'function') {
+          openInspectSniffModal(relPath, row);
+        }
+      };
+
+      left.append(badge, link);
+
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;gap:6px;flex-shrink:0;';
+
+      const inspectBtn = document.createElement('button');
+      inspectBtn.type = 'button';
+      inspectBtn.className = 'secondary';
+      inspectBtn.style.cssText = 'padding:4px 10px;font-size:12px;';
+      inspectBtn.textContent = translate('Inspeccionar');
+      inspectBtn.onclick = () => {
+        if (typeof openInspectSniffModal === 'function') openInspectSniffModal(relPath, row);
+      };
+
+      const viewPktsBtn = document.createElement('button');
+      viewPktsBtn.type = 'button';
+      viewPktsBtn.className = 'secondary';
+      viewPktsBtn.style.cssText = 'padding:4px 10px;font-size:12px;border-color:#3fb950;color:#3fb950;';
+      viewPktsBtn.textContent = translate('Ver paquetes');
+      viewPktsBtn.onclick = () => {
+        modal.style.display = 'none';
+        const fFile = document.getElementById('f-file');
+        if (fFile) {
+          fFile.value = relPath.split(' -> ')[0];
+          if (typeof switchView === 'function') switchView('search');
+          if (typeof runSearch === 'function') runSearch(true);
+        }
+      };
+
+      actions.append(inspectBtn, viewPktsBtn);
+      row.append(left, actions);
+      scroll.appendChild(row);
+    });
+
+    card.appendChild(scroll);
+  }
+
+  modal.replaceChildren(card);
+  modal.style.display = 'flex';
 }

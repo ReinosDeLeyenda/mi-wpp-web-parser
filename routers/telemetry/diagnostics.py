@@ -259,6 +259,21 @@ def diagnose_sniff_error(req: ForceTimeoutReq):
     except Exception as ex:
         return {"status": "error", "disk_mb": disk_mb, "summary": str(ex)}
     finally:
+        parsed_preview = ""
+        try:
+            for r_dir, _, r_files in os.walk(work):
+                for pf in r_files:
+                    if pf.endswith("_parsed.txt"):
+                        p_full = os.path.join(r_dir, pf)
+                        with open(p_full, "r", encoding="utf-8", errors="replace") as f_txt:
+                            content = f_txt.read(65536)
+                        if content.strip():
+                            parsed_preview = "\n\n=== CONTENIDO / OPCODES PARSEADOS ===\n" + content.strip()
+                        break
+                if parsed_preview:
+                    break
+        except Exception:
+            pass
         shutil.rmtree(work, ignore_errors=True)
 
 class DeleteErrorSniffReq(BaseModel):
@@ -272,13 +287,21 @@ def delete_error_sniff(req: DeleteErrorSniffReq):
     rel = req.rel_path.strip().lstrip("/\\")
     rel_win = rel.replace("/", "\\")
     rel_pos = rel.replace("\\", "/")
+    base_fn = os.path.basename(rel_win)
     with closing(get_db()) as conn, conn:
         rows = conn.execute(
             """SELECT rowid, filename, status FROM parse_stats
-               WHERE filename IN (?, ?) OR filename LIKE ? OR filename LIKE ?""",
-            (rel_win, rel_pos, rel_win + " -> %", rel_pos + " -> %")
+               WHERE filename IN (?, ?) OR filename LIKE ? OR filename LIKE ? OR filename LIKE ?""",
+            (rel_win, rel_pos, rel_win + " -> %", rel_pos + " -> %", "%\\" + base_fn + "%")
         ).fetchall()
-        if not rows:
+        sf_rows = conn.execute(
+            """SELECT id FROM sniff_files
+               WHERE filename IN (?, ?) OR filename LIKE ? OR filename LIKE ? OR filename LIKE ?""",
+            (rel_win, rel_pos, rel_win + " -> %", rel_pos + " -> %", "%\\" + base_fn + "%")
+        ).fetchall()
+        if not rows and not sf_rows:
+            if not req.delete_disk:
+                return {"status": "deleted", "deleted_rows": 0, "quarantined": None}
             raise HTTPException(409, "This error is no longer current.")
         if req.delete_disk and any(r["status"] == "ok" for r in rows):
             raise HTTPException(409, "This error is no longer current.")
@@ -290,19 +313,23 @@ def delete_error_sniff(req: DeleteErrorSniffReq):
             target = within_root(sdir, outer)
             if os.path.isfile(target):
                 quarantined_id = quarantine(sdir, outer)
-        ids = [r["rowid"] for r in rows]
-        conn.executemany("DELETE FROM parse_stats WHERE rowid = ?", [(i,) for i in ids])
+        if rows:
+            conn.executemany("DELETE FROM parse_stats WHERE rowid = ?", [(r["rowid"],) for r in rows])
+        if sf_rows:
+            sf_ids = [(r["id"],) for r in sf_rows]
+            conn.executemany("DELETE FROM file_opcodes WHERE file_id = ?", sf_ids)
+            conn.executemany("DELETE FROM sniff_files WHERE id = ?", sf_ids)
         try:
             conn.execute(
-                "DELETE FROM packets_index WHERE filename IN (?, ?) OR filename LIKE ? OR filename LIKE ?",
-                (rel_win, rel_pos, rel_win + " -> %", rel_pos + " -> %")
+                "DELETE FROM packets_index WHERE filename IN (?, ?) OR filename LIKE ? OR filename LIKE ? OR filename LIKE ?",
+                (rel_win, rel_pos, rel_win + " -> %", rel_pos + " -> %", "%\\" + base_fn + "%")
             )
+            conn.execute("DELETE FROM file_build_cache WHERE filename LIKE ?", ("%" + base_fn + "%",))
         except Exception:
             pass
     from routers.telemetry import _library_stats
     _library_stats.cache_clear()
-    return {"status": "deleted", "deleted_rows": len(ids), "quarantined": quarantined_id}
-
+    return {"status": "deleted", "deleted_rows": len(rows) + len(sf_rows), "quarantined": quarantined_id}
 
 @diagnostics_router.post("/api/open-folder")
 def open_sniff_folder(req: ForceTimeoutReq):
