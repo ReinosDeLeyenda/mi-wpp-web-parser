@@ -10,13 +10,13 @@
     box.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
         <div>
-          <strong style="color:#58a6ff;font-size:13.5px;">Auto-Clasificar por Build binaria (PKT / Classic &amp; Retail)</strong>
-          <div style="color:#8b949e;font-size:12px;">Detecta la build real en la cabecera PKT y organiza archivos sueltos o en carpetas <code>unk</code>.</div>
+          <strong style="color:#58a6ff;font-size:13.5px;">${translate('Auto-Clasificar por Build binaria (PKT / Classic & Retail)')}</strong>
+          <div style="color:#8b949e;font-size:12px;">${translate('Detecta la build real en la cabecera PKT y organiza archivos sueltos o en carpetas unk.')}</div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <input type="text" id="autosort-subpath" placeholder="Subcarpeta (opcional, ej: V9/unk)" style="background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 9px;font-size:12px;width:210px;">
-          <button type="button" id="btn-autosort-preview" class="secondary" style="padding:5px 11px;font-size:12px;border-color:#58a6ff;color:#58a6ff;">🔍 Vista Previa</button>
-          <button type="button" id="btn-autosort-apply" class="secondary" style="display:none;padding:5px 11px;font-size:12px;border-color:#3fb950;color:#3fb950;font-weight:bold;">📦 Mover ahora</button>
+          <input type="text" id="autosort-subpath" placeholder="${translate('Subcarpeta (opcional, ej: V9/unk)')}" style="background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 9px;font-size:12px;width:210px;">
+          <button type="button" id="btn-autosort-preview" class="secondary" style="padding:5px 11px;font-size:12px;border-color:#58a6ff;color:#58a6ff;">🔍 ${translate('Vista Previa')}</button>
+          <button type="button" id="btn-autosort-apply" class="secondary" style="display:none;padding:5px 11px;font-size:12px;border-color:#3fb950;color:#3fb950;font-weight:bold;">📦 ${translate('Mover ahora')}</button>
         </div>
       </div>
       <div id="autosort-results" style="margin-top:10px;display:none;"></div>
@@ -38,7 +38,7 @@
       previewBtn.disabled = true;
       applyBtn.disabled = true;
       resultsEl.style.display = 'block';
-      resultsEl.innerHTML = `<div style="color:#8b949e;font-size:12.5px;">${dryRun ? 'Analizando cabeceras PKT...' : 'Moviendo archivos y actualizando índice SQLite...'}</div>`;
+      resultsEl.innerHTML = `<div style="color:#8b949e;font-size:12.5px;">${dryRun ? translate('Analizando cabeceras PKT...') : translate('Moviendo archivos y actualizando índice SQLite...')))}</div>`;
 
       try {
         const res = await fetch('/api/auto-sort-unparsed', {
@@ -66,7 +66,7 @@
         }
 
         applyBtn.style.display = 'inline-block';
-        applyBtn.textContent = `📦 Mover ahora (${data.moved_count})`;
+        applyBtn.textContent = `📦 ${translate('Mover ahora')} (${data.moved_count})`;
 
         const rowsHtml = moved.map(m => `
           <div style="display:flex;justify-content:space-between;gap:8px;padding:5px 8px;background:#0d1117;border:1px solid #21262d;border-radius:5px;font-family:monospace;font-size:12px;flex-wrap:wrap;">
@@ -89,7 +89,7 @@
 
     previewBtn.onclick = () => runAutoSort(true);
     applyBtn.onclick = () => {
-      if (confirm('¿Mover los archivos detectados a sus carpetas de expansión/build y actualizar la base de datos?')) {
+      if (confirm(translate('¿Mover los archivos detectados a sus carpetas de expansión/build y actualizar la base de datos?'))) {
         runAutoSort(false);
       }
     };

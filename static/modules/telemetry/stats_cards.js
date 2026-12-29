@@ -241,10 +241,10 @@ function openTinyCapturesModal(list, detailsList = null) {
   header.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap;';
   const title = document.createElement('h3');
   title.style.cssText = 'margin:0;font-size:17px;color:#d29922;';
-  title.textContent = `Capturas pequeñas (${items.length})`;
+  title.textContent = `${translate('Capturas pequeñas')} (${items.length})`;
   const threshWrap = document.createElement('div');
   threshWrap.style.cssText = 'display:flex;align-items:center;gap:6px;margin-left:auto;font-size:12px;color:#8b949e;flex-wrap:wrap;';
-  threshWrap.innerHTML = `<label>Orden: <select id="tiny-sort-select" style="background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 6px;font-size:12px;"><option value="pkts_asc">Paquetes (menor a mayor)</option><option value="pkts_desc">Paquetes (mayor a menor)</option><option value="size_asc">Tamaño (menor a mayor)</option><option value="size_desc">Tamaño (mayor a menor)</option></select></label><label>Máx. pkts: <input type="number" id="tiny-max-pkts-input" min="1" max="5000" value="5" style="width:64px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 6px;font-size:12px;"></label><button type="button" id="tiny-reload-btn" class="secondary" style="padding:4px 9px;font-size:12px;">Buscar</button>`;
+  threshWrap.innerHTML = `<label>${translate('Orden:')} <select id="tiny-sort-select" style="background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 6px;font-size:12px;"><option value="pkts_asc">${translate('Paquetes (menor a mayor)')}</option><option value="pkts_desc">${translate('Paquetes (mayor a menor)')}</option><option value="size_asc">${translate('Tamaño (menor a mayor)')}</option><option value="size_desc">${translate('Tamaño (mayor a menor)')}</option></select></label><label>${translate('Máx. pkts:')} <input type="number" id="tiny-max-pkts-input" min="1" max="5000" value="5" style="width:64px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 6px;font-size:12px;"></label><button type="button" id="tiny-reload-btn" class="secondary" style="padding:4px 9px;font-size:12px;">${translate('Buscar')}</button>`;
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button'; closeBtn.className = 'secondary'; closeBtn.style.padding = '4px 12px'; closeBtn.textContent = translate('Cerrar');
   closeBtn.onclick = () => { modal.style.display = 'none'; };
@@ -252,7 +252,7 @@ function openTinyCapturesModal(list, detailsList = null) {
   card.appendChild(header);
   const toolbar = document.createElement('div');
   toolbar.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;';
-  toolbar.innerHTML = `<label style="display:flex;align-items:center;gap:5px;font-size:12px;color:#8b949e;cursor:pointer;"><input type="checkbox" id="tiny-select-all"> Seleccionar visibles</label><button type="button" id="tiny-delete-selected-btn" class="secondary" disabled style="padding:4px 10px;font-size:12px;border-color:#f85149;color:#f85149;">Eliminar seleccionados (0)</button><input type="search" id="tiny-filter-input" placeholder="Filtrar por ruta, build o pkts..." style="flex:1;min-width:200px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 9px;font-size:12.5px;">`;
+  toolbar.innerHTML = `<label style="display:flex;align-items:center;gap:5px;font-size:12px;color:#8b949e;cursor:pointer;"><input type="checkbox" id="tiny-select-all"> ${translate('Seleccionar visibles')}</label><button type="button" id="tiny-delete-selected-btn" class="secondary" disabled style="padding:4px 10px;font-size:12px;border-color:#f85149;color:#f85149;">Eliminar seleccionados (0)</button><input type="search" id="tiny-filter-input" placeholder="${translate('Filtrar por ruta, build o pkts...')}" style="flex:1;min-width:200px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 9px;font-size:12.5px;">`;
   card.appendChild(toolbar);
   const scroll = document.createElement('div');
   scroll.style.cssText = 'max-height:440px;overflow-y:auto;display:grid;gap:7px;';
@@ -260,7 +260,7 @@ function openTinyCapturesModal(list, detailsList = null) {
   const sortSel = threshWrap.querySelector('#tiny-sort-select'), maxInp = threshWrap.querySelector('#tiny-max-pkts-input'), reloadBtn = threshWrap.querySelector('#tiny-reload-btn');
   const selectAllCb = toolbar.querySelector('#tiny-select-all'), delSelBtn = toolbar.querySelector('#tiny-delete-selected-btn'), filterInp = toolbar.querySelector('#tiny-filter-input');
   const selectedSet = new Set();
-  const updateDelButton = () => { delSelBtn.textContent = `Eliminar seleccionados (${selectedSet.size})`; delSelBtn.disabled = selectedSet.size === 0; };
+  const updateDelButton = () => { delSelBtn.textContent = `${translate('Eliminar seleccionados')} (${selectedSet.size})`; delSelBtn.disabled = selectedSet.size === 0; };
   function renderRows() {
     const q = filterInp.value.trim().toLowerCase(), sortBy = sortSel.value;
     const sorted = [...items].sort((a, b) => sortBy === 'pkts_desc' ? (b.pkts - a.pkts || a.filename.localeCompare(b.filename)) : sortBy === 'size_asc' ? (a.size_bytes - b.size_bytes || a.pkts - b.pkts) : sortBy === 'size_desc' ? (b.size_bytes - a.size_bytes || b.pkts - a.pkts) : (a.pkts - b.pkts || a.filename.localeCompare(b.filename)));
@@ -286,7 +286,7 @@ function openTinyCapturesModal(list, detailsList = null) {
       actions.append(inspectBtn, viewPktsBtn); row.append(left, actions); scroll.appendChild(row);
     }
     if (!shown) { const empty = document.createElement('div'); empty.style.cssText = 'color:#8b949e;font-size:13px;padding:14px 0;text-align:center;'; empty.textContent = translate('No captures found.'); scroll.appendChild(empty); }
-    title.textContent = `Capturas <= ${maxInp.value || 5} pkts (${q ? `${shown}/${items.length}` : items.length})`;
+    title.textContent = `${translate('Capturas')} <= ${maxInp.value || 5} pkts (${q ? `${shown}/${items.length}` : items.length})`;
   }
   selectAllCb.onchange = () => { const q = filterInp.value.trim().toLowerCase(); for (const it of items) { if (q && !`${it.pkts} pkts ${fmtSize(it.size_bytes)} ${it.filename}`.toLowerCase().includes(q)) continue; if (selectAllCb.checked) selectedSet.add(it.filename); else selectedSet.delete(it.filename); } updateDelButton(); renderRows(); };
   delSelBtn.onclick = async () => {
@@ -300,7 +300,7 @@ function openTinyCapturesModal(list, detailsList = null) {
     } catch (err) { if (typeof showToast === 'function') showToast(err.message, 'error'); updateDelButton(); }
   };
   async function fetchByMaxPkts() {
-    const val = Math.max(1, parseInt(maxInp.value, 10) || 5); reloadBtn.disabled = true; title.textContent = `Buscando capturas <= ${val} pkts...`;
+    const val = Math.max(1, parseInt(maxInp.value, 10) || 5); reloadBtn.disabled = true; title.textContent = `${translate('Buscando capturas')} <= ${val} pkts...`;
     try {
       const res = await fetch(`/api/small-sniffs?max_pkts=${val}`); const d = await res.json(); if (!res.ok) throw new Error(d.detail || 'Error');
       items = (d.details || []).map(x => ({ filename: x.filename, pkts: Number(x.pkts || 0), size_bytes: Number(x.size_bytes || 0) }));

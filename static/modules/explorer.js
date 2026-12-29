@@ -142,8 +142,37 @@ async function loadMatchingFiles(signal) {
     summary.textContent = data.files.length
         ? translate(data.files.length === 1 ? '1 capture' : '{count} captures', {count: data.files.length.toLocaleString()})
         : 'No captures match your filters.';
+    const filesSec = byId('files-list-section');
+    let sortSel = document.getElementById('explorer-files-sort');
+    if (!sortSel && filesSec) {
+      const actions = filesSec.querySelector('.heading .actions-group, .heading div, .actions-group') || filesSec.querySelector('.heading');
+      if (actions) {
+        sortSel = document.createElement('select');
+        sortSel.id = 'explorer-files-sort';
+        sortSel.ariaLabel = 'Sort captures';
+        sortSel.style.cssText = 'margin-right:8px;';
+        sortSel.innerHTML = `
+          <option value="name_asc">${translate('Nombre (A-Z)')}</option>
+          <option value="name_desc">${translate('Nombre (Z-A)')}</option>
+          <option value="pkts_asc">${translate('Paquetes (menor a mayor)')}</option>
+          <option value="pkts_desc">${translate('Paquetes (mayor a menor)')}</option>
+        `;
+        sortSel.onchange = () => runSearch(0);
+        actions.prepend(sortSel);
+      }
+    }
+    const sortBy = sortSel ? sortSel.value : 'name_asc';
+    const sortedFiles = [...data.files].sort((a, b) => {
+      const pa = Number(a.match_count ?? 0);
+      const pb = Number(b.match_count ?? 0);
+      if (sortBy === 'name_desc') return String(b.filename).localeCompare(String(a.filename));
+      if (sortBy === 'pkts_asc') return pa - pb || String(a.filename).localeCompare(String(b.filename));
+      if (sortBy === 'pkts_desc') return pb - pa || String(a.filename).localeCompare(String(b.filename));
+      return String(a.filename).localeCompare(String(b.filename));
+    });
+
     const fragment = document.createDocumentFragment();
-    for (const file of data.files) {
+    for (const file of sortedFiles) {
         const row = document.createElement('div');
         row.className = 'packet';
         const open = document.createElement('button');
@@ -469,7 +498,7 @@ window.addEventListener('DOMContentLoaded', () => {
       const prevBtn = document.createElement('button');
       prevBtn.type = 'button';
       prevBtn.className = 'secondary';
-      prevBtn.textContent = '◀ Prev capture';
+      prevBtn.textContent = translate('◀ Captura anterior');
       prevBtn.disabled = !prevPath;
       prevBtn.onclick = () => prevPath && window.openSniffPacketsByPath(prevPath);
 
@@ -480,7 +509,7 @@ window.addEventListener('DOMContentLoaded', () => {
       const nextBtn = document.createElement('button');
       nextBtn.type = 'button';
       nextBtn.className = 'secondary';
-      nextBtn.textContent = 'Next capture ▶';
+      nextBtn.textContent = translate('Siguiente captura ▶');
       nextBtn.disabled = !nextPath;
       nextBtn.onclick = () => nextPath && window.openSniffPacketsByPath(nextPath);
 
@@ -491,7 +520,7 @@ window.addEventListener('DOMContentLoaded', () => {
     delBtn.type = 'button';
     delBtn.className = 'secondary';
     delBtn.style.cssText = 'border-color:#f85149;color:#f85149;';
-    delBtn.textContent = 'Delete file';
+    delBtn.textContent = translate('Eliminar archivo');
     delBtn.onclick = async () => {
       if (!confirm(`Quarantine file and remove from index?\n\n${selectedFileName}`)) return;
       delBtn.disabled = true;
