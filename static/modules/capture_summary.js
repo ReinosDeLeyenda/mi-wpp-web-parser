@@ -60,6 +60,7 @@
       const d = await res.json();
       box.style.display = 'grid';
       box.dataset.loaded = '1';
+      box.dataset.gossipCount = String(d.gossip_count || 0);
 
       const headerLine = `
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid #21262d;padding-bottom:6px;">

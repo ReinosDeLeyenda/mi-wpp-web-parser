@@ -533,10 +533,16 @@ def get_capture_summary(file_id: int):
                     break
             return out
 
+        gossip_pkts = sum(int(r["pkt_count"] or 0) for r in op_rows if "GOSSIP_MESSAGE" in (r["opcode"] or "").upper())
+        if gossip_pkts == 0:
+            g_ent = conn.execute("SELECT COUNT(*) AS c FROM file_entities WHERE file_id = ? AND entity LIKE 'Gossip:%'", (file_id,)).fetchone()
+            gossip_pkts = int(g_ent["c"] or 0) if g_ent else 0
+
         return {
             "file_id": file_id,
             "total_packets": total_pkts,
             "unique_opcodes": unique_opcodes,
+            "gossip_count": gossip_pkts,
             "counted": used_fts,
             "top_opcodes": top_opcodes,
             "maps": _fmt(maps_c, 5, allow_zero=True),
@@ -613,3 +619,155 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
 
     result.sort(key=lambda r: r["count"], reverse=True)
     return {"file_id": file_id, "movers": result[:100]}
+
+
+@router.get("/api/capture-gossip")
+def get_capture_gossip(file_id: int = Query(..., gt=0)):
+    npc_texts = {}
+    menus = []
+    selected_opts = set()
+    active_menu_by_npc = {}
+    active_opt_by_npc = {}
+
+    entry_re = re.compile(r"\bEntry:\s*(\d+)\b")
+    menu_re = re.compile(r"\b(?:Menu\s*Id|GossipMenu\s*Id):\s*(\d+)\b", re.IGNORECASE)
+    text_id_re = re.compile(r"\b(?:Text\s*Id|GreetingText\s*Id|NpcText\s*Id):\s*(\d+)\b", re.IGNORECASE)
+    text_line_re = re.compile(r"\bText(?:\s*0_0|\s*0_1|\s*0|\s*1)?\s*:\s*(.+)")
+    opt_start_re = re.compile(r"^\[(\d+)\]\s*(?:Option\s*ID|ClientOption|GossipOption\s*ID)\s*:\s*(\d+)", re.IGNORECASE)
+    opt_text_re = re.compile(r"(?:^\[\d+\]\s*)?(?:Option)?Text\s*:\s*(.+)", re.IGNORECASE)
+    opt_icon_re = re.compile(r"(?:^\[\d+\]\s*)?(?:Option\s*Npc|OptionType|Icon)\s*:\s*(\d+)", re.IGNORECASE)
+    box_text_re = re.compile(r"(?:^\[\d+\]\s*)?Box\s*Text\s*:\s*(.+)", re.IGNORECASE)
+    box_money_re = re.compile(r"(?:^\[\d+\]\s*)?(?:Box\s*Money|Required\s*money)\s*:\s*(\d+)", re.IGNORECASE)
+    quest_start_re = re.compile(r"^\[(\d+)\]\s*Quest\s*ID\s*:\s*(\d+)", re.IGNORECASE)
+    quest_id_re = re.compile(r"\bQuest\s*ID\s*:\s*(\d+)", re.IGNORECASE)
+    quest_title_re = re.compile(r"(?:^\[\d+\]\s*)?(?:Quest)?Title\s*:\s*(.+)", re.IGNORECASE)
+
+    def _attach_outcome(npc_entry, outcome_obj):
+        target_opt = active_opt_by_npc.get(npc_entry)
+        if target_opt is not None and not target_opt.get("outcome"):
+            target_opt["outcome"] = outcome_obj
+            return
+        m_prev = active_menu_by_npc.get(npc_entry)
+        if m_prev and m_prev.get("options"):
+            for o in m_prev["options"]:
+                if o.get("clicked") and not o.get("outcome"):
+                    o["outcome"] = outcome_obj
+                    return
+            if len(m_prev["options"]) == 1 and not m_prev["options"][0].get("outcome"):
+                m_prev["options"][0]["outcome"] = outcome_obj
+    for pkt in iter_packets_on_demand(int(file_id)):
+        op = pkt.get("opcode") or ""
+        body = pkt.get("payload") or ""
+        pkt_num = pkt.get("packet_number")
+        if "NPC_TEXT_UPDATE" in op or "BROADCAST_TEXT" in op:
+            m_tid = entry_re.search(body) or text_id_re.search(body)
+            tid = m_tid.group(1) if m_tid else ""
+            lines = [m.group(1).strip().strip('"') for m in text_line_re.finditer(body) if m.group(1).strip() and m.group(1).strip() != '""']
+            if tid and lines: npc_texts[tid] = lines[0]
+        elif "GOSSIP_SELECT_OPTION" in op:
+            m_m, m_o, m_ent = menu_re.search(body), re.search(r"\b(?:Option\s*ID|OptionIndex|GossipOption\s*ID)\s*:\s*(\d+)", body, re.IGNORECASE), entry_re.search(body)
+            npc_e = m_ent.group(1) if m_ent else ""
+            if m_m and m_o:
+                selected_opts.add(f"{m_m.group(1)}:{m_o.group(1)}")
+                opt_i = int(m_o.group(1))
+                m_prev = active_menu_by_npc.get(npc_e) if npc_e else (menus[-1] if menus else None)
+                if m_prev:
+                    for o in m_prev.get("options", []):
+                        if o["index"] == opt_i:
+                            o["clicked"] = True
+                            active_opt_by_npc[m_prev["npc_entry"]] = o
+                            break
+        elif "LIST_INVENTORY" in op and op.startswith("SMSG"):
+            m_ent = entry_re.search(body)
+            npc_e = m_ent.group(1) if m_ent else "0"
+            items, cur_it = [], None
+            for raw_ln in body.splitlines():
+                ln = raw_ln.strip()
+                if re.match(r"^\[\d+\]\s*(?:Slot|Item\s*Position|Item|Muid)\s*:\s*\d+", ln, re.IGNORECASE):
+                    if cur_it: items.append(cur_it)
+                    cur_it = {"slot": len(items) + 1, "item_id": 0, "price": 0, "max_count": -1, "ext_cost": 0}
+                if cur_it is not None:
+                    mi = re.search(r"\bItem\s*ID\s*:\s*(\d+)", ln, re.IGNORECASE)
+                    if mi: cur_it["item_id"] = int(mi.group(1))
+                    mp = re.search(r"\b(?:Price|BuyPrice)\s*:\s*(\d+)", ln, re.IGNORECASE)
+                    if mp: cur_it["price"] = int(mp.group(1))
+                    mc = re.search(r"\b(?:Max\s*Count|BuyCount|Available)\s*:\s*(-?\d+)", ln, re.IGNORECASE)
+                    if mc: cur_it["max_count"] = int(mc.group(1))
+                    me = re.search(r"\bExtended\s*Cost\s*:\s*(\d+)", ln, re.IGNORECASE)
+                    if me: cur_it["ext_cost"] = int(me.group(1))
+            if cur_it: items.append(cur_it)
+            items = [x for x in items if x["item_id"] > 0]
+            if items: _attach_outcome(npc_e, {"type": "vendor", "pkt": pkt_num, "npc_entry": npc_e, "items": items[:120]})
+        elif "TRAINER_LIST" in op and op.startswith("SMSG"):
+            m_ent = entry_re.search(body)
+            npc_e = m_ent.group(1) if m_ent else "0"
+            spells, cur_sp = [], None
+            for raw_ln in body.splitlines():
+                ln = raw_ln.strip()
+                if re.match(r"^\[\d+\]\s*Spell", ln, re.IGNORECASE):
+                    if cur_sp: spells.append(cur_sp)
+                    ms = re.search(r"Spell\s*ID\s*:\s*(\d+)", ln, re.IGNORECASE)
+                    cur_sp = {"spell_id": int(ms.group(1)) if ms else 0, "cost": 0, "req_level": 0}
+                elif cur_sp is not None:
+                    ms = re.search(r"\bSpell\s*ID\s*:\s*(\d+)", ln, re.IGNORECASE)
+                    if ms and cur_sp["spell_id"] == 0: cur_sp["spell_id"] = int(ms.group(1))
+                    mc = re.search(r"\b(?:Money\s*Cost|Cost)\s*:\s*(\d+)", ln, re.IGNORECASE)
+                    if mc: cur_sp["cost"] = int(mc.group(1))
+                    ml = re.search(r"\bReq\s*Level\s*:\s*(\d+)", ln, re.IGNORECASE)
+                    if ml: cur_sp["req_level"] = int(ml.group(1))
+            if cur_sp: spells.append(cur_sp)
+            spells = [x for x in spells if x["spell_id"] > 0]
+            if spells: _attach_outcome(npc_e, {"type": "trainer", "pkt": pkt_num, "npc_entry": npc_e, "spells": spells[:120]})
+        elif "SHOW_TAXI_NODES" in op and op.startswith("SMSG"):
+            m_ent = entry_re.search(body)
+            _attach_outcome(m_ent.group(1) if m_ent else "0", {"type": "taxi", "pkt": pkt_num})
+        elif "GOSSIP_MESSAGE" in op:
+            m_ent, m_menu, m_tid = entry_re.search(body), menu_re.search(body), text_id_re.search(body)
+            npc_entry, menu_id, text_id = (m_ent.group(1) if m_ent else "0"), (m_menu.group(1) if m_menu else "0"), (m_tid.group(1) if m_tid else "0")
+            inline_greeting = next((opt_text_re.match(r.strip()).group(1).strip().strip('"') for r in body.splitlines() if not r.strip().startswith("[") and opt_text_re.match(r.strip()) and opt_text_re.match(r.strip()).group(1).strip().strip('"')), "")
+            options, quests, cur_opt, cur_quest = [], [], None, None
+            for raw_ln in body.splitlines():
+                ln = raw_ln.strip()
+                m_os, m_qs = opt_start_re.match(ln), quest_start_re.match(ln)
+                if m_os:
+                    if cur_opt: options.append(cur_opt)
+                    if cur_quest: quests.append(cur_quest); cur_quest = None
+                    cur_opt = {"index": int(m_os.group(2)), "icon": "0", "text": "", "box_text": "", "box_money": 0, "outcome": None}
+                    continue
+                if m_qs:
+                    if cur_opt: options.append(cur_opt); cur_opt = None
+                    if cur_quest: quests.append(cur_quest)
+                    cur_quest = {"quest_id": int(m_qs.group(2)), "title": ""}
+                    continue
+                if cur_opt is not None:
+                    mt, mi, mb, mm = opt_text_re.match(ln), opt_icon_re.match(ln), box_text_re.match(ln), box_money_re.match(ln)
+                    if mt and not cur_opt["text"]: cur_opt["text"] = mt.group(1).strip().strip('"')
+                    if mi: cur_opt["icon"] = mi.group(1)
+                    if mb: cur_opt["box_text"] = mb.group(1).strip().strip('"')
+                    if mm: cur_opt["box_money"] = int(mm.group(1))
+                if cur_quest is not None:
+                    mq, mqt = quest_id_re.search(ln), quest_title_re.match(ln)
+                    if mq and cur_quest["quest_id"] == 0: cur_quest["quest_id"] = int(mq.group(1))
+                    if mqt and not cur_quest["title"]: cur_quest["title"] = mqt.group(1).strip().strip('"')
+            if cur_opt: options.append(cur_opt)
+            if cur_quest: quests.append(cur_quest)
+            new_m = {"pkt": pkt_num, "npc_entry": npc_entry, "menu_id": menu_id, "text_id": text_id, "greeting": inline_greeting, "options": options, "quests": quests}
+            if active_opt_by_npc.get(npc_entry) is not None:
+                _attach_outcome(npc_entry, {"type": "submenu", "pkt": pkt_num, "menu_id": menu_id, "text_id": text_id})
+                active_opt_by_npc[npc_entry] = None
+            menus.append(new_m); active_menu_by_npc[npc_entry] = new_m
+
+    deduped, by_sig = [], {}
+    for m in menus:
+        if not m["greeting"]: m["greeting"] = npc_texts.get(m["text_id"], "")
+        for o in m["options"]:
+            if f"{m['menu_id']}:{o['index']}" in selected_opts: o["clicked"] = True
+        sig = (m["npc_entry"], m["menu_id"], m["text_id"], tuple((o["index"], o["icon"], o["text"]) for o in m["options"]), tuple(q["quest_id"] for q in m["quests"]))
+        if sig in by_sig:
+            ex = by_sig[sig]; ex["seen_count"] += 1
+            for eo, no in zip(ex["options"], m["options"]):
+                if no.get("clicked"): eo["clicked"] = True
+                if no.get("outcome") and not eo.get("outcome"): eo["outcome"] = no["outcome"]
+        else:
+            m["seen_count"] = 1; by_sig[sig] = m; deduped.append(m)
+    return {"file_id": file_id, "menus": deduped[:150]}
