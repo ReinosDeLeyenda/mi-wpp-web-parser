@@ -59,7 +59,7 @@ POLICY = {
     ADMIN: {
         "GET": {
             "/api/auth/users", "/api/settings", "/api/progress", "/api/local-sniffs",
-            "/api/junk-files", "/api/quarantine", "/api/duplicates", "/api/corrupt-sniffs", "/api/system-stats", "/api/small-sniffs",
+            "/api/junk-files", "/api/quarantine", "/api/duplicates", "/api/corrupt-sniffs", "/api/system-stats", "/api/small-sniffs", "/api/capture-summary",
             "/api/build-stats", "/api/compare-builds", "/api/small-sniffs", "/api/unknown-build-sniffs", "/api/timeout-sniffs", "/api/export-stats-html", "/api/error-breakdown",
             "/api/build-opcodes-progress/{build}", "/api/build-opcodes/{build}",
             "/api/build-opcode-example", "/api/compare-builds", "/api/export-build-examples/{build}",

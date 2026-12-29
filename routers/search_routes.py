@@ -456,3 +456,92 @@ def export_unparsed_opcodes(request: Request):
         content="\n".join(lines) + "\n",
         headers={"Content-Disposition": "attachment; filename=unparsed_opcodes.txt"}
     )
+
+
+@router.get("/api/capture-summary")
+def get_capture_summary(file_id: int):
+    from collections import Counter
+    with closing(get_db()) as conn:
+        f_row = conn.execute("SELECT id, filename, expansion, patch FROM sniff_files WHERE id = ?", (file_id,)).fetchone()
+        if not f_row:
+            raise HTTPException(404, "Capture not found.")
+
+        # Top opcodes + total packets from file_opcodes
+        op_rows = conn.execute(
+            """
+            SELECT op.opcode, op.direction, fo.pkt_count
+            FROM file_opcodes fo
+            JOIN opcodes op ON op.id = fo.opcode_id
+            WHERE fo.file_id = ?
+            ORDER BY fo.pkt_count DESC
+            """,
+            (file_id,)
+        ).fetchall()
+        total_pkts = sum(int(r["pkt_count"] or 0) for r in op_rows)
+        unique_opcodes = len(op_rows)
+        top_opcodes = [{"name": r["opcode"], "count": int(r["pkt_count"] or 0)} for r in op_rows[:6]]
+
+        # Count entity occurrences from packets_index if available, else from file_entities
+        maps_c, spells_c, creatures_c, quests_c, objects_c = Counter(), Counter(), Counter(), Counter(), Counter()
+        has_fts = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='packets_index'").fetchone()
+        used_fts = False
+        if has_fts:
+            try:
+                p_rows = conn.execute("SELECT body FROM packets_index WHERE file_id = ? LIMIT 4000", (file_id,)).fetchall()
+                if p_rows:
+                    used_fts = True
+                    for pr in p_rows:
+                        txt = pr["body"] or ""
+                        for m in re.finditer(r"\bMap:\s*(\d+[^\r\n]*)", txt):
+                            maps_c[m.group(1).strip()[:48]] += 1
+                        for m in re.finditer(r"\bSpell(?:ID)?:\s*(\d+[^\r\n]*)", txt):
+                            spells_c[m.group(1).strip()[:48]] += 1
+                        for m in re.finditer(r"\bEntry:\s*(\d+[^\r\n]*)", txt):
+                            creatures_c[m.group(1).strip()[:48]] += 1
+                        for m in re.finditer(r"\bQuest(?:ID)?:\s*(\d+[^\r\n]*)", txt):
+                            quests_c[m.group(1).strip()[:48]] += 1
+                        for m in re.finditer(r"\bGameObject:\s*(\d+[^\r\n]*)", txt):
+                            objects_c[m.group(1).strip()[:48]] += 1
+            except Exception:
+                used_fts = False
+
+        if not used_fts:
+            e_rows = conn.execute("SELECT entity FROM file_entities WHERE file_id = ?", (file_id,)).fetchall()
+            for er in e_rows:
+                ent = str(er["entity"] or "")
+                if ent.startswith("Map:"):
+                    maps_c[ent[4:].strip()[:48]] += 1
+                elif ent.startswith("Spell:"):
+                    spells_c[ent[6:].strip()[:48]] += 1
+                elif ent.startswith("Entry:"):
+                    creatures_c[ent[6:].strip()[:48]] += 1
+                elif ent.startswith("Quest:"):
+                    quests_c[ent[6:].strip()[:48]] += 1
+                elif ent.startswith("GameObject:"):
+                    objects_c[ent[11:].strip()[:48]] += 1
+
+        def _fmt(counter, limit, allow_zero=False):
+            out = []
+            for k, v in counter.most_common(limit + 5):
+                if not k:
+                    continue
+                first_tok = k.split()[0]
+                if not allow_zero and first_tok == "0":
+                    continue
+                out.append({"label": k, "count": v if used_fts else None})
+                if len(out) >= limit:
+                    break
+            return out
+
+        return {
+            "file_id": file_id,
+            "total_packets": total_pkts,
+            "unique_opcodes": unique_opcodes,
+            "counted": used_fts,
+            "top_opcodes": top_opcodes,
+            "maps": _fmt(maps_c, 5, allow_zero=True),
+            "spells": _fmt(spells_c, 10),
+            "creatures": _fmt(creatures_c, 10),
+            "quests": _fmt(quests_c, 5),
+            "objects": _fmt(objects_c, 5),
+        }
