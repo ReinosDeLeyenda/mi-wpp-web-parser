@@ -53,6 +53,7 @@
             <option value="move">Movimiento y Teleports</option>
             <option value="text">Textos / Emotes / Sonidos</option>
           </select>
+          <button type="button" id="ct-3d-btn" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#f85149;color:#ff7b72;font-weight:bold;">🌐 Vista 3D</button>
           <button type="button" id="ct-copy-btn" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#58a6ff;color:#58a6ff;">Copiar Resumen</button>
           <button type="button" id="ct-close-btn" class="secondary" style="padding:4px 10px;font-size:12px;">Cerrar</button>
         </div>
@@ -62,7 +63,20 @@
           <div style="font-size:11.5px;font-weight:bold;color:#8b949e;border-bottom:1px solid #21262d;padding-bottom:5px;">Criaturas Relacionadas</div>
           <div id="ct-related-col" style="display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:#6e7681;">Sin criaturas relacionadas.</div>
         </div>
-        <div id="ct-body" style="overflow-y:auto;background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:10px;font-size:12.5px;">Selecciona un NPC de la lista o escribe su Entry ID y pulsa Analizar ID.</div>
+        <div style="position:relative;display:flex;flex-direction:column;background:#0d1117;border:1px solid #21262d;border-radius:8px;overflow:hidden;">
+          <div id="ct-body" style="flex:1;overflow-y:auto;padding:10px;font-size:12.5px;">Selecciona un NPC de la lista o escribe su Entry ID y pulsa Analizar ID.</div>
+          <div id="ct-3d-wrap" style="display:none;flex:1;flex-direction:column;background:#070b10;">
+            <canvas id="ct-3d-canvas" style="width:100%;flex:1;cursor:grab;display:block;"></canvas>
+            <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:#161b22;border-top:1px solid #21262d;font-size:11.5px;">
+              <button type="button" id="ct-3d-play" class="secondary" style="padding:2px 8px;font-size:11px;">▶ Play</button>
+              <input type="range" id="ct-3d-slider" min="0" max="100" value="100" style="flex:1;">
+              <span id="ct-3d-time" style="font-family:monospace;color:#8b949e;min-width:65px;text-align:right;">100%</span>
+              <span style="color:#ff7b72;">● Boss</span>
+              <span style="color:#e3b341;">● Adds</span>
+              <span style="color:#58a6ff;">● Players</span>
+            </div>
+          </div>
+        </div>
         <div style="background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:10px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">
           <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #21262d;padding-bottom:5px;">
             <span style="font-size:11.5px;font-weight:bold;color:#d2a8ff;">Hechizos Usados</span>
@@ -76,8 +90,8 @@
     modal.querySelector('#ct-close-btn').onclick = () => { modal.style.display = 'none'; };
     const npcSel = modal.querySelector('#ct-npc-sel'), filterInp = modal.querySelector('#ct-npc-filter'), goBtn = modal.querySelector('#ct-go-btn');
     const catSel = modal.querySelector('#ct-cat-sel'), relCol = modal.querySelector('#ct-related-col'), spellsCol = modal.querySelector('#ct-spells-col');
-    const spellClearBtn = modal.querySelector('#ct-spell-clear'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn');
-    let allNpcs = [], curEvents = [], curNpcTitle = '', selectedSpellId = null;
+    const spellClearBtn = modal.querySelector('#ct-spell-clear'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play');
+    let allNpcs = [], curEvents = [], curTracks3D = [], curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.65, camPitch = 0.55, camZoom = 1.0;
 
     const CAT_STYLE = {
       spawn:   { icon: '🟢', color: '#3fb950' },
@@ -149,6 +163,8 @@
       const r = await fetch(`/api/capture-creature-timeline?file_id=${encodeURIComponent(fid)}&entry=${encodeURIComponent(cleanId)}`);
       const d = await r.json();
       curEvents = d.events || [];
+      curTracks3D = d.tracks_3d || [];
+      if (is3dOpen) drawEncounter3D();
       curNpcTitle = `NPC ${d.entry}${d.name ? ` (${d.name})` : ''}`;
       const rels = d.related || [];
       if (rels.length) {
@@ -167,6 +183,106 @@
       renderSpellsSidebar();
       renderEvents();
     }
+
+
+    function drawEncounter3D() {
+      if (!cvs3d || !is3dOpen) return;
+      const rect = cvs3d.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        cvs3d.width = Math.floor(rect.width * (window.devicePixelRatio || 1));
+        cvs3d.height = Math.floor(rect.height * (window.devicePixelRatio || 1));
+      }
+      const ctx = cvs3d.getContext('2d');
+      const W = cvs3d.width, H = cvs3d.height;
+      ctx.clearRect(0, 0, W, H);
+      if (!curTracks3D.length) {
+        ctx.fillStyle = '#8b949e'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('No hay coordenadas 3D registradas para este encuentro.', W / 2, H / 2);
+        return;
+      }
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity, maxT = 0.1;
+      curTracks3D.forEach(tr => tr.pts.forEach(([t, x, y, z]) => {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+        if (t > maxT) maxT = t;
+      }));
+      const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, cz = (minZ + maxZ) / 2;
+      const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 12);
+      const scale = (Math.min(W, H) * 0.42 * camZoom) / span;
+      const cosY = Math.cos(camYaw), sinY = Math.sin(camYaw), cosP = Math.cos(camPitch), sinP = Math.sin(camPitch);
+      const proj = (x, y, z) => {
+        const dx = x - cx, dy = y - cy, dz = z - cz;
+        const rx = dx * cosY - dy * sinY;
+        const ry = dx * sinY + dy * cosY;
+        const rz = dz * cosP - ry * sinP;
+        return [W / 2 + rx * scale, H / 2 - rz * scale];
+      };
+      // Draw ground grid
+      ctx.strokeStyle = 'rgba(48,54,61,0.45)'; ctx.lineWidth = 1;
+      const step = Math.max(5, Math.round(span / 8));
+      for (let g = -4; g <= 4; g++) {
+        const a1 = proj(cx + g * step, cy - 4 * step, minZ), b1 = proj(cx + g * step, cy + 4 * step, minZ);
+        ctx.beginPath(); ctx.moveTo(a1[0], a1[1]); ctx.lineTo(b1[0], b1[1]); ctx.stroke();
+        const a2 = proj(cx - 4 * step, cy + g * step, minZ), b2 = proj(cx + 4 * step, cy + g * step, minZ);
+        ctx.beginPath(); ctx.moveTo(a2[0], a2[1]); ctx.lineTo(b2[0], b2[1]); ctx.stroke();
+      }
+      const frac = Number(slider3d.value || 100) / 100;
+      const cutoffT = maxT * frac;
+      time3d.textContent = `${cutoffT.toFixed(1)}s`;
+      const COLORS = { boss: '#ff7b72', add: '#e3b341', player: '#58a6ff' };
+      curTracks3D.forEach(tr => {
+        const vis = tr.pts.filter(p => p[0] <= cutoffT + 0.01);
+        if (!vis.length) return;
+        const col = COLORS[tr.role] || '#8b949e';
+        ctx.strokeStyle = col; ctx.lineWidth = tr.role === 'boss' ? 2.6 : 1.4;
+        ctx.beginPath();
+        vis.forEach((p, idx) => {
+          const [sx, sy] = proj(p[1], p[2], p[3]);
+          if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        });
+        ctx.stroke();
+        const last = vis[vis.length - 1];
+        const [lx, ly] = proj(last[1], last[2], last[3]);
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(lx, ly, tr.role === 'boss' ? 5.5 : 3.8, 0, Math.PI * 2); ctx.fill();
+        if (tr.role !== 'player' || curTracks3D.length <= 15) {
+          ctx.fillStyle = '#e6edf3'; ctx.font = '11px monospace'; ctx.textAlign = 'left';
+          ctx.fillText(tr.label, lx + 7, ly + 4);
+        }
+      });
+    }
+
+    let dragging = false, lastMX = 0, lastMY = 0;
+    cvs3d.onmousedown = (e) => { dragging = true; lastMX = e.clientX; lastMY = e.clientY; cvs3d.style.cursor = 'grabbing'; };
+    window.addEventListener('mouseup', () => { dragging = false; if (cvs3d) cvs3d.style.cursor = 'grab'; });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging || !is3dOpen) return;
+      camYaw += (e.clientX - lastMX) * 0.008;
+      camPitch = Math.max(-1.4, Math.min(1.4, camPitch + (e.clientY - lastMY) * 0.008));
+      lastMX = e.clientX; lastMY = e.clientY;
+      drawEncounter3D();
+    });
+    cvs3d.onwheel = (e) => { e.preventDefault(); camZoom = Math.max(0.25, Math.min(6, camZoom * (e.deltaY < 0 ? 1.12 : 0.88))); drawEncounter3D(); };
+    slider3d.oninput = drawEncounter3D;
+    play3d.onclick = () => {
+      if (playTimer) { clearInterval(playTimer); playTimer = null; play3d.textContent = '▶ Play'; return; }
+      if (Number(slider3d.value) >= 100) slider3d.value = '0';
+      play3d.textContent = '⏸ Pause';
+      playTimer = setInterval(() => {
+        const nxt = Number(slider3d.value) + 1;
+        if (nxt > 100) { clearInterval(playTimer); playTimer = null; play3d.textContent = '▶ Play'; return; }
+        slider3d.value = String(nxt);
+        drawEncounter3D();
+      }, 60);
+    };
+    btn3d.onclick = () => {
+      is3dOpen = !is3dOpen;
+      bodyEl.style.display = is3dOpen ? 'none' : 'block';
+      wrap3d.style.display = is3dOpen ? 'flex' : 'none';
+      btn3d.textContent = is3dOpen ? '📋 Ver Timeline' : '🌐 Vista 3D';
+      if (is3dOpen) drawEncounter3D();
+    };
 
     spellClearBtn.onclick = () => { selectedSpellId = null; renderSpellsSidebar(); renderEvents(); };
     goBtn.onclick = () => loadNpcTimeline(filterInp.value);

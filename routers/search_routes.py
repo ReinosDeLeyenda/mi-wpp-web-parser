@@ -999,7 +999,22 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     last_pos = {}
     max_hp_map = {}
     events = []
+    tracks_3d = {}  # key -> {"label": str, "role": str, "pts": [[t, x, y, z], ...]}
+    player_names = {}
     first_ts = None
+
+    def _add_3d_pt(t_key: str, label: str, role: str, t_sec: float, x: float, y: float, z: float):
+        tr = tracks_3d.get(t_key)
+        if tr is None:
+            tr = {"label": label, "role": role, "pts": []}
+            tracks_3d[t_key] = tr
+        elif role == "boss":
+            tr["role"] = "boss"
+        pts = tr["pts"]
+        if pts and abs(pts[-1][1] - x) < 0.2 and abs(pts[-1][2] - y) < 0.2 and abs(pts[-1][3] - z) < 0.2:
+            return
+        if len(pts) < 400:
+            pts.append([t_sec, round(x, 2), round(y, 2), round(z, 2)])
 
     def _add_related(other_eid: int, role: str):
         if other_eid <= 0 or other_eid == target_e:
@@ -1011,7 +1026,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         related_npcs[other_eid]["count"] += 1
 
     for pkt in iter_packets_on_demand(int(file_id)):
-        if len(events) >= 500:
+        if len(events) >= 500 and len(tracks_3d) >= 35:
             break
         op = pkt.get("opcode") or ""
         body = pkt.get("payload") or ""
@@ -1021,6 +1036,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             first_ts = ts_sec
 
         pkt_guids = {}
+        pkt_players = []
         for m_g in guid_pair_re.finditer(body):
             g_hex, e_id = m_g.group(1), int(m_g.group(2))
             if e_id > 0:
@@ -1028,8 +1044,29 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
                 pkt_guids[g_hex] = e_id
                 if e_id == target_e:
                     target_guids.add(g_hex)
+        for m_pl in re.finditer(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)[^\r\n]*?Player[^\r\n]*?(?:Name:\s*([A-Za-zÀ-ÿ]+))?", body):
+            p_hex = m_pl.group(1)
+            p_nm = (m_pl.group(2) or "").strip()
+            if p_nm:
+                player_names[p_hex] = p_nm
+            pkt_players.append(p_hex)
 
         rel_sec = round(ts_sec - first_ts, 2) if (ts_sec is not None and first_ts is not None) else 0.0
+
+        # Record 3D positions for boss, related creatures, and nearby/interacting players
+        if ("UPDATE_OBJECT" in op or "MONSTER_MOVE" in op or "SPLINE_MOVE" in op or "MSG_MOVE" in op or "CMSG_MOVE" in op or "SMSG_MOVE" in op):
+            m_pos3 = dest_re.search(body) or pos_re.search(body)
+            if m_pos3:
+                px, py, pz = float(m_pos3.group(1)), float(m_pos3.group(2)), float(m_pos3.group(3))
+                for g_hex, e_id in pkt_guids.items():
+                    if e_id == target_e:
+                        _add_3d_pt(f"boss:{g_hex}", f"[{target_e}] {npc_names.get(target_e) or 'Boss'}", "boss", rel_sec, px, py, pz)
+                    elif e_id in related_npcs:
+                        _add_3d_pt(f"add:{g_hex}", f"[{e_id}] {npc_names.get(e_id) or 'Add'}", "add", rel_sec, px, py, pz)
+                for p_hex in pkt_players:
+                    if target_guids or ("MSG_MOVE" in op or "CMSG_MOVE" in op or "SMSG_MOVE" in op):
+                        pl_lbl = player_names.get(p_hex) or f"Player {p_hex[-6:]}"
+                        _add_3d_pt(f"plr:{p_hex}", pl_lbl, "player", rel_sec, px, py, pz)
 
         if "UPDATE_OBJECT" in op and target_guids:
             m_sb = summoned_by_re.search(body)
@@ -1127,4 +1164,6 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             ev["title"] = ev["title"].replace(f"NPC #{reid}", f"{npc_names[reid]} (#{reid})")
 
     rel_list = sorted(related_npcs.values(), key=lambda x: (0 if x["role"] == "Summoned / Add" else 1, -x["count"]))
-    return {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "related": rel_list, "events": events}
+    # Capture 3D movement points for boss, related adds, and involved players
+    tracks_list = [v for v in tracks_3d.values() if len(v["pts"]) >= 1]
+    return {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "related": rel_list, "events": events, "tracks_3d": tracks_list[:45]}
