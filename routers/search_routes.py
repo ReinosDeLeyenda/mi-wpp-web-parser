@@ -590,12 +590,10 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
     for pkt in iter_packets_on_demand(int(file_id)):
         op = pkt.get("opcode") or ""
         body = pkt.get("payload") or ""
-        # Only process NPC/Spline movement or UpdateObject, never player movement updates
         if "MONSTER_MOVE" not in op and "SPLINE" not in op and "UPDATE_OBJECT" not in op:
             continue
-        if "MSG_MOVE_" in body or "Type: Player" in body and "UPDATE_OBJECT" not in op:
+        if "MSG_MOVE_" in body or ("Type: Player" in body and "UPDATE_OBJECT" not in op):
             continue
-
         blocks = block_split_re.split(body) if "UPDATE_OBJECT" in op else [body]
         for blk in blocks:
             if "Points:" not in blk and "Destination:" not in blk and "MONSTER_MOVE" not in op and "SPLINE" not in op:
@@ -609,70 +607,38 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
             if not entry:
                 m_e = entry_re.search(blk)
                 entry = m_e.group(1) if m_e else ""
-            # Require either explicit Creature/Vehicle type or a valid NPC Entry ID
             if not entry and obj_type.lower() not in ("creature", "vehicle"):
                 continue
-
             ordered_pts = []
             m_pos = pos_re.search(blk)
-            if m_pos:
-                ordered_pts.append(m_pos.groups())
+            if m_pos: ordered_pts.append(m_pos.groups())
             spline_pts = pt_re.findall(blk)
-            if spline_pts:
-                ordered_pts.extend(spline_pts)
+            if spline_pts: ordered_pts.extend(spline_pts)
             else:
                 m_dest = dest_re.search(blk)
-                if m_dest:
-                    ordered_pts.append(m_dest.groups())
-
-            if not ordered_pts:
-                continue
-
+                if m_dest: ordered_pts.append(m_dest.groups())
+            if not ordered_pts: continue
             label = f"Entry {entry} ({guid[-10:]})" if entry else guid
             rec = movers.setdefault(guid, {"key": label, "entry": entry, "guid": guid, "points": [], "closed": False})
-            if rec["closed"]:
-                continue
+            if rec["closed"]: continue
             for xs, ys, zs in ordered_pts:
                 x, y, z = round(float(xs), 3), round(float(ys), 3), round(float(zs), 3)
                 if rec["points"]:
                     lx, ly, lz = rec["points"][-1]["x"], rec["points"][-1]["y"], rec["points"][-1]["z"]
                     d = math.sqrt((x - lx) ** 2 + (y - ly) ** 2 + (z - lz) ** 2)
-                    if d < 0.25 or d > 90.0:
-                        continue
+                    if d < 0.25 or d > 90.0: continue
                     if len(rec["points"]) >= 5:
                         sx, sy, sz = rec["points"][0]["x"], rec["points"][0]["y"], rec["points"][0]["z"]
                         if math.sqrt((x - sx) ** 2 + (y - sy) ** 2 + (z - sz) ** 2) < 1.2:
                             rec["closed"] = True
                             break
-                rec["points"].append({
-                    "x": x,
-                    "y": y,
-                    "z": z,
-                    "pkt": pkt.get("packet_number"),
-                    "op": op,
-                    "ts": pkt.get("timestamp") or ""
-                })
-
+                rec["points"].append({"x": x, "y": y, "z": z, "pkt": pkt.get("packet_number"), "op": op, "ts": pkt.get("timestamp") or ""})
     result = []
     for rec in movers.values():
         pts = rec["points"]
-        if len(pts) < 2:
-            continue
-        dist = 0.0
-        for i in range(1, len(pts)):
-            dx = pts[i]["x"] - pts[i - 1]["x"]
-            dy = pts[i]["y"] - pts[i - 1]["y"]
-            dz = pts[i]["z"] - pts[i - 1]["z"]
-            dist += math.sqrt(dx * dx + dy * dy + dz * dz)
-        result.append({
-            "key": rec["key"],
-            "entry": rec["entry"],
-            "guid": rec["guid"],
-            "count": len(pts),
-            "distance": round(dist, 2),
-            "points": pts[:1000]
-        })
-
+        if len(pts) < 2: continue
+        dist = sum(math.sqrt((pts[i]["x"]-pts[i-1]["x"])**2 + (pts[i]["y"]-pts[i-1]["y"])**2 + (pts[i]["z"]-pts[i-1]["z"])**2) for i in range(1, len(pts)))
+        result.append({"key": rec["key"], "entry": rec["entry"], "guid": rec["guid"], "count": len(pts), "distance": round(dist, 2), "points": pts[:1000]})
     result.sort(key=lambda r: r["count"], reverse=True)
     return {"file_id": file_id, "movers": result[:100]}
 
@@ -882,3 +848,75 @@ def release_capture_cache(file_id: int | None = Query(None)):
     from parser_engine import release_on_demand_cache
     release_on_demand_cache(file_id)
     return {"ok": True, "released": file_id}
+
+
+@router.post("/api/release-capture")
+def release_capture_cache(file_id: int | None = Query(None)):
+    from parser_engine import release_on_demand_cache
+    release_on_demand_cache(file_id)
+    return {"ok": True, "released": file_id}
+
+def _ensure_entity_names_table(conn):
+    conn.execute("CREATE TABLE IF NOT EXISTS entity_names (kind TEXT NOT NULL, entry INTEGER NOT NULL, name TEXT NOT NULL, quality INTEGER DEFAULT 1, source TEXT DEFAULT 'sniff', PRIMARY KEY (kind, entry)) WITHOUT ROWID")
+
+def _harvest_names_from_capture(file_id: int, conn):
+    found = {}
+    ent_re = re.compile(r"\bEntry:\s*(\d+)\b")
+    name_re = re.compile(r"^\s*(?:Name|Title|LogTitle)(?:\s*0)?\s*:\s*(.+)$", re.MULTILINE)
+    qual_re = re.compile(r"^\s*(?:Quality|OverallQualityID)\s*:\s*(\d+)", re.MULTILINE)
+    for pkt in iter_packets_on_demand(int(file_id)):
+        op = pkt.get("opcode") or ""
+        body = pkt.get("payload") or ""
+        kind = "item" if ("ITEM_QUERY" in op or ("DB_REPLY" in op and "ItemSparse" in body)) else ("npc" if "CREATURE_QUERY" in op else ("quest" if "QUEST_QUERY" in op else ""))
+        if not kind: continue
+        m_e, m_n = ent_re.search(body), name_re.search(body)
+        if m_e and m_n:
+            eid = int(m_e.group(1))
+            nm = m_n.group(1).strip().strip('"')
+            if eid > 0 and nm and nm != '""':
+                m_q = qual_re.search(body)
+                found[(kind, eid)] = (nm, int(m_q.group(1)) if m_q else 1)
+    if found:
+        from database import DB_WRITE_LOCK
+        with DB_WRITE_LOCK:
+            conn.executemany("INSERT INTO entity_names (kind, entry, name, quality, source) VALUES (?, ?, ?, ?, 'sniff') ON CONFLICT(kind, entry) DO UPDATE SET name=excluded.name, quality=excluded.quality", [(k, eid, nm, q) for (k, eid), (nm, q) in found.items()])
+            conn.commit()
+
+@router.post("/api/resolve-names")
+def resolve_entity_names(payload: dict, file_id: int | None = Query(None)):
+    import urllib.request, json as _json
+    base_tip = "https://nether.wowhead.com/tooltip/"
+    requests_map = {k: [int(x) for x in (payload.get(p) or []) if str(x).isdigit() and int(x) > 0][:150] for k, p in (("item", "items"), ("spell", "spells"), ("npc", "npcs"), ("quest", "quests"))}
+    resolved = {"item": {}, "spell": {}, "npc": {}, "quest": {}}
+    with closing(get_db()) as conn:
+        _ensure_entity_names_table(conn)
+        if file_id:
+            try: _harvest_names_from_capture(int(file_id), conn)
+            except Exception: pass
+        missing = {"item": [], "spell": [], "npc": [], "quest": []}
+        for kind, ids in requests_map.items():
+            if not ids: continue
+            ph = ",".join("?" for _ in ids)
+            for r in conn.execute(f"SELECT entry, name, quality, source FROM entity_names WHERE kind=? AND entry IN ({ph})", [kind, *ids]).fetchall():
+                resolved[kind][str(r["entry"])] = {"name": r["name"], "quality": r["quality"], "source": r["source"]}
+            missing[kind] = [i for i in ids if str(i) not in resolved[kind]]
+        new_rows = []
+        for kind, ids in missing.items():
+            for eid in ids[:60]:
+                try:
+                    req = urllib.request.Request(f"{base_tip}{kind}/{eid}?dataEnv=8&locale=0", headers={"User-Agent": "Mozilla/5.0"})
+                    with urllib.request.urlopen(req, timeout=4) as resp:
+                        data = _json.loads(resp.read().decode("utf-8", errors="ignore"))
+                    nm = (data.get("name") or "").strip()
+                    q = int(data.get("quality") if data.get("quality") is not None else 1)
+                    if nm:
+                        resolved[kind][str(eid)] = {"name": nm, "quality": q, "source": "wowhead"}
+                        new_rows.append((kind, eid, nm, q))
+                except Exception:
+                    continue
+        if new_rows:
+            from database import DB_WRITE_LOCK
+            with DB_WRITE_LOCK:
+                conn.executemany("INSERT OR IGNORE INTO entity_names (kind, entry, name, quality, source) VALUES (?, ?, ?, ?, 'wowhead')", new_rows)
+                conn.commit()
+    return {"names": resolved}

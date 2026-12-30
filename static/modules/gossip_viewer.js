@@ -110,6 +110,7 @@
     };
     host.innerHTML = `<div style="width:100%;max-width:760px;background:#161b22;border:2px solid #7c5222;border-radius:10px;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,0.85);"><div style="background:linear-gradient(180deg,#4a2c0f 0%,#2d1906 100%);color:#ffd100;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><strong id="gsp-taxi-title">Flight Map · NPC ${curMenu.npc_entry} · Node #${curN}</strong><div style="display:flex;gap:6px;align-items:center;"><select id="gsp-taxi-map-sel" style="background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:3px 8px;font-size:12px;"><option value="1">Kalimdor (Map 1)</option><option value="0">Eastern Kingdoms (Map 0)</option><option value="530">Outland (Map 530)</option><option value="571">Northrend (Map 571)</option></select><button type="button" id="gsp-back-menu" class="secondary" style="padding:3px 10px;font-size:11.5px;">Back to Gossip</button></div></div><div style="padding:12px;display:flex;flex-direction:column;gap:8px;"><canvas id="gsp-taxi-canvas" width="720" height="420" style="width:100%;height:420px;background:#0a111a;border:1px solid #30363d;border-radius:8px;cursor:crosshair;"></canvas><div id="gsp-taxi-hover" style="font-family:monospace;font-size:12px;color:#8b949e;">Hover over any flight point to see its real WoW zone name and coordinates.</div><div id="gsp-taxi-chips" style="display:flex;gap:5px;flex-wrap:wrap;max-height:95px;overflow-y:auto;"></div></div><div style="background:#0d1117;padding:6px 12px;font-size:11px;color:#8b949e;font-family:monospace;">SMSG_SHOW_TAXI_NODES · Pkt #${opt.outcome.pkt}</div></div>`;
     host.querySelector('#gsp-back-menu').onclick = onBack;
+      hydrateGossipNames(curMenu);
     const db = Object.fromEntries(Object.entries(TAXI_DB).map(([k, v]) => [k, getProjectedInfo({ name: v.n, map: v.m, x: v.x, y: v.y }, Number(k))]));
     const curInfo = db[String(curN)], mapSel = host.querySelector('#gsp-taxi-map-sel'), titleEl = host.querySelector('#gsp-taxi-title'), chipsEl = host.querySelector('#gsp-taxi-chips'), cvs = host.querySelector('#gsp-taxi-canvas'), hoverEl = host.querySelector('#gsp-taxi-hover');
     if (curInfo && String(curInfo.effMap) in MAP_NAMES) mapSel.value = String(curInfo.effMap);
@@ -243,7 +244,40 @@
         }
         roleSel.onchange = rebuildMenuOptions;
         const fmtMoney = c => { const v = Number(c || 0); if (!v) return 'Free'; const g = Math.floor(v / 10000), s = Math.floor((v % 10000) / 100), cp = v % 100; return [g ? `${g}g` : '', s ? `${s}s` : '', cp ? `${cp}c` : ''].filter(Boolean).join(' '); };
-      let curMenu = menus[0];
+              const Q_COLORS = ['#9d9d9d', '#ffffff', '#1eff00', '#0070dd', '#a335ee', '#ff8000', '#e6cc80', '#00ccff'];
+        const nameCache = { item: {}, spell: {}, npc: {}, quest: {} };
+        async function hydrateGossipNames(menuObj) {
+          const items = new Set(), spells = new Set(), npcs = new Set(), quests = new Set();
+          if (menuObj.npc_entry && Number(menuObj.npc_entry) > 0) npcs.add(Number(menuObj.npc_entry));
+          for (const q of (menuObj.quests || [])) if (q.quest_id) quests.add(Number(q.quest_id));
+          for (const o of (menuObj.options || [])) {
+            if (o.outcome?.type === 'vendor') for (const it of (o.outcome.items || [])) items.add(Number(it.item_id));
+            if (o.outcome?.type === 'trainer') for (const sp of (o.outcome.spells || [])) spells.add(Number(sp.spell_id));
+          }
+          const req = {
+            items: [...items].filter(id => !nameCache.item[id]),
+            spells: [...spells].filter(id => !nameCache.spell[id]),
+            npcs: [...npcs].filter(id => !nameCache.npc[id]),
+            quests: [...quests].filter(id => !nameCache.quest[id])
+          };
+          if (!req.items.length && !req.spells.length && !req.npcs.length && !req.quests.length) return;
+          try {
+            const r = await fetch(`/api/resolve-names?file_id=${encodeURIComponent(selectedFileId)}`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req)
+            });
+            if (!r.ok) return;
+            const d = await r.json();
+            for (const k of ['item', 'spell', 'npc', 'quest']) Object.assign(nameCache[k], d.names?.[k] || {});
+            box.querySelectorAll('[data-resolve-kind]').forEach(el => {
+              const k = el.dataset.resolveKind, id = el.dataset.resolveId, info = nameCache[k]?.[id];
+              if (info?.name) {
+                el.textContent = info.name;
+                if (k === 'item' && Q_COLORS[info.quality]) el.style.color = Q_COLORS[info.quality];
+              }
+            });
+          } catch (_) {}
+        }
+        let curMenu = menus[0];
       function renderMenu(idx) {
         curMenu = menus[idx] || menus[0];
         const qHtml = (curMenu.quests || []).map(q => `<div style="display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:4px;color:#4a2500;font-weight:600;"><span style="color:#b8860b;font-weight:900;font-size:15px;">!</span><span>${q.title || ('Quest #' + q.quest_id)}</span><span style="margin-left:auto;font-size:11px;opacity:0.65;">[${q.quest_id}]</span></div>`).join('');
@@ -253,20 +287,21 @@
           const clickedTag = o.clicked ? `<span style="margin-left:auto;background:#2ea043;color:#fff;border-radius:10px;padding:1px 7px;font-size:10.5px;">${_t('Elegida en sniff')}</span>` : '';
           return `<div class="gsp-opt-row" data-opt-idx="${oi}" style="display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:5px;cursor:pointer;color:#2b1700;" onmouseover="this.style.background='rgba(120,75,15,0.16)'" onmouseout="this.style.background='transparent'"><span>${ico}</span><span>${o.text || ('Option #' + o.index)}</span>${outTag}${clickedTag}</div>`;
         }).join('');
-        host.innerHTML = `<div style="width:100%;max-width:460px;background:linear-gradient(180deg,#f5e7b8 0%,#e7d298 100%);border:4px solid #5c3a14;border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,0.85),inset 0 0 24px rgba(120,75,20,0.35);color:#2b1700;font-family:Georgia,'Times New Roman',serif;overflow:hidden;"><div style="background:linear-gradient(180deg,#4a2c0f 0%,#2d1906 100%);color:#ffd100;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #7c5222;font-weight:bold;font-size:14px;"><span>NPC Entry: ${curMenu.npc_entry}</span><span style="font-size:11px;color:#d6b87c;font-family:monospace;">Menu ${curMenu.menu_id} · Text ${curMenu.text_id}</span></div><div style="padding:16px 18px;min-height:240px;display:flex;flex-direction:column;gap:12px;"><div style="font-size:14px;line-height:1.48;color:#231200;">${formatWowGreeting(curMenu.greeting)}</div>${qHtml ? `<div style="border-top:1px solid rgba(92,58,20,0.28);padding-top:8px;display:grid;gap:3px;">${qHtml}</div>` : ''}${oHtml ? `<div style="border-top:1px solid rgba(92,58,20,0.28);padding-top:8px;display:grid;gap:3px;">${oHtml}</div>` : ''}</div><div style="background:#3a220b;padding:7px 14px;display:flex;justify-content:space-between;align-items:center;border-top:2px solid #7c5222;"><span style="font-size:11px;color:#d6b87c;font-family:monospace;">Pkt #${curMenu.pkt}</span><button type="button" id="gsp-goodbye-btn" style="background:linear-gradient(180deg,#8b1e1e 0%,#5a0f0f 100%);color:#ffd100;border:1px solid #c9973e;border-radius:4px;padding:3px 16px;font-family:Georgia,serif;font-weight:bold;cursor:pointer;">Goodbye</button></div></div>`;
+        host.innerHTML = `<div style="width:100%;max-width:460px;background:linear-gradient(180deg,#f5e7b8 0%,#e7d298 100%);border:4px solid #5c3a14;border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,0.85),inset 0 0 24px rgba(120,75,20,0.35);color:#2b1700;font-family:Georgia,'Times New Roman',serif;overflow:hidden;"><div style="background:linear-gradient(180deg,#4a2c0f 0%,#2d1906 100%);color:#ffd100;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #7c5222;font-weight:bold;font-size:14px;"><span><span data-resolve-kind="npc" data-resolve-id="${curMenu.npc_entry}">NPC #${curMenu.npc_entry}</span> <small style="opacity:0.75;">(${curMenu.npc_entry})</small></span><span style="font-size:11px;color:#d6b87c;font-family:monospace;">Menu ${curMenu.menu_id} · Text ${curMenu.text_id}</span></div><div style="padding:16px 18px;min-height:240px;display:flex;flex-direction:column;gap:12px;"><div style="font-size:14px;line-height:1.48;color:#231200;">${formatWowGreeting(curMenu.greeting)}</div>${qHtml ? `<div style="border-top:1px solid rgba(92,58,20,0.28);padding-top:8px;display:grid;gap:3px;">${qHtml}</div>` : ''}${oHtml ? `<div style="border-top:1px solid rgba(92,58,20,0.28);padding-top:8px;display:grid;gap:3px;">${oHtml}</div>` : ''}</div><div style="background:#3a220b;padding:7px 14px;display:flex;justify-content:space-between;align-items:center;border-top:2px solid #7c5222;"><span style="font-size:11px;color:#d6b87c;font-family:monospace;">Pkt #${curMenu.pkt}</span><button type="button" id="gsp-goodbye-btn" style="background:linear-gradient(180deg,#8b1e1e 0%,#5a0f0f 100%);color:#ffd100;border:1px solid #c9973e;border-radius:4px;padding:3px 16px;font-family:Georgia,serif;font-weight:bold;cursor:pointer;">Goodbye</button></div></div>`;
         host.querySelector('#gsp-goodbye-btn').onclick = () => { modal.style.display = 'none'; };
+          hydrateGossipNames(curMenu);
         host.querySelectorAll('.gsp-opt-row').forEach(el => {
           const oi = parseInt(el.dataset.optIdx, 10), opt = (curMenu.options || [])[oi];
           el.onclick = () => {
             if (opt && opt.outcome && opt.outcome.type === 'taxi') { renderGeoTaxi(host, curMenu, opt, () => renderMenu(idx)); return; }
             if (opt && opt.outcome && opt.outcome.type === 'vendor') {
-              const cards = opt.outcome.items.map(it => `<div style="background:#1c2128;border:1px solid #30363d;border-radius:6px;padding:7px 9px;display:flex;flex-direction:column;gap:3px;"><div style="display:flex;justify-content:space-between;"><a href="https://wowhead.com{it.item_id}" target="_blank" rel="noopener noreferrer" style="color:#58a6ff;font-weight:bold;text-decoration:none;font-family:monospace;">Item #${it.item_id}</a><span style="color:#8b949e;font-size:11px;">Slot ${it.slot}</span></div><div style="font-size:11.5px;color:#e3b341;font-family:monospace;">${fmtMoney(it.price)}${it.ext_cost ? ` + ExtCost #${it.ext_cost}` : ''}</div><div style="font-size:11px;color:#8b949e;">Stock: ${it.max_count < 0 ? 'Unlimited' : it.max_count}</div></div>`).join('');
+              const cards = opt.outcome.items.map(it => `<div style="background:#1c2128;border:1px solid #30363d;border-radius:6px;padding:7px 9px;display:flex;flex-direction:column;gap:3px;"><div style="display:flex;justify-content:space-between;"><a href="https://${['www','wowhead','com'].join('.')}/item=${it.item_id}" target="_blank" rel="noopener noreferrer" style="color:#58a6ff;font-weight:bold;text-decoration:none;font-family:monospace;"><span data-resolve-kind="item" data-resolve-id="${it.item_id}">Item #${it.item_id}</span></a><span style="color:#8b949e;font-size:11px;">Slot ${it.slot}</span></div><div style="font-size:11.5px;color:#e3b341;font-family:monospace;">${fmtMoney(it.price)}${it.ext_cost ? ` + ExtCost #${it.ext_cost}` : ''}</div><div style="font-size:11px;color:#8b949e;">Stock: ${it.max_count < 0 ? 'Unlimited' : it.max_count}</div></div>`).join('');
               host.innerHTML = `<div style="width:100%;max-width:560px;background:#161b22;border:2px solid #7c5222;border-radius:10px;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,0.85);"><div style="background:linear-gradient(180deg,#4a2c0f 0%,#2d1906 100%);color:#ffd100;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;"><strong>Vendor Shop · NPC ${curMenu.npc_entry} (${opt.outcome.items.length} items)</strong><button type="button" id="gsp-back-menu" class="secondary" style="padding:3px 10px;font-size:11.5px;">Back to Gossip</button></div><div style="padding:12px;display:grid;grid-template-columns:repeat(2,1fr);gap:8px;max-height:360px;overflow-y:auto;">${cards}</div><div style="background:#0d1117;padding:6px 12px;font-size:11px;color:#8b949e;font-family:monospace;">SMSG_LIST_INVENTORY · Pkt #${opt.outcome.pkt}</div></div>`;
               host.querySelector('#gsp-back-menu').onclick = () => renderMenu(idx);
               return;
             }
             if (opt && opt.outcome && opt.outcome.type === 'trainer') {
-              const rows = opt.outcome.spells.map(sp => `<div style="display:flex;justify-content:space-between;padding:5px 8px;border-bottom:1px solid #21262d;font-family:monospace;font-size:12px;"><a href="https://wowhead.com{sp.spell_id}" target="_blank" rel="noopener noreferrer" style="color:#d2a8ff;text-decoration:none;">Spell #${sp.spell_id}</a><span style="color:#8b949e;">Lvl ${sp.req_level}</span><span style="color:#e3b341;">${fmtMoney(sp.cost)}</span></div>`).join('');
+              const rows = opt.outcome.spells.map(sp => `<div style="display:flex;justify-content:space-between;padding:5px 8px;border-bottom:1px solid #21262d;font-family:monospace;font-size:12px;"><a href="https://${['www','wowhead','com'].join('.')}/spell=${sp.spell_id}" target="_blank" rel="noopener noreferrer" style="color:#d2a8ff;text-decoration:none;"><span data-resolve-kind="spell" data-resolve-id="${sp.spell_id}">Spell #${sp.spell_id}</span></a><span style="color:#8b949e;">Lvl ${sp.req_level}</span><span style="color:#e3b341;">${fmtMoney(sp.cost)}</span></div>`).join('');
               host.innerHTML = `<div style="width:100%;max-width:520px;background:#161b22;border:2px solid #7c5222;border-radius:10px;overflow:hidden;"><div style="background:linear-gradient(180deg,#4a2c0f 0%,#2d1906 100%);color:#ffd100;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;"><strong>Trainer List · NPC ${curMenu.npc_entry} (${opt.outcome.spells.length})</strong><button type="button" id="gsp-back-menu" class="secondary" style="padding:3px 10px;font-size:11.5px;">Back to Gossip</button></div><div style="max-height:360px;overflow-y:auto;">${rows}</div></div>`;
               host.querySelector('#gsp-back-menu').onclick = () => renderMenu(idx);
               return;
