@@ -52,8 +52,7 @@ if _boot_cfg.get("config_error"):
     print(f"[AVISO CRITICO] {_boot_cfg['config_error']}", flush=True)
     print("Corrige config.json o vuelve a guardar tus rutas en la web.", flush=True)
     print("============================================================", flush=True)
-else:
-    print(f"Configuracion cargada OK (Hilos: {_boot_cfg.get('workers', 8)} | RAM Max: {_boot_cfg.get('max_ram_gb', 8)} GB)", flush=True)
+
 def apply_memory_limit(max_gb: float):
     if sys.platform != "win32":
         return

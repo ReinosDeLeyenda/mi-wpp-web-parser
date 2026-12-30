@@ -5,10 +5,10 @@ cd /d "%~dp0"
 set "PYTHONUTF8=1"
 set "WPP_MODE=local"
 
-echo Checking Python dependencies...
-python -m pip install --disable-pip-version-check -r requirements.txt
+python -m pip install --disable-pip-version-check -q -r requirements.txt >nul 2>&1
 if errorlevel 1 (
-    echo Dependency installation failed. Check the error above.
+    echo Dependency installation failed:
+    python -m pip install --disable-pip-version-check -r requirements.txt
     pause
     exit /b 1
 )
