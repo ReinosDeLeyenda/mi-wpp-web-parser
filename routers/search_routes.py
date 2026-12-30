@@ -857,9 +857,22 @@ def release_capture_cache(file_id: int | None = Query(None)):
     return {"ok": True, "released": file_id}
 
 def _ensure_entity_names_table(conn):
-    conn.execute("CREATE TABLE IF NOT EXISTS entity_names (kind TEXT NOT NULL, entry INTEGER NOT NULL, name TEXT NOT NULL, quality INTEGER DEFAULT 1, source TEXT DEFAULT 'sniff', PRIMARY KEY (kind, entry)) WITHOUT ROWID")
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(entity_names)").fetchall()]
+    if cols and "expansion" not in cols:
+        conn.execute("DROP TABLE entity_names")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS entity_names (
+            expansion TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            entry INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            quality INTEGER DEFAULT 1,
+            source TEXT DEFAULT 'sniff',
+            PRIMARY KEY (expansion, kind, entry)
+        ) WITHOUT ROWID
+    """)
 
-def _harvest_names_from_capture(file_id: int, conn):
+def _harvest_names_from_capture(file_id: int, exp: str, conn):
     found = {}
     ent_re = re.compile(r"\bEntry:\s*(\d+)\b")
     name_re = re.compile(r"^\s*(?:Name|Title|LogTitle)(?:\s*0)?\s*:\s*(.+)$", re.MULTILINE)
@@ -875,49 +888,59 @@ def _harvest_names_from_capture(file_id: int, conn):
             nm = m_n.group(1).strip().strip('"')
             if eid > 0 and nm and nm != '""':
                 m_q = qual_re.search(body)
-                found[(kind, eid)] = (nm, int(m_q.group(1)) if m_q else 1)
+                found[(exp, kind, eid)] = (nm, int(m_q.group(1)) if m_q else 1)
     if found:
         from database import DB_WRITE_LOCK
         with DB_WRITE_LOCK:
-            conn.executemany("INSERT INTO entity_names (kind, entry, name, quality, source) VALUES (?, ?, ?, ?, 'sniff') ON CONFLICT(kind, entry) DO UPDATE SET name=excluded.name, quality=excluded.quality", [(k, eid, nm, q) for (k, eid), (nm, q) in found.items()])
+            conn.executemany(
+                "INSERT INTO entity_names (expansion, kind, entry, name, quality, source) VALUES (?, ?, ?, ?, ?, 'sniff') "
+                "ON CONFLICT(expansion, kind, entry) DO UPDATE SET name=excluded.name, quality=excluded.quality",
+                [(ex, k, eid, nm, q) for (ex, k, eid), (nm, q) in found.items()]
+            )
             conn.commit()
 
 @router.get("/api/resolve-names")
 def resolve_entity_names(items: str = Query(""), spells: str = Query(""), npcs: str = Query(""), quests: str = Query(""), file_id: int | None = Query(None)):
     import urllib.request, json as _json
     base_tip = "https://nether." + "wowhead" + ".com/tooltip/"
+    env_map = {"V1": 4, "V2": 5, "V3": 8, "V4": 11, "V5": 15}
     raw_map = {"items": items.split(","), "spells": spells.split(","), "npcs": npcs.split(","), "quests": quests.split(",")}
     requests_map = {k: [int(x) for x in (raw_map.get(p) or []) if str(x).strip().isdigit() and int(x) > 0][:150] for k, p in (("item", "items"), ("spell", "spells"), ("npc", "npcs"), ("quest", "quests"))}
     resolved = {"item": {}, "spell": {}, "npc": {}, "quest": {}}
     with closing(get_db()) as conn:
         _ensure_entity_names_table(conn)
+        exp = "V3"
         if file_id:
-            try: _harvest_names_from_capture(int(file_id), conn)
+            r_exp = conn.execute("SELECT expansion FROM sniff_files WHERE id=?", (int(file_id),)).fetchone()
+            if r_exp and r_exp["expansion"]:
+                exp = str(r_exp["expansion"]).upper()
+            try: _harvest_names_from_capture(int(file_id), exp, conn)
             except Exception: pass
+        data_env = env_map.get(exp, 1)
         missing = {"item": [], "spell": [], "npc": [], "quest": []}
         for kind, ids in requests_map.items():
             if not ids: continue
             ph = ",".join("?" for _ in ids)
-            for r in conn.execute(f"SELECT entry, name, quality, source FROM entity_names WHERE kind=? AND entry IN ({ph})", [kind, *ids]).fetchall():
+            for r in conn.execute(f"SELECT entry, name, quality, source FROM entity_names WHERE expansion=? AND kind=? AND entry IN ({ph})", [exp, kind, *ids]).fetchall():
                 resolved[kind][str(r["entry"])] = {"name": r["name"], "quality": r["quality"], "source": r["source"]}
             missing[kind] = [i for i in ids if str(i) not in resolved[kind]]
         new_rows = []
         for kind, ids in missing.items():
-            for eid in ids[:60]:
+            for eid in ids[:80]:
                 try:
-                    req = urllib.request.Request(f"{base_tip}{kind}/{eid}?dataEnv=8&locale=0", headers={"User-Agent": "Mozilla/5.0"})
+                    req = urllib.request.Request(f"{base_tip}{kind}/{eid}?dataEnv={data_env}&locale=0", headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
                     with urllib.request.urlopen(req, timeout=4) as resp:
                         data = _json.loads(resp.read().decode("utf-8", errors="ignore"))
                     nm = (data.get("name") or "").strip()
                     q = int(data.get("quality") if data.get("quality") is not None else 1)
                     if nm:
                         resolved[kind][str(eid)] = {"name": nm, "quality": q, "source": "wowhead"}
-                        new_rows.append((kind, eid, nm, q))
+                        new_rows.append((exp, kind, eid, nm, q))
                 except Exception:
                     continue
         if new_rows:
             from database import DB_WRITE_LOCK
             with DB_WRITE_LOCK:
-                conn.executemany("INSERT OR IGNORE INTO entity_names (kind, entry, name, quality, source) VALUES (?, ?, ?, ?, 'wowhead')", new_rows)
+                conn.executemany("INSERT OR IGNORE INTO entity_names (expansion, kind, entry, name, quality, source) VALUES (?, ?, ?, ?, ?, 'wowhead')", new_rows)
                 conn.commit()
-    return {"names": resolved}
+    return {"expansion": exp, "names": resolved}

@@ -244,7 +244,13 @@
         }
         roleSel.onchange = rebuildMenuOptions;
         const fmtMoney = c => { const v = Number(c || 0); if (!v) return 'Free'; const g = Math.floor(v / 10000), s = Math.floor((v % 10000) / 100), cp = v % 100; return [g ? `${g}g` : '', s ? `${s}s` : '', cp ? `${cp}c` : ''].filter(Boolean).join(' '); };
-              const Q_COLORS = ['#9d9d9d', '#ffffff', '#1eff00', '#0070dd', '#a335ee', '#ff8000', '#e6cc80', '#00ccff'];
+                      const getWhPrefix = () => {
+          const t = (typeof selectedFileName !== 'undefined' && selectedFileName) ? String(selectedFileName) : (document.getElementById('selected-file-title')?.textContent || '');
+          const m = t.match(/\b(V(?:1[0-2]|[1-9]))\b/i);
+          const e = m ? m[1].toUpperCase() : '';
+          return ({ V1: '/classic', V2: '/tbc', V3: '/wotlk', V4: '/cata', V5: '/mop-classic' })[e] || '';
+        };
+        const Q_COLORS = ['#9d9d9d', '#ffffff', '#1eff00', '#0070dd', '#a335ee', '#ff8000', '#e6cc80', '#00ccff'];
         const nameCache = { item: {}, spell: {}, npc: {}, quest: {} };
         async function hydrateGossipNames(menuObj) {
           const items = new Set(), spells = new Set(), npcs = new Set(), quests = new Set();
@@ -310,15 +316,17 @@
           el.onclick = () => {
             if (opt && opt.outcome && opt.outcome.type === 'taxi') { renderGeoTaxi(host, curMenu, opt, () => renderMenu(idx)); return; }
             if (opt && opt.outcome && opt.outcome.type === 'vendor') {
-              const cards = opt.outcome.items.map(it => `<div style="background:#1c2128;border:1px solid #30363d;border-radius:6px;padding:7px 9px;display:flex;flex-direction:column;gap:3px;"><div style="display:flex;justify-content:space-between;"><a href="https://${['www','wowhead','com'].join('.')}/item=${it.item_id}" target="_blank" rel="noopener noreferrer" style="color:#58a6ff;font-weight:bold;text-decoration:none;font-family:monospace;"><span data-resolve-kind="item" data-resolve-id="${it.item_id}">Item #${it.item_id}</span></a><span style="color:#8b949e;font-size:11px;">Slot ${it.slot}</span></div><div style="font-size:11.5px;color:#e3b341;font-family:monospace;">${fmtMoney(it.price)}${it.ext_cost ? ` + ExtCost #${it.ext_cost}` : ''}</div><div style="font-size:11px;color:#8b949e;">Stock: ${it.max_count < 0 ? 'Unlimited' : it.max_count}</div></div>`).join('');
+              const cards = opt.outcome.items.map(it => `<div style="background:#1c2128;border:1px solid #30363d;border-radius:6px;padding:7px 9px;display:flex;flex-direction:column;gap:3px;"><div style="display:flex;justify-content:space-between;"><a href="https://${['www','wowhead','com'].join('.')}${getWhPrefix()}/item=${it.item_id}" target="_blank" rel="noopener noreferrer" style="color:#58a6ff;font-weight:bold;text-decoration:none;font-family:monospace;"><span data-resolve-kind="item" data-resolve-id="${it.item_id}">Item #${it.item_id}</span></a><span style="color:#8b949e;font-size:11px;">Slot ${it.slot}</span></div><div style="font-size:11.5px;color:#e3b341;font-family:monospace;">${fmtMoney(it.price)}${it.ext_cost ? ` + ExtCost #${it.ext_cost}` : ''}</div><div style="font-size:11px;color:#8b949e;">Stock: ${it.max_count < 0 ? 'Unlimited' : it.max_count}</div></div>`).join('');
               host.innerHTML = `<div style="width:100%;max-width:560px;background:#161b22;border:2px solid #7c5222;border-radius:10px;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,0.85);"><div style="background:linear-gradient(180deg,#4a2c0f 0%,#2d1906 100%);color:#ffd100;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;"><strong>Vendor Shop · NPC ${curMenu.npc_entry} (${opt.outcome.items.length} items)</strong><button type="button" id="gsp-back-menu" class="secondary" style="padding:3px 10px;font-size:11.5px;">Back to Gossip</button></div><div style="padding:12px;display:grid;grid-template-columns:repeat(2,1fr);gap:8px;max-height:360px;overflow-y:auto;">${cards}</div><div style="background:#0d1117;padding:6px 12px;font-size:11px;color:#8b949e;font-family:monospace;">SMSG_LIST_INVENTORY · Pkt #${opt.outcome.pkt}</div></div>`;
               host.querySelector('#gsp-back-menu').onclick = () => renderMenu(idx);
+                hydrateGossipNames(curMenu);
               return;
             }
             if (opt && opt.outcome && opt.outcome.type === 'trainer') {
-              const rows = opt.outcome.spells.map(sp => `<div style="display:flex;justify-content:space-between;padding:5px 8px;border-bottom:1px solid #21262d;font-family:monospace;font-size:12px;"><a href="https://${['www','wowhead','com'].join('.')}/spell=${sp.spell_id}" target="_blank" rel="noopener noreferrer" style="color:#d2a8ff;text-decoration:none;"><span data-resolve-kind="spell" data-resolve-id="${sp.spell_id}">Spell #${sp.spell_id}</span></a><span style="color:#8b949e;">Lvl ${sp.req_level}</span><span style="color:#e3b341;">${fmtMoney(sp.cost)}</span></div>`).join('');
+              const rows = opt.outcome.spells.map(sp => `<div style="display:grid;grid-template-columns:1fr 70px 92px;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid #21262d;font-family:monospace;font-size:12px;"><a href="https://${['www','wowhead','com'].join('.')}${getWhPrefix()}/spell=${sp.spell_id}" target="_blank" rel="noopener noreferrer" style="color:#d2a8ff;text-decoration:none;"><span data-resolve-kind="spell" data-resolve-id="${sp.spell_id}">Spell #${sp.spell_id}</span></a><span style="color:#8b949e;text-align:right;">Lvl ${sp.req_level}</span><span style="color:#e3b341;text-align:right;">${fmtMoney(sp.cost)}</span></div>`).join('');
               host.innerHTML = `<div style="width:100%;max-width:520px;background:#161b22;border:2px solid #7c5222;border-radius:10px;overflow:hidden;"><div style="background:linear-gradient(180deg,#4a2c0f 0%,#2d1906 100%);color:#ffd100;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;"><strong>Trainer List · NPC ${curMenu.npc_entry} (${opt.outcome.spells.length})</strong><button type="button" id="gsp-back-menu" class="secondary" style="padding:3px 10px;font-size:11.5px;">Back to Gossip</button></div><div style="max-height:360px;overflow-y:auto;">${rows}</div></div>`;
               host.querySelector('#gsp-back-menu').onclick = () => renderMenu(idx);
+                hydrateGossipNames(curMenu);
               return;
             }
             if (opt && opt.outcome && opt.outcome.type === 'submenu') {
@@ -331,20 +339,85 @@
             const msgText = opt?.clicked ? 'The player clicked this option (CMSG_GOSSIP_SELECT_OPTION), but the server did not send a follow-up packet in this capture.' : 'This option was not clicked by the player in this capture, so its follow-up packet was not recorded.';
             host.innerHTML = `<div style="width:100%;max-width:460px;background:#161b22;border:2px solid #7c5222;border-radius:10px;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,0.85);"><div style="background:linear-gradient(180deg,#4a2c0f 0%,#2d1906 100%);color:#ffd100;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;"><strong>${kindLabel} · NPC ${curMenu.npc_entry}</strong><button type="button" id="gsp-back-menu" class="secondary" style="padding:3px 10px;font-size:11.5px;">Back to Gossip</button></div><div style="padding:18px;color:#e6edf3;font-size:13px;line-height:1.5;"><div style="margin-bottom:8px;color:#e3b341;font-weight:bold;">Option #${opt?.index ?? 0}: "${opt?.text || ''}"</div><div style="color:#8b949e;">${msgText}</div></div></div>`;
             host.querySelector('#gsp-back-menu').onclick = () => renderMenu(idx);
+                hydrateGossipNames(curMenu);
           };
         });
       }
       box.querySelector('#gsp-copy-sql').onclick = async () => {
-        const mid = parseInt(curMenu.menu_id, 10) || 0, tid = parseInt(curMenu.text_id, 10) || 0, npc = parseInt(curMenu.npc_entry, 10) || 0;
-        const parts = [`-- NPC ${npc} | Menu ${mid} | TextID ${tid} (Pkt #${curMenu.pkt})`];
-        if (npc > 0 && mid > 0) parts.push(`UPDATE \`creature_template\` SET \`gossip_menu_id\` = ${mid} WHERE \`entry\` = ${npc};`);
-        if (mid > 0) { parts.push(`DELETE FROM \`gossip_menu\` WHERE \`MenuID\` = ${mid} AND \`TextID\` = ${tid};`); parts.push(`INSERT INTO \`gossip_menu\` (\`MenuID\`, \`TextID\`) VALUES (${mid}, ${tid});`); }
-        const optLines = (curMenu.options || []).map(o => `(${mid}, ${o.index}, ${parseInt(o.icon, 10) || 0}, '${String(o.text || '').replace(/'/g, "''")}', 0, 1, 0, 0, ${o.box_money || 0}, '${String(o.box_text || '').replace(/'/g, "''")}')`).join(',\n');
-        if (optLines) { parts.push(`DELETE FROM \`gossip_menu_option\` WHERE \`MenuID\` = ${mid};`); parts.push(`INSERT INTO \`gossip_menu_option\` (\`MenuID\`, \`OptionID\`, \`OptionIcon\`, \`OptionText\`, \`OptionBroadcastTextID\`, \`OptionType\`, \`OptionNpcFlag\`, \`ActionMenuID\`, \`BoxMoney\`, \`BoxText\`) VALUES\n${optLines};`); }
-        await navigator.clipboard.writeText(parts.join('\n'));
-        if (typeof showToast === 'function') showToast('Gossip SQL copied to clipboard', 'success');
-      };
-      sel.onchange = () => { const v = parseInt(sel.value, 10); if (v >= 0) renderMenu(v); };
+          const mid = parseInt(curMenu.menu_id, 10) || 0, tid = parseInt(curMenu.text_id, 10) || 0, npc = parseInt(curMenu.npc_entry, 10) || 0;
+          const npcName = nameCache.npc?.[String(npc)]?.name || '';
+          const parts = [`-- NPC ${npc}${npcName ? ` (${npcName})` : ''} | Menu ${mid} | TextID ${tid} (Pkt #${curMenu.pkt})`];
+
+          let vendorItems = [], trainerSpells = [], hasTaxi = false;
+          for (const o of (curMenu.options || [])) {
+            if (o.outcome?.type === 'vendor' && o.outcome.items?.length) vendorItems = o.outcome.items;
+            if (o.outcome?.type === 'trainer' && o.outcome.spells?.length) trainerSpells = o.outcome.spells;
+            if (o.outcome?.type === 'taxi' || String(o.icon) === '2') hasTaxi = true;
+          }
+
+          let flags = 0;
+          if (mid > 0) flags |= 1;
+          if ((curMenu.quests || []).length) flags |= 2;
+          if (trainerSpells.length) flags |= 16;
+          if (vendorItems.length) flags |= 128;
+          if (hasTaxi) flags |= 8192;
+
+          if (npc > 0 && (mid > 0 || flags > 0)) {
+            const sets = [];
+            if (mid > 0) sets.push(`\`gossip_menu_id\` = ${mid}`);
+            if (flags > 0) sets.push(`\`npcflag\` = \`npcflag\` | ${flags}`);
+            parts.push(`UPDATE \`creature_template\` SET ${sets.join(', ')} WHERE \`entry\` = ${npc};`);
+          }
+
+          if (mid > 0) {
+            parts.push(`DELETE FROM \`gossip_menu\` WHERE \`MenuID\` = ${mid} AND \`TextID\` = ${tid};`);
+            parts.push(`INSERT INTO \`gossip_menu\` (\`MenuID\`, \`TextID\`) VALUES (${mid}, ${tid});`);
+            const optLines = (curMenu.options || []).map(o => {
+              const ot = o.outcome?.type || '';
+              const optType = ot === 'vendor' ? 3 : ot === 'trainer' ? 5 : ot === 'taxi' ? 4 : 1;
+              const optFlag = ot === 'vendor' ? 128 : ot === 'trainer' ? 16 : ot === 'taxi' ? 8192 : 1;
+              const actMenu = ot === 'submenu' ? (parseInt(o.outcome.menu_id, 10) || 0) : 0;
+              return `(${mid}, ${o.index}, ${parseInt(o.icon, 10) || 0}, '${String(o.text || '').replace(/'/g, "''")}', 0, ${optType}, ${optFlag}, ${actMenu}, ${o.box_money || 0}, '${String(o.box_text || '').replace(/'/g, "''")}')`;
+            }).join(',\n');
+            if (optLines) {
+              parts.push(`DELETE FROM \`gossip_menu_option\` WHERE \`MenuID\` = ${mid};`);
+              parts.push(`INSERT INTO \`gossip_menu_option\` (\`MenuID\`, \`OptionID\`, \`OptionIcon\`, \`OptionText\`, \`OptionBroadcastTextID\`, \`OptionType\`, \`OptionNpcFlag\`, \`ActionMenuID\`, \`BoxMoney\`, \`BoxText\`) VALUES\n${optLines};`);
+            }
+          }
+
+          if (npc > 0 && (curMenu.quests || []).length) {
+            const qLines = curMenu.quests.map(q => `(${npc}, ${parseInt(q.quest_id, 10) || 0}) -- ${String(q.title || '').replace(/[\r\n]+/g, ' ')}`).join(',\n');
+            parts.push(`\n-- Quests offered by NPC ${npc}`);
+            parts.push(`DELETE FROM \`creature_queststarter\` WHERE \`id\` = ${npc};`);
+            parts.push(`INSERT INTO \`creature_queststarter\` (\`id\`, \`quest\`) VALUES\n${qLines};`);
+          }
+
+          if (npc > 0 && vendorItems.length) {
+            const vLines = vendorItems.map((it, idx) => {
+              const mc = Number(it.max_count) < 0 ? 0 : Number(it.max_count || 0);
+              const incr = mc > 0 ? 3600 : 0;
+              const nm = nameCache.item?.[String(it.item_id)]?.name || '';
+              return `(${npc}, ${it.slot || (idx + 1)}, ${it.item_id}, ${mc}, ${incr}, ${it.ext_cost || 0})${idx === vendorItems.length - 1 ? ';' : ','}${nm ? ` -- ${nm}` : ''}`;
+            }).join('\n');
+            parts.push(`\n-- Vendor items (${vendorItems.length})`);
+            parts.push(`DELETE FROM \`npc_vendor\` WHERE \`entry\` = ${npc};`);
+            parts.push(`INSERT INTO \`npc_vendor\` (\`entry\`, \`slot\`, \`item\`, \`maxcount\`, \`incrtime\`, \`ExtendedCost\`) VALUES\n${vLines}`);
+          }
+
+          if (npc > 0 && trainerSpells.length) {
+            const tLines = trainerSpells.map((sp, idx) => {
+              const nm = nameCache.spell?.[String(sp.spell_id)]?.name || '';
+              return `(${npc}, ${sp.spell_id}, ${sp.cost || 0}, 0, 0, ${sp.req_level || 0})${idx === trainerSpells.length - 1 ? ';' : ','}${nm ? ` -- ${nm}` : ''}`;
+            }).join('\n');
+            parts.push(`\n-- Trainer spells (${trainerSpells.length})`);
+            parts.push(`DELETE FROM \`npc_trainer\` WHERE \`entry\` = ${npc};`);
+            parts.push(`INSERT INTO \`npc_trainer\` (\`entry\`, \`SpellID\`, \`MoneyCost\`, \`ReqSkill\`, \`ReqSkillValue\`, \`ReqLevel\`) VALUES\n${tLines}`);
+          }
+
+          await navigator.clipboard.writeText(parts.join('\n'));
+          if (typeof showToast === 'function') showToast('Complete NPC SQL (Gossip / Vendor / Trainer / Quests) copied', 'success');
+        };
+        sel.onchange = () => { const v = parseInt(sel.value, 10); if (v >= 0) renderMenu(v); };
         rebuildMenuOptions();
     } catch (err) { modal.querySelector('#gsp-status').textContent = `Error: ${err.message}`; }
   }
