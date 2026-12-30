@@ -1,0 +1,220 @@
+import os, struct, math
+
+WOWEE_DATA_ROOT = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Wowee", "Data")
+_ROOM_CACHE = {}
+
+MAP_ID_TO_DIR = {
+    0: "Azeroth", 1: "Kalimdor", 30: "PVPZone01", 33: "Shadowfang", 34: "StormwindJail",
+    36: "DeadminesInstance", 43: "WailingCaverns", 47: "RazorfenKraulInstance", 48: "Blackfathom",
+    70: "Uldaman", 90: "GnomeragonInstance", 109: "SunkenTemple", 129: "RazorfenDowns",
+    189: "MonasteryInstances", 209: "TanarisInstance", 229: "BlackrockSpire", 230: "BlackrockDepths",
+    249: "OnyxiaLairInstance", 269: "CavernsOfTime", 289: "SchoolofNecromancy", 309: "ZulGurub",
+    329: "Stratholme", 349: "Mauradon", 389: "OrgrimmarInstance", 409: "MoltenCore",
+    429: "DireMaul", 469: "BlackwingLair", 509: "AhnQiraj", 531: "AhnQirajTemple",
+    532: "Karazhan", 533: "StratholmeRaid", 534: "HyjalPast", 540: "HellfireMilitary",
+    542: "HellfireDemon", 543: "HellfireRampart", 544: "HellfireRaid", 545: "CoilfangPumping",
+    546: "CoilfangMarsh", 547: "CoilfangDraenei", 548: "CoilfangRaid", 550: "TempestKeepArcane",
+    552: "TempestKeepAtrium", 553: "TempestKeepFactory", 554: "TempestKeepRaid",
+    555: "AuchindounShadow", 556: "AuchindounSethekk", 557: "AuchindounMana", 558: "AuchindounAuchenai",
+    560: "HillsbradPast", 564: "BlackTemple", 565: "GruulsLair", 568: "ZulAman",
+    571: "Northrend", 574: "Valgarde70", 575: "UtgardePinnacle", 576: "Nexus70",
+    578: "Nexus80", 580: "SunwellPlateau", 585: "Sunwell5ManFix", 595: "StratholmeCOT",
+    599: "Ulduar70", 600: "DrakTharonKeep", 601: "Azjol_UpperCity", 602: "Ulduar80",
+    603: "UlduarRaid", 604: "GunDrak", 608: "DalaranPrison", 615: "ChamberOfAspectsBlack",
+    616: "NexusRaid", 619: "Azjol_LowerCity", 624: "WintergraspRaid", 631: "IcecrownCitadel",
+    632: "IcecrownCitadel5Man", 649: "ArgentTournamentRaid", 650: "ArgentTournamentDungeon",
+    658: "QuarryOfTears", 668: "HallsOfReflection", 724: "ChamberOfAspectsRed",
+}
+
+def _resolve_asset_path(rel_path: str, exp_hint: str = "wotlk") -> str | None:
+    clean = rel_path.replace("/", os.sep).replace("\\", os.sep).lstrip(os.sep)
+    low = clean.lower()
+    for sub in (exp_hint, "wotlk", "tbc", "classic", ""):
+        base = os.path.join(WOWEE_DATA_ROOT, "expansions", sub) if sub else WOWEE_DATA_ROOT
+        cand = os.path.join(base, low)
+        if os.path.isfile(cand):
+            return cand
+        cand2 = os.path.join(base, clean)
+        if os.path.isfile(cand2):
+            return cand2
+    return None
+
+def _iter_chunks(buf: bytes):
+    pos = 0
+    n = len(buf)
+    while pos + 8 <= n:
+        fourcc = buf[pos:pos+4][::-1].decode("ascii", errors="ignore")
+        size = struct.unpack_from("<I", buf, pos + 4)[0]
+        end = pos + 8 + size
+        if end > n:
+            break
+        yield fourcc, buf[pos+8:end]
+        pos = end
+
+def _world_to_wmo_local(wx: float, wy: float, wz: float, pos3, rot3):
+    # WoW MODF placement: pos = (17066.666 - Z_modf, 17066.666 - X_modf, Y_modf)
+    ox = 17066.6666 - pos3[2]
+    oy = 17066.6666 - pos3[0]
+    oz = pos3[1]
+    dx, dy, dz = wx - ox, wy - oy, wz - oz
+    # WoW MODF placement: base +90 deg yaw converts WMO local (X,Y,Z) to Server world (X,Y,Z)
+    base_yaw = math.radians(rot3[1] + 180.0)
+    yaw = -base_yaw
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    lx = dx * cy - dy * sy
+    ly = dx * sy + dy * cy
+    return lx, ly, dz, (ox, oy, oz, base_yaw)
+
+def _wmo_local_to_world(lx: float, ly: float, lz: float, xform):
+    ox, oy, oz, yaw = xform
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    wx = ox + (lx * cy - ly * sy)
+    wy = oy + (lx * sy + ly * cy)
+    wz = oz + lz
+    return round(wx, 2), round(wy, 2), round(wz, 2)
+
+def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: str = "wotlk"):
+    key = (int(map_id), round(wx / 20.0), round(wy / 20.0), round(wz / 20.0))
+    if key in _ROOM_CACHE:
+        return _ROOM_CACHE[key]
+
+    map_dir = MAP_ID_TO_DIR.get(int(map_id))
+    if not map_dir:
+        return {"ok": False, "reason": f"Map {map_id} sin mapeo"}
+
+    wdt_path = _resolve_asset_path(f"world/maps/{map_dir}/{map_dir}.wdt", exp_hint)
+    if not wdt_path:
+        return {"ok": False, "reason": f"No se encontro {map_dir}.wdt en Wowee/Data"}
+
+    wdt_buf = open(wdt_path, "rb").read()
+    wmo_rel = ""
+    modf_entries = []
+    for cc, data in _iter_chunks(wdt_buf):
+        if cc == "MWMO":
+            parts = [p.decode("utf-8", errors="ignore") for p in data.split(b"\x00") if p]
+            if parts:
+                wmo_rel = parts[0]
+        elif cc == "MODF":
+            for off in range(0, len(data) - 63, 64):
+                pos3 = struct.unpack_from("<3f", data, off + 8)
+                rot3 = struct.unpack_from("<3f", data, off + 20)
+                modf_entries.append((pos3, rot3))
+
+    if not wmo_rel or not modf_entries:
+        # Read MWMO / MWID / MODF from the ADT tile containing (wx, wy)
+        tx = int(32 - (wy / 533.3333333))
+        ty = int(32 - (wx / 533.3333333))
+        adt_names = []
+        wmo_offsets = {}
+        for suffix in (f"_{tx}_{ty}.adt", f"_{tx}_{ty}_obj0.adt"):
+            adt_p = _resolve_asset_path(f"world/maps/{map_dir}/{map_dir}{suffix}", exp_hint)
+            if not adt_p:
+                continue
+            adt_buf = open(adt_p, "rb").read()
+            for cc, data in _iter_chunks(adt_buf):
+                if cc == "MWMO":
+                    off = 0
+                    while off < len(data):
+                        nul = data.find(b"\x00", off)
+                        if nul == -1: nul = len(data)
+                        s = data[off:nul].decode("utf-8", errors="ignore")
+                        if s:
+                            wmo_offsets[off] = s
+                        off = nul + 1
+                elif cc == "MWID":
+                    for o in range(0, len(data) - 3, 4):
+                        str_off = struct.unpack_from("<I", data, o)[0]
+                        adt_names.append(wmo_offsets.get(str_off, ""))
+                elif cc == "MODF":
+                    for off in range(0, len(data) - 63, 64):
+                        name_idx = struct.unpack_from("<I", data, off)[0]
+                        pos3 = struct.unpack_from("<3f", data, off + 8)
+                        rot3 = struct.unpack_from("<3f", data, off + 20)
+                        bmin_w = struct.unpack_from("<3f", data, off + 32)
+                        bmax_w = struct.unpack_from("<3f", data, off + 44)
+                        cand_wmo = adt_names[name_idx] if name_idx < len(adt_names) else ""
+                        if cand_wmo:
+                            modf_entries.append((pos3, rot3, cand_wmo, bmin_w, bmax_w))
+        if not modf_entries:
+            return {"ok": False, "reason": f"Sin WMO en tile {map_dir}_{tx}_{ty}.adt"}
+        # Pick the MODF WMO whose world bounding box contains (wx, wy, wz)
+        chosen = None
+        for entry_m in modf_entries:
+            pos3, rot3, cand_wmo, bmin_w, bmax_w = entry_m
+            # Convert MODF bounds (Z_up=Y, X=17066.666-Z, Y=17066.666-X)
+            wx0, wx1 = 17066.6666 - bmax_w[2], 17066.6666 - bmin_w[2]
+            wy0, wy1 = 17066.6666 - bmax_w[0], 17066.6666 - bmin_w[0]
+            if (wx0 - 25.0 <= wx <= wx1 + 25.0) and (wy0 - 25.0 <= wy <= wy1 + 25.0):
+                chosen = (pos3, rot3, cand_wmo)
+                break
+        if not chosen:
+            chosen = (modf_entries[0][0], modf_entries[0][1], modf_entries[0][2])
+        pos3, rot3, wmo_rel = chosen
+    else:
+        pos3, rot3 = modf_entries[0]
+
+    root_wmo_path = _resolve_asset_path(wmo_rel, exp_hint)
+    if not root_wmo_path:
+        return {"ok": False, "reason": f"No se encontro {wmo_rel}"}
+
+    lx, ly, lz, xform = _world_to_wmo_local(wx, wy, wz, pos3, rot3)
+
+    root_buf = open(root_wmo_path, "rb").read()
+    group_bboxes = []
+    for cc, data in _iter_chunks(root_buf):
+        if cc == "MOGI":
+            for off in range(0, len(data) - 31, 32):
+                flags = struct.unpack_from("<I", data, off)[0]
+                bmin = struct.unpack_from("<3f", data, off + 4)
+                bmax = struct.unpack_from("<3f", data, off + 16)
+                group_bboxes.append((len(group_bboxes), flags, bmin, bmax))
+
+    base_no_ext = root_wmo_path[:-4]
+    verts_world = []
+    edges = []
+    matched_groups = []
+    R2 = 95.0 * 95.0
+
+    for g_idx in range(len(group_bboxes)):
+        grp_file = f"{base_no_ext}_{g_idx:03d}.wmo"
+        if not os.path.isfile(grp_file):
+            continue
+        g_buf = open(grp_file, "rb").read()
+        g_verts = []
+        g_tris = []
+        for cc, data in _iter_chunks(g_buf):
+            if cc == "MOGP" and len(data) > 68:
+                for sub_cc, sub_data in _iter_chunks(data[68:]):
+                    if sub_cc == "MOVT":
+                        for off in range(0, len(sub_data) - 11, 12):
+                            vx, vy, vz = struct.unpack_from("<3f", sub_data, off)
+                            g_verts.append(_wmo_local_to_world(vx, vy, vz, xform))
+                    elif sub_cc == "MOVI":
+                        for off in range(0, len(sub_data) - 5, 6):
+                            i0, i1, i2 = struct.unpack_from("<3H", sub_data, off)
+                            g_tris.append((i0, i1, i2))
+        if not g_verts:
+            continue
+        # Keep only vertices within 95m of the boss room world position
+        in_room = [((v[0] - wx) ** 2 + (v[1] - wy) ** 2 <= R2 and abs(v[2] - wz) <= 45.0) for v in g_verts]
+        if not any(in_room):
+            continue
+        matched_groups.append(g_idx)
+        remap = {}
+        for vi, inside in enumerate(in_room):
+            if inside:
+                remap[vi] = len(verts_world)
+                verts_world.append(g_verts[vi])
+        seen_e = set()
+        for i0, i1, i2 in g_tris:
+            for a, b in ((i0, i1), (i1, i2), (i2, i0)):
+                if a in remap and b in remap:
+                    ra, rb = remap[a], remap[b]
+                    ek = (ra, rb) if ra < rb else (rb, ra)
+                    if ek not in seen_e:
+                        seen_e.add(ek)
+                        edges.append([ra, rb])
+
+    res = {"ok": True, "wmo": os.path.basename(root_wmo_path), "groups": matched_groups, "verts": verts_world, "edges": edges[:7000]}
+    _ROOM_CACHE[key] = res
+    return res

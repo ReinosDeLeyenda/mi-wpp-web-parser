@@ -66,7 +66,7 @@
         <div style="position:relative;display:flex;flex-direction:column;background:#0d1117;border:1px solid #21262d;border-radius:8px;overflow:hidden;">
           <div id="ct-body" style="flex:1;overflow-y:auto;padding:10px;font-size:12.5px;">Selecciona un NPC de la lista o escribe su Entry ID y pulsa Analizar ID.</div>
           <div id="ct-3d-wrap" style="display:none;flex:1;flex-direction:column;background:#070b10;">
-            <canvas id="ct-3d-canvas" style="width:100%;flex:1;cursor:grab;display:block;"></canvas>
+            <div style="position:relative;flex:1;display:flex;overflow:hidden;"><canvas id="ct-3d-canvas" style="width:100%;height:100%;cursor:grab;display:block;"></canvas><div id="ct-3d-dbg-box" style="display:none;position:absolute;top:8px;left:8px;max-width:440px;max-height:78%;overflow:auto;background:rgba(13,17,23,0.92);border:1px solid #f0883e;border-radius:6px;padding:8px;font-family:monospace;font-size:11px;color:#c9d1d9;z-index:5;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong style="color:#f0883e;">3D / WMO Debug Log</strong><button type="button" id="ct-3d-dbg-copy" class="secondary" style="padding:1px 6px;font-size:10px;">Copiar Log</button></div><pre id="ct-3d-dbg-pre" style="margin:0;white-space:pre-wrap;word-break:break-word;"></pre></div></div>
             <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:#161b22;border-top:1px solid #21262d;font-size:11.5px;">
               <button type="button" id="ct-3d-play" class="secondary" style="padding:2px 8px;font-size:11px;">▶ Play</button>
               <input type="range" id="ct-3d-slider" min="0" max="100" value="100" style="flex:1;">
@@ -75,6 +75,8 @@
               <span style="color:#e3b341;">● Adds</span>
               <span style="color:#58a6ff;">● Players</span>
               <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-names" checked> Nombres</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-wmo" checked> 🏛️ Sala WMO</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;color:#f0883e;cursor:pointer;"><input type="checkbox" id="ct-3d-dbg"> 🐞 Debug</label>
             </div>
           </div>
         </div>
@@ -91,8 +93,8 @@
     modal.querySelector('#ct-close-btn').onclick = () => { modal.style.display = 'none'; };
     const npcSel = modal.querySelector('#ct-npc-sel'), filterInp = modal.querySelector('#ct-npc-filter'), goBtn = modal.querySelector('#ct-go-btn');
     const catSel = modal.querySelector('#ct-cat-sel'), relCol = modal.querySelector('#ct-related-col'), spellsCol = modal.querySelector('#ct-spells-col');
-    const spellClearBtn = modal.querySelector('#ct-spell-clear'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names');
-    let allNpcs = [], curEvents = [], curTracks3D = [], curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.65, camPitch = 0.55, camZoom = 1.0;
+    const spellClearBtn = modal.querySelector('#ct-spell-clear'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
+    let allNpcs = [], curEvents = [], curTracks3D = [], curMapId = null, curExp = 'V3', curWmoMesh = null, curTimelineDbg = null, curWmoDbg = null, curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.65, camPitch = 0.55, camZoom = 1.0;
 
     const CAT_STYLE = {
       spawn:   { icon: '🟢', color: '#3fb950' },
@@ -163,8 +165,8 @@
       if (playTimer) { clearInterval(playTimer); playTimer = null; play3d.textContent = '▶ Play'; }
       slider3d.value = '100';
       camZoom = 1.0;
-      curTracks3D = [];
-      if (is3dOpen) drawEncounter3D();
+      curTracks3D = []; curMapId = null; curWmoMesh = null; curTimelineDbg = null; curWmoDbg = null;
+      if (is3dOpen) { fetchWmoRoomIfNeeded(); drawEncounter3D(); }
       bodyEl.innerHTML = `<div style="color:#8b949e;padding:20px;text-align:center;">Reconstruyendo cronología del NPC ${cleanId}...</div>`;
       let d;
       try {
@@ -177,7 +179,11 @@
       }
       curEvents = d.events || [];
       curTracks3D = Array.isArray(d.tracks_3d) ? d.tracks_3d : [];
-      if (is3dOpen) requestAnimationFrame(drawEncounter3D);
+      curMapId = d.map_id || null;
+      curExp = d.expansion || 'V3';
+      curTimelineDbg = d.debug || null;
+      update3dDebugPanel();
+      if (is3dOpen) { fetchWmoRoomIfNeeded(); requestAnimationFrame(drawEncounter3D); }
       curNpcTitle = `NPC ${d.entry}${d.name ? ` (${d.name})` : ''}`;
       const rels = d.related || [];
       if (rels.length) {
@@ -234,6 +240,26 @@
         const rz = dz * cosP - ry * sinP;
         return [W / 2 + rx * scale, H / 2 - rz * scale];
       };
+      // Draw WMO room architecture within 85m of the encounter center
+      if (curWmoMesh && curWmoMesh.ok && (!wmo3dChk || wmo3dChk.checked) && Array.isArray(curWmoMesh.verts) && Array.isArray(curWmoMesh.edges)) {
+        ctx.strokeStyle = 'rgba(88, 166, 255, 0.36)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        const vs = curWmoMesh.verts;
+        const R2 = 85 * 85;
+        for (let i = 0; i < curWmoMesh.edges.length; i++) {
+          const e = curWmoMesh.edges[i];
+          const v0 = vs[e[0]], v1 = vs[e[1]];
+          if (!v0 || !v1) continue;
+          const d0 = (v0[0] - cx) ** 2 + (v0[1] - cy) ** 2;
+          const d1 = (v1[0] - cx) ** 2 + (v1[1] - cy) ** 2;
+          if (d0 > R2 || d1 > R2) continue;
+          const p0 = proj(v0[0], v0[1], v0[2]), p1 = proj(v1[0], v1[1], v1[2]);
+          ctx.moveTo(p0[0], p0[1]);
+          ctx.lineTo(p1[0], p1[1]);
+        }
+        ctx.stroke();
+      }
       // Draw ground grid
       ctx.strokeStyle = 'rgba(48,54,61,0.45)'; ctx.lineWidth = 1;
       const step = Math.max(5, Math.round(span / 8));
@@ -272,6 +298,44 @@
       });
     }
 
+    function update3dDebugPanel() {
+      if (!dbg3dBox || !dbg3dPre) return;
+      const show = !!(dbg3dChk && dbg3dChk.checked);
+      dbg3dBox.style.display = show ? 'block' : 'none';
+      if (!show) return;
+      const dump = {
+        timeline: curTimelineDbg || 'Sin datos de timeline aun',
+        wmo_room: curWmoDbg || (curMapId ? 'Pendiente de pedir /api/wmo-room' : 'curMapId es null (no se detecto Map ID)'),
+      };
+      dbg3dPre.textContent = JSON.stringify(dump, null, 2);
+    }
+
+    async function fetchWmoRoomIfNeeded() {
+      if (curWmoMesh) { update3dDebugPanel(); return; }
+      if (!curMapId || !curTracks3D.length) {
+        curWmoDbg = { skipped: true, reason: !curMapId ? 'curMapId es null' : 'curTracks3D vacio' };
+        update3dDebugPanel();
+        return;
+      }
+      const refTr = curTracks3D.find(t => t.role === 'boss') || curTracks3D[0];
+      if (!refTr || !refTr.pts || !refTr.pts.length) return;
+      const [, rx, ry, rz] = refTr.pts[0];
+      const dbgFlag = (dbg3dChk && dbg3dChk.checked) ? 1 : 0;
+      try {
+        const r = await fetch(`/api/wmo-room?map_id=${encodeURIComponent(curMapId)}&x=${rx}&y=${ry}&z=${rz}&expansion=${encodeURIComponent(curExp)}&debug=${dbgFlag}`);
+        if (r.ok) {
+          curWmoMesh = await r.json();
+          curWmoDbg = curWmoMesh.debug || { ok: curWmoMesh.ok, reason: curWmoMesh.reason };
+        } else {
+          curWmoDbg = { http_error: r.status, text: await r.text() };
+        }
+      } catch (e) {
+        curWmoDbg = { fetch_error: String(e) };
+      }
+      update3dDebugPanel();
+      if (is3dOpen) requestAnimationFrame(drawEncounter3D);
+    }
+
     let dragging = false, lastMX = 0, lastMY = 0;
     cvs3d.onmousedown = (e) => { dragging = true; lastMX = e.clientX; lastMY = e.clientY; cvs3d.style.cursor = 'grabbing'; };
     window.addEventListener('mouseup', () => { dragging = false; if (cvs3d) cvs3d.style.cursor = 'grab'; });
@@ -289,6 +353,9 @@
     cvs3d.onwheel = (e) => { e.preventDefault(); camZoom = Math.max(0.25, Math.min(6, camZoom * (e.deltaY < 0 ? 1.12 : 0.88))); drawEncounter3D(); };
     slider3d.oninput = drawEncounter3D;
     if (names3dChk) names3dChk.onchange = drawEncounter3D;
+    if (wmo3dChk) wmo3dChk.onchange = drawEncounter3D;
+    if (dbg3dChk) dbg3dChk.onchange = () => { update3dDebugPanel(); if (dbg3dChk.checked && !curWmoMesh) fetchWmoRoomIfNeeded(); };
+    if (dbg3dCopy) dbg3dCopy.onclick = () => navigator.clipboard && navigator.clipboard.writeText(dbg3dPre.textContent || '');
     play3d.onclick = () => {
       if (playTimer) { clearInterval(playTimer); playTimer = null; play3d.textContent = '▶ Play'; return; }
       if (Number(slider3d.value) >= 100) slider3d.value = '0';

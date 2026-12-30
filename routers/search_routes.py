@@ -588,6 +588,7 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
     block_split_re = re.compile(r"(?=^\s*\[\d+\]\s*(?:UpdateType|ObjectGuid):)", re.MULTILINE)
 
     for pkt in iter_packets_on_demand(int(file_id)):
+        pkts_scanned += 1
         op = pkt.get("opcode") or ""
         body = pkt.get("payload") or ""
         if "MONSTER_MOVE" not in op and "SPLINE" not in op and "UPDATE_OBJECT" not in op:
@@ -948,6 +949,16 @@ def resolve_entity_names(items: str = Query(""), spells: str = Query(""), npcs: 
 
 _CT_TIMELINE_CACHE = {}
 
+def _fallback_map_id(fid: int):
+    try:
+        with closing(get_db()) as c:
+            r = c.execute("SELECT SUBSTR(entity, 5) AS m FROM file_entities WHERE file_id=? AND entity LIKE 'Map:%' LIMIT 1", (fid,)).fetchone()
+            if r and str(r["m"]).strip().isdigit():
+                return int(str(r["m"]).strip())
+    except Exception:
+        pass
+    return None
+
 @router.get("/api/capture-creature-timeline")
 def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None = Query(None)):
     from datetime import datetime
@@ -1018,6 +1029,8 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     boss_anchor = None
     boss_map_id = None
     current_map_id = None
+    pkts_scanned = 0
+    target_hits = 0
     last_boss_ts = None
     in_combat = False
     map_id_re = re.compile(r"\bMap(?:\s*ID)?\s*:\s*(\d+)\b", re.IGNORECASE)
@@ -1052,8 +1065,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         related_npcs[other_eid]["count"] += 1
 
     for pkt in iter_packets_on_demand(int(file_id)):
-        if len(events) >= 4000:
-            break
+        pass
         op = pkt.get("opcode") or ""
         body = pkt.get("payload") or ""
         pnum = int(pkt.get("packet_number") or 0)
@@ -1080,6 +1092,8 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         has_wotlk_guid = bool(re.search(rf"0xF130(?:{target_hex6}|{target_hex_raw})[0-9A-Fa-f]{{6,8}}", body, re.IGNORECASE))
         has_target = (target_s in body) or has_wotlk_guid or any(g in body for g in target_guids)
 
+        if has_target:
+            target_hits += 1
         if has_target and boss_map_id is None:
             m_bm = map_id_re.search(body)
             if m_bm:
@@ -1322,12 +1336,45 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     boss_times = [ev["t"] for ev in events if ev.get("cat") in ("combat", "spell", "move")] or [p[0] for v in tracks_3d.values() if v["role"] == "boss" for p in v["pts"]]
     if boss_times:
         boss_times.sort()
-        mid_t = boss_times[len(boss_times) // 2]
+        # Focus on the last encounter in the capture (e.g. kill pull after wipes)
+        end_t = boss_times[-1]
+        start_t = end_t - 180.0
         for v in tracks_3d.values():
-            v["pts"] = [p for p in v["pts"] if abs(p[0] - mid_t) <= 180.0]
-    tracks_list = [v for v in tracks_3d.values() if len(v["pts"]) >= 1]
-    res_obj = {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "related": rel_list, "events": events[:650], "tracks_3d": tracks_list[:35]}
+            scoped = [p for p in v["pts"] if start_t <= p[0] <= end_t + 15.0]
+            if scoped:
+                v["pts"] = scoped
+    tracks_list = sorted(
+        [v for v in tracks_3d.values() if len(v["pts"]) >= 1],
+        key=lambda t: 0 if t["role"] == "boss" else (1 if t["role"] == "add" else 2)
+    )
+    eff_map = boss_map_id if boss_map_id is not None else (current_map_id if current_map_id is not None else _fallback_map_id(int(file_id)))
+    dbg_info = {
+        "file_id": int(file_id),
+        "entry": target_e,
+        "expansion": exp,
+        "boss_map_id": boss_map_id,
+        "current_map_id": current_map_id,
+        "effective_map_id": eff_map,
+        "pkts_scanned": pkts_scanned,
+        "target_hits": target_hits,
+        "target_guids": sorted(target_guids)[:10],
+        "boss_anchor": boss_anchor,
+        "tracks_summary": [{"role": t["role"], "label": t["label"], "pts": len(t["pts"]), "p0": t["pts"][0] if t["pts"] else None} for t in tracks_list[:15]],
+    }
+    res_obj = {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "map_id": eff_map, "related": rel_list, "events": events[:650], "tracks_3d": tracks_list[:35], "debug": dbg_info}
     if len(_CT_TIMELINE_CACHE) > 24:
         _CT_TIMELINE_CACHE.clear()
     _CT_TIMELINE_CACHE[cache_k] = res_obj
     return res_obj
+
+
+@router.get("/api/wmo-room")
+def get_wmo_room(map_id: int = Query(...), x: float = Query(...), y: float = Query(...), z: float = Query(...), expansion: str = Query("V3"), debug: int = Query(0)):
+    from wmo_room_loader import load_wmo_room_mesh, WOWEE_DATA_ROOT
+    exp_u = (expansion or "V3").upper()
+    hint = "classic" if exp_u == "V1" else ("tbc" if exp_u == "V2" else "wotlk")
+    res = load_wmo_room_mesh(map_id=int(map_id), wx=float(x), wy=float(y), wz=float(z), exp_hint=hint)
+    res["debug"] = {"wowee_root": WOWEE_DATA_ROOT, "query": {"map_id": map_id, "x": x, "y": y, "z": z, "hint": hint}, "ok": res.get("ok"), "reason": res.get("reason"), "wmo": res.get("wmo"), "groups": res.get("groups"), "verts": len(res.get("verts") or []), "edges": len(res.get("edges") or [])}
+    if debug:
+        print(f"[3D-DEBUG /api/wmo-room] {res['debug']}", flush=True)
+    return res
