@@ -944,3 +944,151 @@ def resolve_entity_names(items: str = Query(""), spells: str = Query(""), npcs: 
                 conn.executemany("INSERT OR IGNORE INTO entity_names (expansion, kind, entry, name, quality, source) VALUES (?, ?, ?, ?, ?, 'wowhead')", new_rows)
                 conn.commit()
     return {"expansion": exp, "names": resolved}
+
+
+@router.get("/api/capture-creature-timeline")
+def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None = Query(None)):
+    from datetime import datetime
+    from parser_engine import iter_packets_on_demand
+
+    guid_entry_re = re.compile(r"(?:Creature|Unit|Vehicle|Pet)[^\r\n]*?Entry:\s*(\d+)")
+    spell_re = re.compile(r"\bSpell(?:\s*ID)?\s*:\s*(\d+)\b")
+    pos_re = re.compile(r"X:\s*(-?[\d\.]+)\s+Y:\s*(-?[\d\.]+)\s+Z:\s*(-?[\d\.]+)")
+    dest_re = re.compile(r"(?:Destination|Point|Position)\s*(?:\[\d+\])?\s*:\s*X:\s*(-?[\d\.]+)\s+Y:\s*(-?[\d\.]+)\s+Z:\s*(-?[\d\.]+)")
+    text_re = re.compile(r"^\s*(?:Text|Message)\s*:\s*(.+)$", re.MULTILINE)
+    emote_re = re.compile(r"^\s*(?:Emote(?:\s*ID)?|Sound(?:\s*ID)?)\s*:\s*(\d+)", re.MULTILINE)
+    hp_re = re.compile(r"UNIT_FIELD_HEALTH\s*:\s*(\d+)")
+    maxhp_re = re.compile(r"UNIT_FIELD_MAXHEALTH\s*:\s*(\d+)")
+
+    with closing(get_db()) as conn:
+        _ensure_entity_names_table(conn)
+        r_exp = conn.execute("SELECT expansion FROM sniff_files WHERE id=?", (int(file_id),)).fetchone()
+        exp = str(r_exp["expansion"]).upper() if (r_exp and r_exp["expansion"]) else "V3"
+        npc_names = {int(r["entry"]): r["name"] for r in conn.execute("SELECT entry, name FROM entity_names WHERE expansion=? AND kind='npc'", (exp,)).fetchall()}
+
+        # Fast path when entry is None: read indexed creatures from parsed_entities without scanning packets!
+        if entry is None:
+            npcs_list = []
+            try:
+                rows_ent = conn.execute(
+                    "SELECT value, COUNT(*) as cnt FROM parsed_entities WHERE file_id=? AND entity_type='Entry' GROUP BY value ORDER BY cnt DESC LIMIT 200",
+                    (int(file_id),)
+                ).fetchall()
+                for r in rows_ent:
+                    val_s = str(r["value"] or "").strip()
+                    if val_s.isdigit() and int(val_s) > 0:
+                        eid = int(val_s)
+                        npcs_list.append({"entry": eid, "name": npc_names.get(eid, ""), "hits": int(r["cnt"])})
+            except Exception:
+                pass
+            return {"npcs": npcs_list}
+
+    def _parse_ts(ts_str: str):
+        for fmt in ("%m/%d/%Y %H:%M:%S.%f", "%m/%d/%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
+            try:
+                return datetime.strptime(ts_str.strip(), fmt).timestamp()
+            except Exception:
+                continue
+        return None
+
+    target_e = int(entry)
+    target_guids = set()
+    last_pos = {}
+    max_hp_map = {}
+    events = []
+    first_ts = None
+
+    for pkt in iter_packets_on_demand(int(file_id)):
+        if len(events) >= 400:
+            break
+        op = pkt.get("opcode") or ""
+        body = pkt.get("payload") or ""
+        pnum = int(pkt.get("packet_number") or 0)
+        ts_sec = _parse_ts(pkt.get("timestamp") or "")
+        if first_ts is None and ts_sec is not None:
+            first_ts = ts_sec
+
+        # Bind any GUID belonging strictly to Creature/Unit/Vehicle/Pet with target_e
+        if str(target_e) in body:
+            for m_g in re.finditer(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)[^\r\n]*?(?:Creature|Unit|Vehicle|Pet)[^\r\n]*?Entry:\s*(\d+)", body):
+                if int(m_g.group(2)) == target_e:
+                    target_guids.add(m_g.group(1))
+
+        matched_guid = next((g for g in target_guids if g in body), None)
+        if not matched_guid:
+            m_direct = guid_entry_re.search(body)
+            if not m_direct or int(m_direct.group(1)) != target_e:
+                continue
+
+        rel_sec = round(ts_sec - first_ts, 2) if (ts_sec is not None and first_ts is not None) else 0.0
+
+        if "UPDATE_OBJECT" in op:
+            m_p = pos_re.search(body)
+            if "CreateObject" in body and m_p:
+                x, y, z = float(m_p.group(1)), float(m_p.group(2)), float(m_p.group(3))
+                if matched_guid: last_pos[matched_guid] = (x, y, z)
+                events.append({"pkt": pnum, "t": rel_sec, "cat": "spawn", "title": f"Spawn / Aparece en ({x:.1f}, {y:.1f}, {z:.1f})"})
+            elif m_p and matched_guid and matched_guid in last_pos:
+                x, y, z = float(m_p.group(1)), float(m_p.group(2)), float(m_p.group(3))
+                ox, oy, oz = last_pos[matched_guid]
+                dist = ((x - ox)**2 + (y - oy)**2 + (z - oz)**2) ** 0.5
+                last_pos[matched_guid] = (x, y, z)
+                if dist >= 35.0:
+                    events.append({"pkt": pnum, "t": rel_sec, "cat": "move", "title": f"Teleport instantáneo ({dist:.1f}m) -> ({x:.1f}, {y:.1f}, {z:.1f})"})
+            m_mhp = maxhp_re.search(body)
+            if m_mhp and matched_guid: max_hp_map[matched_guid] = max(1, int(m_mhp.group(1)))
+            m_hp = hp_re.search(body)
+            if m_hp:
+                hp_val = int(m_hp.group(1))
+                if hp_val == 0:
+                    events.append({"pkt": pnum, "t": rel_sec, "cat": "death", "title": "Muere (Health = 0)"})
+                elif matched_guid and matched_guid in max_hp_map:
+                    pct = round((hp_val / max_hp_map[matched_guid]) * 100, 1)
+                    if pct in (75.0, 50.0, 25.0, 10.0) or pct < 20.0:
+                        events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": f"Vida al {pct}% ({hp_val:,} HP)"})
+        elif "ATTACK_START" in op:
+            events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": "Entra en combate / Ataca (SMSG_ATTACK_START)"})
+        elif "ATTACK_STOP" in op:
+            events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": "Sale de combate / Detiene ataque (SMSG_ATTACK_STOP)"})
+        elif "AI_REACTION" in op:
+            events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": "Reacción de IA / Aggro (SMSG_AI_REACTION)"})
+        elif "SPELL_START" in op or "SPELL_GO" in op or "SPELL_CHANNEL_START" in op:
+            m_sp = spell_re.search(body)
+            sp_id = int(m_sp.group(1)) if m_sp else 0
+            kind_lbl = "Empieza a castear" if "SPELL_START" in op else ("Canaliza" if "CHANNEL" in op else "Lanza hechizo (GO)")
+            events.append({"pkt": pnum, "t": rel_sec, "cat": "spell", "spell_id": sp_id, "title": f"{kind_lbl} Spell #{sp_id}"})
+        elif "AURA_UPDATE" in op:
+            m_sp = spell_re.search(body)
+            sp_id = int(m_sp.group(1)) if m_sp else 0
+            if sp_id > 0:
+                events.append({"pkt": pnum, "t": rel_sec, "cat": "spell", "spell_id": sp_id, "title": f"Aura: Spell #{sp_id}"})
+        elif "MONSTER_MOVE" in op or "SPLINE_MOVE" in op:
+            m_d = dest_re.search(body) or pos_re.search(body)
+            if m_d:
+                dx, dy, dz = float(m_d.group(1)), float(m_d.group(2)), float(m_d.group(3))
+                dist_txt = ""
+                if matched_guid and matched_guid in last_pos:
+                    ox, oy, oz = last_pos[matched_guid]
+                    dist_txt = f" ({((dx-ox)**2+(dy-oy)**2+(dz-oz)**2)**0.5:.1f}m)"
+                    last_pos[matched_guid] = (dx, dy, dz)
+                act = "Salta / Dash" if ("Jump" in body or "JUMP" in op) else "Se mueve"
+                events.append({"pkt": pnum, "t": rel_sec, "cat": "move", "title": f"{act}{dist_txt} -> ({dx:.1f}, {dy:.1f}, {dz:.1f})"})
+        elif "MESSAGECHAT" in op or "SMSG_CHAT" in op:
+            m_t = text_re.search(body)
+            if m_t:
+                events.append({"pkt": pnum, "t": rel_sec, "cat": "text", "title": f'Dice: "{m_t.group(1).strip()}"'})
+        elif "EMOTE" in op or "PLAY_SOUND" in op:
+            m_em = emote_re.search(body)
+            events.append({"pkt": pnum, "t": rel_sec, "cat": "text", "title": f"{'Emote' if 'EMOTE' in op else 'Sonido'} #{m_em.group(1) if m_em else '?'}"})
+
+    spell_ids = sorted({ev["spell_id"] for ev in events if ev.get("spell_id")})
+    if spell_ids:
+        with closing(get_db()) as conn:
+            ph = ",".join("?" for _ in spell_ids)
+            s_names = {int(r["entry"]): r["name"] for r in conn.execute(f"SELECT entry, name FROM entity_names WHERE expansion=? AND kind='spell' AND entry IN ({ph})", [exp, *spell_ids]).fetchall()}
+        for ev in events:
+            sid = ev.get("spell_id")
+            if sid and sid in s_names:
+                ev["title"] = ev["title"].replace(f"Spell #{sid}", f"{s_names[sid]} (#{sid})")
+
+    return {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "events": events}

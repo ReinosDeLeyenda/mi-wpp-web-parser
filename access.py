@@ -51,7 +51,7 @@ POLICY = {
         "GET": {
             "/search", "/api/versions", "/api/packet-raw-hex", "/api/ai-guessed-catalog",
             "/api/export-opcode", "/api/opcode-suggestions", "/api/expansion-counts",
-            "/api/patch-counts", "/api/search-files", "/api/packets", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gossip", "/api/resolve-names", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gossip", "/api/resolve-names", "/api/stats",
+            "/api/patch-counts", "/api/search-files", "/api/packets", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gossip", "/api/capture-creature-timeline", "/api/resolve-names", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gossip", "/api/resolve-names", "/api/stats",
             "/api/export-unparsed", "/api/download/{file_id}", "/api/programs",
             "/api/programs/{prog_id}/download",
         },
