@@ -952,6 +952,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     from parser_engine import iter_packets_on_demand
 
     guid_entry_re = re.compile(r"(?:Creature|Unit|Vehicle|Pet)[^\r\n]*?Entry:\s*(\d+)")
+    guid_pair_re = re.compile(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)[^\r\n]*?(?:Creature|Unit|Vehicle|Pet)[^\r\n]*?Entry:\s*(\d+)")
     spell_re = re.compile(r"\bSpell(?:\s*ID)?\s*:\s*(\d+)\b")
     pos_re = re.compile(r"X:\s*(-?[\d\.]+)\s+Y:\s*(-?[\d\.]+)\s+Z:\s*(-?[\d\.]+)")
     dest_re = re.compile(r"(?:Destination|Point|Position)\s*(?:\[\d+\])?\s*:\s*X:\s*(-?[\d\.]+)\s+Y:\s*(-?[\d\.]+)\s+Z:\s*(-?[\d\.]+)")
@@ -959,6 +960,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     emote_re = re.compile(r"^\s*(?:Emote(?:\s*ID)?|Sound(?:\s*ID)?)\s*:\s*(\d+)", re.MULTILINE)
     hp_re = re.compile(r"UNIT_FIELD_HEALTH\s*:\s*(\d+)")
     maxhp_re = re.compile(r"UNIT_FIELD_MAXHEALTH\s*:\s*(\d+)")
+    summoned_by_re = re.compile(r"UNIT_FIELD_(?:SUMMONEDBY|CREATEDBY)\s*:\s*(?:Full:\s*)?(0x[0-9A-Fa-f]+)")
 
     with closing(get_db()) as conn:
         _ensure_entity_names_table(conn)
@@ -966,7 +968,6 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         exp = str(r_exp["expansion"]).upper() if (r_exp and r_exp["expansion"]) else "V3"
         npc_names = {int(r["entry"]): r["name"] for r in conn.execute("SELECT entry, name FROM entity_names WHERE expansion=? AND kind='npc'", (exp,)).fetchall()}
 
-        # Fast path when entry is None: read indexed creatures from parsed_entities without scanning packets!
         if entry is None:
             npcs_list = []
             try:
@@ -993,13 +994,24 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
 
     target_e = int(entry)
     target_guids = set()
+    guid_to_entry = {}
+    related_npcs = {}
     last_pos = {}
     max_hp_map = {}
     events = []
     first_ts = None
 
+    def _add_related(other_eid: int, role: str):
+        if other_eid <= 0 or other_eid == target_e:
+            return
+        if other_eid not in related_npcs:
+            related_npcs[other_eid] = {"entry": other_eid, "name": npc_names.get(other_eid, ""), "role": role, "count": 0}
+        elif role == "Summoned / Add":
+            related_npcs[other_eid]["role"] = role
+        related_npcs[other_eid]["count"] += 1
+
     for pkt in iter_packets_on_demand(int(file_id)):
-        if len(events) >= 400:
+        if len(events) >= 500:
             break
         op = pkt.get("opcode") or ""
         body = pkt.get("payload") or ""
@@ -1008,11 +1020,26 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         if first_ts is None and ts_sec is not None:
             first_ts = ts_sec
 
-        # Bind any GUID belonging strictly to Creature/Unit/Vehicle/Pet with target_e
-        if str(target_e) in body:
-            for m_g in re.finditer(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)[^\r\n]*?(?:Creature|Unit|Vehicle|Pet)[^\r\n]*?Entry:\s*(\d+)", body):
-                if int(m_g.group(2)) == target_e:
-                    target_guids.add(m_g.group(1))
+        pkt_guids = {}
+        for m_g in guid_pair_re.finditer(body):
+            g_hex, e_id = m_g.group(1), int(m_g.group(2))
+            if e_id > 0:
+                guid_to_entry[g_hex] = e_id
+                pkt_guids[g_hex] = e_id
+                if e_id == target_e:
+                    target_guids.add(g_hex)
+
+        rel_sec = round(ts_sec - first_ts, 2) if (ts_sec is not None and first_ts is not None) else 0.0
+
+        if "UPDATE_OBJECT" in op and target_guids:
+            m_sb = summoned_by_re.search(body)
+            if m_sb and m_sb.group(1) in target_guids:
+                for g_hex, e_id in pkt_guids.items():
+                    if e_id != target_e:
+                        _add_related(e_id, "Summoned / Add")
+                        m_p = pos_re.search(body)
+                        loc = f" en ({float(m_p.group(1)):.1f}, {float(m_p.group(2)):.1f}, {float(m_p.group(3)):.1f})" if m_p else ""
+                        events.append({"pkt": pnum, "t": rel_sec, "cat": "related", "rel_entry": e_id, "title": f"Invoca add: NPC #{e_id}{loc}"})
 
         matched_guid = next((g for g in target_guids if g in body), None)
         if not matched_guid:
@@ -1020,7 +1047,9 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             if not m_direct or int(m_direct.group(1)) != target_e:
                 continue
 
-        rel_sec = round(ts_sec - first_ts, 2) if (ts_sec is not None and first_ts is not None) else 0.0
+        other_eids = sorted({eid for eid in pkt_guids.values() if eid != target_e})
+        for oe in other_eids:
+            _add_related(oe, "Helper / Linked")
 
         if "UPDATE_OBJECT" in op:
             m_p = pos_re.search(body)
@@ -1056,7 +1085,8 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             m_sp = spell_re.search(body)
             sp_id = int(m_sp.group(1)) if m_sp else 0
             kind_lbl = "Empieza a castear" if "SPELL_START" in op else ("Canaliza" if "CHANNEL" in op else "Lanza hechizo (GO)")
-            events.append({"pkt": pnum, "t": rel_sec, "cat": "spell", "spell_id": sp_id, "title": f"{kind_lbl} Spell #{sp_id}"})
+            rel_note = f" [con NPC #{other_eids[0]}]" if other_eids else ""
+            events.append({"pkt": pnum, "t": rel_sec, "cat": "spell", "spell_id": sp_id, "title": f"{kind_lbl} Spell #{sp_id}{rel_note}"})
         elif "AURA_UPDATE" in op:
             m_sp = spell_re.search(body)
             sp_id = int(m_sp.group(1)) if m_sp else 0
@@ -1091,4 +1121,10 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             if sid and sid in s_names:
                 ev["title"] = ev["title"].replace(f"Spell #{sid}", f"{s_names[sid]} (#{sid})")
 
-    return {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "events": events}
+    for ev in events:
+        reid = ev.get("rel_entry")
+        if reid and reid in npc_names and npc_names[reid]:
+            ev["title"] = ev["title"].replace(f"NPC #{reid}", f"{npc_names[reid]} (#{reid})")
+
+    rel_list = sorted(related_npcs.values(), key=lambda x: (0 if x["role"] == "Summoned / Add" else 1, -x["count"]))
+    return {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "related": rel_list, "events": events}
