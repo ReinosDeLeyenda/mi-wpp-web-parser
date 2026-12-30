@@ -1,4 +1,4 @@
-from routers.library import library_change, library_busy
+﻿from routers.library import library_change, library_busy
 import json
 import logging
 import time
@@ -159,6 +159,60 @@ def export_all_stats_html():
     <thead><tr><th>Archivo</th><th>Detalle del Error</th></tr></thead>
     <tbody>{err_tr}</tbody>
   </table>
+  <style>
+    th {{ cursor: pointer; user-select: none; position: relative; padding-right: 20px; }}
+    th:hover {{ background: #1f2937; color: #58a6ff; }}
+    th .sort-ind {{ position: absolute; right: 6px; opacity: 0.45; font-size: 11px; }}
+    th.sorted-asc .sort-ind, th.sorted-desc .sort-ind {{ opacity: 1; color: #58a6ff; }}
+  </style>
+  <script>
+  document.addEventListener('DOMContentLoaded', () => {{
+    const parseCell = (txt) => {{
+      const clean = (txt || '').trim();
+      const m = clean.match(/^-?[\\d,\\.]+/);
+      if (m) {{
+        const num = parseFloat(m[0].replace(/,/g, ''));
+        if (!Number.isNaN(num)) return {{ isNum: true, val: num, raw: clean.toLowerCase() }};
+      }}
+      return {{ isNum: false, val: 0, raw: clean.toLowerCase() }};
+    }};
+    document.querySelectorAll('table').forEach(tbl => {{
+      const tbody = tbl.querySelector('tbody');
+      const headers = Array.from(tbl.querySelectorAll('thead th'));
+      if (!tbody || !headers.length) return;
+      headers.forEach((th, colIdx) => {{
+        const ind = document.createElement('span');
+        ind.className = 'sort-ind';
+        ind.textContent = '⇅';
+        th.appendChild(ind);
+        th.addEventListener('click', () => {{
+          const rows = Array.from(tbody.querySelectorAll('tr'));
+          if (rows.length < 2) return;
+          const isNumericCol = rows.slice(0, 10).some(r => parseCell(r.children[colIdx]?.textContent).isNum);
+          const curDir = th.dataset.sortDir || '';
+          const nextDir = curDir ? (curDir === 'asc' ? 'desc' : 'asc') : (isNumericCol ? 'desc' : 'asc');
+          headers.forEach(h => {{
+            delete h.dataset.sortDir;
+            h.classList.remove('sorted-asc', 'sorted-desc');
+            const s = h.querySelector('.sort-ind');
+            if (s) s.textContent = '⇅';
+          }});
+          th.dataset.sortDir = nextDir;
+          th.classList.add(nextDir === 'asc' ? 'sorted-asc' : 'sorted-desc');
+          ind.textContent = nextDir === 'asc' ? '▲' : '▼';
+          const mult = nextDir === 'asc' ? 1 : -1;
+          rows.sort((a, b) => {{
+            const ca = parseCell(a.children[colIdx]?.textContent);
+            const cb = parseCell(b.children[colIdx]?.textContent);
+            if (ca.isNum && cb.isNum && ca.val !== cb.val) return (ca.val - cb.val) * mult;
+            return ca.raw.localeCompare(cb.raw, undefined, {{ numeric: true }}) * mult;
+          }});
+          rows.forEach(r => tbody.appendChild(r));
+        }});
+      }});
+    }});
+  }});
+  </script>
 </body>
 </html>"""
 
