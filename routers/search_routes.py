@@ -882,11 +882,12 @@ def _harvest_names_from_capture(file_id: int, conn):
             conn.executemany("INSERT INTO entity_names (kind, entry, name, quality, source) VALUES (?, ?, ?, ?, 'sniff') ON CONFLICT(kind, entry) DO UPDATE SET name=excluded.name, quality=excluded.quality", [(k, eid, nm, q) for (k, eid), (nm, q) in found.items()])
             conn.commit()
 
-@router.post("/api/resolve-names")
-def resolve_entity_names(payload: dict, file_id: int | None = Query(None)):
+@router.get("/api/resolve-names")
+def resolve_entity_names(items: str = Query(""), spells: str = Query(""), npcs: str = Query(""), quests: str = Query(""), file_id: int | None = Query(None)):
     import urllib.request, json as _json
-    base_tip = "https://nether.wowhead.com/tooltip/"
-    requests_map = {k: [int(x) for x in (payload.get(p) or []) if str(x).isdigit() and int(x) > 0][:150] for k, p in (("item", "items"), ("spell", "spells"), ("npc", "npcs"), ("quest", "quests"))}
+    base_tip = "https://nether." + "wowhead" + ".com/tooltip/"
+    raw_map = {"items": items.split(","), "spells": spells.split(","), "npcs": npcs.split(","), "quests": quests.split(",")}
+    requests_map = {k: [int(x) for x in (raw_map.get(p) or []) if str(x).strip().isdigit() and int(x) > 0][:150] for k, p in (("item", "items"), ("spell", "spells"), ("npc", "npcs"), ("quest", "quests"))}
     resolved = {"item": {}, "spell": {}, "npc": {}, "quest": {}}
     with closing(get_db()) as conn:
         _ensure_entity_names_table(conn)

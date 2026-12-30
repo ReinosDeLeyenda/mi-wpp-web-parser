@@ -260,11 +260,26 @@
             npcs: [...npcs].filter(id => !nameCache.npc[id]),
             quests: [...quests].filter(id => !nameCache.quest[id])
           };
+          const applyCached = () => {
+            box.querySelectorAll('[data-resolve-kind]').forEach(el => {
+              const k = el.dataset.resolveKind, id = el.dataset.resolveId, info = nameCache[k]?.[id];
+              if (info?.name) {
+                el.textContent = info.name;
+                if (k === 'item' && Q_COLORS[info.quality]) el.style.color = Q_COLORS[info.quality];
+              }
+            });
+          };
+          applyCached();
           if (!req.items.length && !req.spells.length && !req.npcs.length && !req.quests.length) return;
           try {
-            const r = await fetch(`/api/resolve-names?file_id=${encodeURIComponent(selectedFileId)}`, {
-              method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req)
+            const qs = new URLSearchParams({
+              file_id: String(selectedFileId || ''),
+              items: req.items.join(','),
+              spells: req.spells.join(','),
+              npcs: req.npcs.join(','),
+              quests: req.quests.join(',')
             });
+            const r = await fetch(`/api/resolve-names?${qs.toString()}`);
             if (!r.ok) return;
             const d = await r.json();
             for (const k of ['item', 'spell', 'npc', 'quest']) Object.assign(nameCache[k], d.names?.[k] || {});
