@@ -163,7 +163,7 @@ def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: s
             adt_buf = open(adt_p, "rb").read()
             t_verts = []
             t_edges = []
-            R2 = 95.0 * 95.0
+            R2 = 145.0 * 145.0
             for cc, data in _iter_chunks(adt_buf):
                 if cc == "MCNK" and len(data) > 128:
                     # MCNK header: indexX at 0x04, indexY at 0x08, pos at 0x68 (3 floats: X_adt, Y_adt, Z_adt)
@@ -278,6 +278,7 @@ def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: s
                         seen_e.add(ek)
                         edges.append([ra, rb])
 
-    res = {"ok": True, "wmo": os.path.basename(root_wmo_path), "groups": matched_groups, "verts": verts_world, "edges": edges[:7000]}
+    step_e = max(1, len(edges) // 18000)
+    res = {"ok": True, "wmo": os.path.basename(root_wmo_path), "groups": matched_groups, "verts": verts_world, "edges": edges[::step_e]}
     _ROOM_CACHE[key] = res
     return res

@@ -250,7 +250,7 @@
         ctx.lineWidth = 1;
         ctx.beginPath();
         const vs = curWmoMesh.verts;
-        const R2 = 85 * 85;
+        const R2 = 145 * 145;
         for (let i = 0; i < curWmoMesh.edges.length; i++) {
           const e = curWmoMesh.edges[i];
           const v0 = vs[e[0]], v1 = vs[e[1]];
