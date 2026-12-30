@@ -248,6 +248,38 @@ def _count_pkt_raw_opcodes(pkt_path: str) -> dict[int, int]:
         pass
     return counts
 
+def _cap_pkt_file_size(pkt_path: str, max_bytes: int = 25 * 1024 * 1024):
+    """Truncate a PKT v3.1 file cleanly at a packet boundary if larger than max_bytes so WPP analyzes it in seconds."""
+    import struct
+    try:
+        if os.path.getsize(pkt_path) <= max_bytes:
+            return
+        with open(pkt_path, "rb") as f:
+            hdr = f.read(66)
+            if len(hdr) < 66 or hdr[:3] != b"PKT":
+                return
+            add_len = struct.unpack("<I", hdr[62:66])[0]
+            if add_len > 8192:
+                return
+            start_pos = 66 + add_len
+            f.seek(start_pos)
+            pos = start_pos
+            while pos + 20 <= max_bytes:
+                rec = f.read(20)
+                if len(rec) < 20:
+                    break
+                _, _, _, opt_sz, data_sz = struct.unpack("<IIIII", rec)
+                step = 20 + opt_sz + data_sz
+                if step <= 20 or pos + step > max_bytes:
+                    break
+                f.seek(opt_sz + data_sz, 1)
+                pos += step
+        if pos > start_pos:
+            with open(pkt_path, "r+b") as f:
+                f.truncate(pos)
+    except Exception:
+        pass
+
 def _analyze_build_opcodes_and_examples(build_str: str, target_opcode: str = "", target_kind: str = "", force_refresh: bool = False):
     import tempfile, subprocess, json
     from parser_engine import extract_sniffs_from_archive
@@ -292,11 +324,13 @@ def _analyze_build_opcodes_and_examples(build_str: str, target_opcode: str = "",
                 seen_paths.add(full_p)
                 sz = os.path.getsize(full_p)
                 score = int(r["parsed_err"] or 0) + int(r["skipped"] or 0) + int(r["no_struct"] or 0)
-                if sz <= 25 * 1024 * 1024 and score > 0:
-                    candidates.append((score, sz, full_p))
+                if score > 0:
+                    # Prefer <= 35 MB files first so analysis stays fast, but never drop large builds
+                    size_tier = 0 if sz <= 35 * 1024 * 1024 else 1
+                    candidates.append((size_tier, -score, sz, full_p))
 
-    candidates.sort(key=lambda x: (-x[0], x[1]))
-    matching_files = [p for _, _, p in candidates[:3]]
+    candidates.sort(key=lambda x: (x[0], x[1], x[2]))
+    matching_files = [p for _, _, _, p in candidates[:3]]
     tot_f = max(1, len(matching_files))
     BUILD_OP_PROGRESS[build_str] = {"done": 0, "total": len(matching_files), "current": "Preparando...", "pct": 5}
 
@@ -316,19 +350,35 @@ def _analyze_build_opcodes_and_examples(build_str: str, target_opcode: str = "",
         os.makedirs(cfg["temp_dir"], exist_ok=True)
         work = tempfile.mkdtemp(dir=cfg["temp_dir"])
         try:
-            if full_p.lower().endswith(ARCHIVE_EXTS):
+            if full_p.lower().endswith(".gz"):
+                import gzip
+                inner_name = os.path.basename(full_p)[:-3]
+                if not inner_name.lower().endswith((".pkt", ".bin")):
+                    inner_name += ".pkt"
+                dst_gz = os.path.join(work, inner_name)
+                with gzip.open(full_p, "rb") as f_in, open(dst_gz, "wb") as f_out:
+                    shutil.copyfileobj(f_in, f_out)
+                ext = [dst_gz]
+            elif full_p.lower().endswith(ARCHIVE_EXTS):
                 ext = extract_sniffs_from_archive(full_p, work)
             else:
                 ext = [shutil.copy2(full_p, work)]
             if not ext:
                 continue
             p0 = ext[0]
+            _cap_pkt_file_size(p0, 25 * 1024 * 1024)
             subprocess.run(
-                [cfg["wpp_path"], "--DumpFormat=1", "--OutputFlag=14", "--SQLOutputFlag=0",
-                 "--DBEnabled=false", "--StatsOutput=false", p0],
-                capture_output=True, timeout=60
+                [cfg["wpp_path"], "--DumpFormat", "1", "--OutputFlag", "14", "--SQLOutputFlag", "0",
+                 "--DBEnabled", "false", "--StatsOutput", "false", p0],
+                cwd=os.path.dirname(os.path.abspath(cfg["wpp_path"])),
+                capture_output=True, timeout=180
             )
+            txt_base = f"{os.path.basename(os.path.splitext(p0)[0])}_parsed.txt"
             txt_p = f"{os.path.splitext(p0)[0]}_parsed.txt"
+            if not os.path.isfile(txt_p):
+                alt_txt = os.path.join(os.path.dirname(os.path.abspath(cfg["wpp_path"])), txt_base)
+                if os.path.isfile(alt_txt):
+                    txt_p = alt_txt
             if os.path.isfile(txt_p):
                 scanned_ok += 1
                 cur_op = None
@@ -400,6 +450,7 @@ def _analyze_build_opcodes_and_examples(build_str: str, target_opcode: str = "",
         except Exception:
             pass
         finally:
+            if 'alt_txt' in locals() and os.path.isfile(alt_txt): os.remove(alt_txt)
             shutil.rmtree(work, ignore_errors=True)
 
         if target_opcode and example_found is not None:
@@ -409,7 +460,7 @@ def _analyze_build_opcodes_and_examples(build_str: str, target_opcode: str = "",
     items = sorted(op_map.values(), key=lambda x: (x["errors"] + x["no_struct"] + x["skipped"]), reverse=True)
     result = {"build": build_str, "scanned_files": scanned_ok, "opcodes": items[:1500], "examples": examples_map, "example": example_found}
 
-    if not target_opcode and scanned_ok > 0:
+    if not target_opcode and scanned_ok > 0 and items:
         try:
             c_cache = get_db()
             c_cache.execute("CREATE TABLE IF NOT EXISTS build_opcode_cache (build TEXT PRIMARY KEY, payload_json TEXT)")
