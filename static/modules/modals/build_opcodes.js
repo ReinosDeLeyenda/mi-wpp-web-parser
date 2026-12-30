@@ -94,6 +94,9 @@ async function openBuildOpcodesModal(buildStr, forceRefresh = false) {
     modal = document.createElement('div');
     modal.id = 'build-opcodes-modal';
     modal.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(1,4,9,0.86);z-index:100003;align-items:center;justify-content:center;padding:20px;';
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.style.display = 'none';
+    });
     document.body.appendChild(modal);
   }
 
@@ -224,3 +227,23 @@ async function loadBuildOpcodeExample(buildStr, opcodeName, kind) {
 
 window.openBuildOpcodesModal = openBuildOpcodesModal;
 window.loadBuildOpcodeExample = loadBuildOpcodeExample;
+
+
+if (!window._globalModalOutsideCloseBound) {
+  window._globalModalOutsideCloseBound = true;
+  document.addEventListener('click', (e) => {
+    const el = e.target;
+    if (!el || !el.id) return;
+    if (el.id.endsWith('-modal') && getComputedStyle(el).position === 'fixed' && getComputedStyle(el).display !== 'none') {
+      el.style.display = 'none';
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('[id$="-modal"]').forEach(m => {
+      if (getComputedStyle(m).position === 'fixed' && getComputedStyle(m).display !== 'none') {
+        m.style.display = 'none';
+      }
+    });
+  });
+}
