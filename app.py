@@ -26,7 +26,12 @@ from fastapi import Request
 from access import access_guard
 
 _orig_print = builtins.print
+_USER_HOME = os.path.expanduser("~")
+def _redact_path(v):
+    return v.replace(_USER_HOME, "~") if (isinstance(v, str) and _USER_HOME) else v
+
 def ts_print(*args, **kwargs):
+    args = tuple(_redact_path(a) for a in args)
     now = datetime.now().strftime("%H:%M:%S")
     if args and isinstance(args[0], str) and args[0].startswith("[") and len(args[0]) > 9 and args[0][9] == "]":
         _orig_print(*args, **kwargs)

@@ -1374,7 +1374,8 @@ def get_wmo_room(map_id: int = Query(...), x: float = Query(...), y: float = Que
     exp_u = (expansion or "V3").upper()
     hint = "classic" if exp_u == "V1" else ("tbc" if exp_u == "V2" else "wotlk")
     res = load_wmo_room_mesh(map_id=int(map_id), wx=float(x), wy=float(y), wz=float(z), exp_hint=hint)
-    res["debug"] = {"wowee_root": WOWEE_DATA_ROOT, "query": {"map_id": map_id, "x": x, "y": y, "z": z, "hint": hint}, "ok": res.get("ok"), "reason": res.get("reason"), "wmo": res.get("wmo"), "groups": res.get("groups"), "verts": len(res.get("verts") or []), "edges": len(res.get("edges") or [])}
+    safe_root = WOWEE_DATA_ROOT.replace(os.path.expanduser("~"), "~")
+    res["debug"] = {"wowee_root": safe_root, "query": {"map_id": map_id, "x": x, "y": y, "z": z, "hint": hint}, "ok": res.get("ok"), "reason": res.get("reason"), "wmo": res.get("wmo"), "groups": res.get("groups"), "verts": len(res.get("verts") or []), "edges": len(res.get("edges") or [])}
     if debug:
         print(f"[3D-DEBUG /api/wmo-room] {res['debug']}", flush=True)
     return res
