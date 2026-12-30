@@ -1,4 +1,4 @@
-import os, struct, math
+﻿import os, struct, math
 
 WOWEE_DATA_ROOT = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Wowee", "Data")
 _ROOM_CACHE = {}
@@ -25,6 +25,26 @@ MAP_ID_TO_DIR = {
     632: "IcecrownCitadel5Man", 649: "ArgentTournamentRaid", 650: "ArgentTournamentDungeon",
     658: "QuarryOfTears", 668: "HallsOfReflection", 724: "ChamberOfAspectsRed",
 }
+
+def _lookup_map_dir_from_dbc(map_id: int, exp_hint: str = "wotlk") -> str | None:
+    dbc_p = _resolve_asset_path("dbfilesclient/Map.dbc", exp_hint)
+    if not dbc_p:
+        return None
+    buf = open(dbc_p, "rb").read()
+    if len(buf) < 20 or buf[:4] != b"WDBC":
+        return None
+    rec_cnt, fld_cnt, rec_sz, str_sz = struct.unpack_from("<4I", buf, 4)
+    str_base = 20 + rec_cnt * rec_sz
+    if str_base + str_sz > len(buf):
+        return None
+    for i in range(rec_cnt):
+        off = 20 + i * rec_sz
+        mid, dir_off = struct.unpack_from("<2I", buf, off)
+        if mid == int(map_id) and 0 <= dir_off < str_sz:
+            nul = buf.find(b"\x00", str_base + dir_off)
+            if nul != -1:
+                return buf[str_base + dir_off:nul].decode("utf-8", errors="ignore")
+    return None
 
 def _resolve_asset_path(rel_path: str, exp_hint: str = "wotlk") -> str | None:
     clean = rel_path.replace("/", os.sep).replace("\\", os.sep).lstrip(os.sep)
@@ -78,7 +98,7 @@ def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: s
     if key in _ROOM_CACHE:
         return _ROOM_CACHE[key]
 
-    map_dir = MAP_ID_TO_DIR.get(int(map_id))
+    map_dir = MAP_ID_TO_DIR.get(int(map_id)) or _lookup_map_dir_from_dbc(int(map_id), exp_hint)
     if not map_dir:
         return {"ok": False, "reason": f"Map {map_id} sin mapeo"}
 
@@ -136,7 +156,50 @@ def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: s
                         if cand_wmo:
                             modf_entries.append((pos3, rot3, cand_wmo, bmin_w, bmax_w))
         if not modf_entries:
-            return {"ok": False, "reason": f"Sin WMO en tile {map_dir}_{tx}_{ty}.adt"}
+            # Outdoor / terrain-only encounter: extract ADT heightmap mesh (MCNK/MCVT) within 95m
+            adt_p = _resolve_asset_path(f"world/maps/{map_dir}/{map_dir}_{tx}_{ty}.adt", exp_hint)
+            if not adt_p:
+                return {"ok": False, "reason": f"Sin WMO ni terreno en tile {map_dir}_{tx}_{ty}.adt"}
+            adt_buf = open(adt_p, "rb").read()
+            t_verts = []
+            t_edges = []
+            R2 = 95.0 * 95.0
+            for cc, data in _iter_chunks(adt_buf):
+                if cc == "MCNK" and len(data) > 128:
+                    # MCNK header: indexX at 0x04, indexY at 0x08, pos at 0x68 (3 floats: X_adt, Y_adt, Z_adt)
+                    m_pos = struct.unpack_from("<3f", data, 0x68)
+                    # Convert MCNK base pos to server world coords
+                    cx0 = 17066.6666 - m_pos[2]
+                    cy0 = 17066.6666 - m_pos[0]
+                    cz0 = m_pos[1]
+                    if (cx0 - wx) ** 2 + (cy0 - wy) ** 2 > (140.0 ** 2):
+                        continue
+                    for scc, sdata in _iter_chunks(data[128:]):
+                        if scc == "MCVT" and len(sdata) >= 145 * 4:
+                            heights = struct.unpack_from("<145f", sdata, 0)
+                            # Outer 9x9 grid vertices (indices in 145-array: row r has 9 outer + 8 inner = 17 per pair)
+                            unit = 533.3333333 / 16.0 / 8.0
+                            grid_idx = {}
+                            for r in range(9):
+                                for c in range(9):
+                                    h = heights[r * 17 + c]
+                                    vx = round(cx0 - r * unit, 2)
+                                    vy = round(cy0 - c * unit, 2)
+                                    vz = round(cz0 + h, 2)
+                                    if (vx - wx) ** 2 + (vy - wy) ** 2 <= R2:
+                                        grid_idx[(r, c)] = len(t_verts)
+                                        t_verts.append((vx, vy, vz))
+                            for r in range(9):
+                                for c in range(9):
+                                    if (r, c) in grid_idx and (r + 1, c) in grid_idx:
+                                        t_edges.append([grid_idx[(r, c)], grid_idx[(r + 1, c)]])
+                                    if (r, c) in grid_idx and (r, c + 1) in grid_idx:
+                                        t_edges.append([grid_idx[(r, c)], grid_idx[(r, c + 1)]])
+            if t_verts:
+                res = {"ok": True, "wmo": f"{map_dir}_{tx}_{ty}.adt (Terreno)", "groups": [], "verts": t_verts, "edges": t_edges[:7000]}
+                _ROOM_CACHE[key] = res
+                return res
+            return {"ok": False, "reason": f"Sin WMO ni terreno en tile {map_dir}_{tx}_{ty}.adt"}
         # Pick the MODF WMO whose world bounding box contains (wx, wy, wz)
         chosen = None
         for entry_m in modf_entries:

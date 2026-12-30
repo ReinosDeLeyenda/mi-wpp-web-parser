@@ -1089,16 +1089,17 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
 
         target_hex6 = f"{target_e:06X}"
         target_hex_raw = f"{target_e:X}"
-        has_wotlk_guid = bool(re.search(rf"0xF130(?:{target_hex6}|{target_hex_raw})[0-9A-Fa-f]{{6,8}}", body, re.IGNORECASE))
+        has_wotlk_guid = bool(re.search(rf"0xF1[35]0(?:{target_hex6}|{target_hex_raw})[0-9A-Fa-f]{{6,8}}", body, re.IGNORECASE))
         has_target = (target_s in body) or has_wotlk_guid or any(g in body for g in target_guids)
 
         if has_target:
             target_hits += 1
-        if has_target and boss_map_id is None:
-            m_bm = map_id_re.search(body)
-            if m_bm:
-                boss_map_id = int(m_bm.group(1))
-                current_map_id = boss_map_id
+        if is_update and current_map_id is None:
+            m_um = re.match(r"^\s*Map\s*:\s*(\d+)", body)
+            if m_um:
+                current_map_id = int(m_um.group(1))
+        if has_target and current_map_id is not None and boss_map_id is None:
+            boss_map_id = current_map_id
 
         if boss_map_id is not None and current_map_id is not None and current_map_id != boss_map_id:
             continue
@@ -1156,7 +1157,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
                     m_g_any = re.search(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)", blk)
                     g_hex = m_gp.group(1) if m_gp else (m_g_any.group(1) if m_g_any else None)
                     e_id = int(m_gp.group(2)) if m_gp else (guid_to_entry.get(g_hex) if g_hex else None)
-                    if e_id is None and g_hex and re.match(rf"^0xF130(?:{target_hex6}|{target_hex_raw})[0-9A-Fa-f]{{6,8}}$", g_hex, re.IGNORECASE):
+                    if e_id is None and g_hex and re.match(rf"^0xF1[35]0(?:{target_hex6}|{target_hex_raw})[0-9A-Fa-f]{{6,8}}$", g_hex, re.IGNORECASE):
                         e_id = target_e
                     if g_hex and e_id in (target_e, *related_npcs):
                         if e_id == target_e:
@@ -1211,7 +1212,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
                     target_guids.add(g_hex)
 
         if has_wotlk_guid:
-            for m_wg in re.finditer(rf"(0xF130(?:{target_hex6}|{target_hex_raw})[0-9A-Fa-f]{{6,8}})", body, re.IGNORECASE):
+            for m_wg in re.finditer(rf"(0xF1[35]0(?:{target_hex6}|{target_hex_raw})[0-9A-Fa-f]{{6,8}})", body, re.IGNORECASE):
                 g_w = m_wg.group(1)
                 target_guids.add(g_w)
                 guid_to_entry[g_w] = target_e
