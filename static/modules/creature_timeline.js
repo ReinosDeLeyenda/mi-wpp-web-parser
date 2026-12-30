@@ -240,6 +240,10 @@
         const rz = dz * cosP - ry * sinP;
         return [W / 2 + rx * scale, H / 2 - rz * scale];
       };
+      if (!curWmoMesh && curMapId && !window._ctFetchingWmo) {
+        window._ctFetchingWmo = true;
+        fetchWmoRoomIfNeeded().finally(() => { window._ctFetchingWmo = false; });
+      }
       // Draw WMO room architecture within 85m of the encounter center
       if (curWmoMesh && curWmoMesh.ok && (!wmo3dChk || wmo3dChk.checked) && Array.isArray(curWmoMesh.verts) && Array.isArray(curWmoMesh.edges)) {
         ctx.strokeStyle = 'rgba(88, 166, 255, 0.36)';
