@@ -953,35 +953,41 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     from datetime import datetime
     from parser_engine import iter_packets_on_demand
 
-    guid_entry_re = re.compile(r"(?:Creature|Unit|Vehicle|Pet)[^\r\n]*?Entry:\s*(\d+)")
-    guid_pair_re = re.compile(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)[^\r\n]*?(?:Creature|Unit|Vehicle|Pet)[^\r\n]*?Entry:\s*(\d+)")
+    guid_entry_re = re.compile(r"(?:(?:Creature|Vehicle|Pet)/\d+[^\r\n]{0,45}|Type(?:Mask)?:\s*[^:\r\n]*?\b(?:Creature|Unit|Vehicle|Pet)\b[^:\r\n]*?)Entry:\s*(\d+)")
+    guid_pair_re = re.compile(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)\s*(?:(?:Creature|Vehicle|Pet)/\d+[^\r\n]{0,45}|Type(?:Mask)?:\s*[^:\r\n]*?\b(?:Creature|Unit|Vehicle|Pet)\b[^:\r\n]*?)Entry:\s*(\d+)")
+    player_pair_re = re.compile(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)\s*(?:Player/\d+|Type:\s*Player)\b[^\r\n]*?(?:Name:\s*([A-Za-zÀ-ÿ]+))?")
     spell_re = re.compile(r"\bSpell(?:\s*ID)?\s*:\s*(\d+)\b")
     pos_re = re.compile(r"X:\s*(-?[\d\.]+)\s+Y:\s*(-?[\d\.]+)\s+Z:\s*(-?[\d\.]+)")
-    dest_re = re.compile(r"(?:Destination|Point|Position)\s*(?:\[\d+\])?\s*:\s*X:\s*(-?[\d\.]+)\s+Y:\s*(-?[\d\.]+)\s+Z:\s*(-?[\d\.]+)")
+    dest_re = re.compile(r"(?:Destination|Waypoint\s*Endpoint|WayPoints?|Points?|Position)\s*(?:\[\d+\])?\s*:\s*X:\s*(-?[\d\.]+)\s+Y:\s*(-?[\d\.]+)\s+Z:\s*(-?[\d\.]+)")
     text_re = re.compile(r"^\s*(?:Text|Message)\s*:\s*(.+)$", re.MULTILINE)
     emote_re = re.compile(r"^\s*(?:Emote(?:\s*ID)?|Sound(?:\s*ID)?)\s*:\s*(\d+)", re.MULTILINE)
     hp_re = re.compile(r"UNIT_FIELD_HEALTH\s*:\s*(\d+)")
     maxhp_re = re.compile(r"UNIT_FIELD_MAXHEALTH\s*:\s*(\d+)")
     summoned_by_re = re.compile(r"UNIT_FIELD_(?:SUMMONEDBY|CREATEDBY)\s*:\s*(?:Full:\s*)?(0x[0-9A-Fa-f]+)")
+    obj_split_re = re.compile(r"(?=^\[\d+\]\s*(?:UpdateType|GUID):)", re.MULTILINE)
 
     with closing(get_db()) as conn:
         _ensure_entity_names_table(conn)
-        r_exp = conn.execute("SELECT expansion FROM sniff_files WHERE id=?", (int(file_id),)).fetchone()
-        exp = str(r_exp["expansion"]).upper() if (r_exp and r_exp["expansion"]) else "V3"
-        npc_names = {int(r["entry"]): r["name"] for r in conn.execute("SELECT entry, name FROM entity_names WHERE expansion=? AND kind='npc'", (exp,)).fetchall()}
+        r_exp = conn.execute("SELECT expansion, filename FROM sniff_files WHERE id=?", (int(file_id),)).fetchone()
+        raw_exp = str(r_exp["expansion"] or "") if r_exp else ""
+        raw_fn = str(r_exp["filename"] or "") if r_exp else ""
+        m_v = re.search(r"\b(V(?:1[0-2]|[1-9]))\b", f"{raw_exp} {raw_fn}", re.IGNORECASE)
+        exp = m_v.group(1).upper() if m_v else "V3"
+        npc_names = {int(r["entry"]): r["name"] for r in conn.execute("SELECT entry, name FROM entity_names WHERE kind='npc'").fetchall()}
+        cached_spells = {int(r["entry"]): r["name"] for r in conn.execute("SELECT entry, name FROM entity_names WHERE kind='spell'").fetchall()}
 
         if entry is None:
             npcs_list = []
             try:
                 rows_ent = conn.execute(
-                    "SELECT value, COUNT(*) as cnt FROM parsed_entities WHERE file_id=? AND entity_type='Entry' GROUP BY value ORDER BY cnt DESC LIMIT 200",
+                    "SELECT SUBSTR(entity, 7) AS val FROM file_entities WHERE file_id=? AND entity LIKE 'Entry:%' LIMIT 300",
                     (int(file_id),)
                 ).fetchall()
                 for r in rows_ent:
-                    val_s = str(r["value"] or "").strip()
-                    if val_s.isdigit() and int(val_s) > 0:
+                    val_s = str(r["val"] or "").strip()
+                    if val_s.isdigit() and 0 < int(val_s) <= 500000:
                         eid = int(val_s)
-                        npcs_list.append({"entry": eid, "name": npc_names.get(eid, ""), "hits": int(r["cnt"])})
+                        npcs_list.append({"entry": eid, "name": npc_names.get(eid, ""), "hits": 1})
             except Exception:
                 pass
             return {"npcs": npcs_list}
@@ -1005,25 +1011,39 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     last_pos = {}
     max_hp_map = {}
     events = []
-    tracks_3d = {}  # key -> {"label": str, "role": str, "pts": [[t, x, y, z], ...]}
+    tracks_3d = {}
     player_names = {}
+    involved_players = set()
     first_ts = None
+    boss_anchor = None
+    boss_map_id = None
+    current_map_id = None
+    last_boss_ts = None
+    in_combat = False
+    map_id_re = re.compile(r"\bMap(?:\s*ID)?\s*:\s*(\d+)\b", re.IGNORECASE)
 
     def _add_3d_pt(t_key: str, label: str, role: str, t_sec: float, x: float, y: float, z: float):
+        nonlocal boss_anchor
+        if role == "boss":
+            if boss_anchor is None:
+                boss_anchor = (x, y, z)
+            elif ((x - boss_anchor[0])**2 + (y - boss_anchor[1])**2) ** 0.5 > 220.0:
+                return
+        elif boss_anchor is not None:
+            if ((x - boss_anchor[0])**2 + (y - boss_anchor[1])**2) ** 0.5 > 65.0:
+                return
         tr = tracks_3d.get(t_key)
         if tr is None:
             tr = {"label": label, "role": role, "pts": []}
             tracks_3d[t_key] = tr
-        elif role == "boss":
-            tr["role"] = "boss"
         pts = tr["pts"]
-        if pts and abs(pts[-1][1] - x) < 0.2 and abs(pts[-1][2] - y) < 0.2 and abs(pts[-1][3] - z) < 0.2:
+        if pts and abs(pts[-1][1] - x) < 0.25 and abs(pts[-1][2] - y) < 0.25 and abs(pts[-1][3] - z) < 0.25:
             return
-        if len(pts) < 400:
+        if len(pts) < 450:
             pts.append([t_sec, round(x, 2), round(y, 2), round(z, 2)])
 
     def _add_related(other_eid: int, role: str):
-        if other_eid <= 0 or other_eid == target_e:
+        if other_eid <= 0 or other_eid == target_e or other_eid > 500000:
             return
         if other_eid not in related_npcs:
             related_npcs[other_eid] = {"entry": other_eid, "name": npc_names.get(other_eid, ""), "role": role, "count": 0}
@@ -1032,64 +1052,165 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         related_npcs[other_eid]["count"] += 1
 
     for pkt in iter_packets_on_demand(int(file_id)):
-        if len(events) >= 500 and len(tracks_3d) >= 35:
+        if len(events) >= 4000:
             break
         op = pkt.get("opcode") or ""
         body = pkt.get("payload") or ""
         pnum = int(pkt.get("packet_number") or 0)
+        if "NEW_WORLD" in op or "LOGIN_VERIFY_WORLD" in op:
+            m_mw = map_id_re.search(body)
+            if m_mw:
+                current_map_id = int(m_mw.group(1))
+            continue
+
+        is_update = ("UPDATE_OBJECT" in op)
+        if "NAME_QUERY" in op and "Name:" in body:
+            m_nq_g = re.search(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)", body)
+            m_nq_n = re.search(r"^\s*(?:Player\s*)?Name:\s*([A-Za-zÀ-ÿ]+)", body, re.MULTILINE)
+            if m_nq_g and m_nq_n:
+                p_int = int(m_nq_g.group(1), 16)
+                p_nm = m_nq_n.group(1).strip()
+                player_names[p_int] = p_nm
+                for tk, tv in tracks_3d.items():
+                    if tk.startswith("plr:") and int(tk.split(":", 1)[1], 16) == p_int:
+                        tv["label"] = p_nm
+
+        target_hex6 = f"{target_e:06X}"
+        target_hex_raw = f"{target_e:X}"
+        has_wotlk_guid = bool(re.search(rf"0xF130(?:{target_hex6}|{target_hex_raw})[0-9A-Fa-f]{{6,8}}", body, re.IGNORECASE))
+        has_target = (target_s in body) or has_wotlk_guid or any(g in body for g in target_guids)
+
+        if has_target and boss_map_id is None:
+            m_bm = map_id_re.search(body)
+            if m_bm:
+                boss_map_id = int(m_bm.group(1))
+                current_map_id = boss_map_id
+
+        if boss_map_id is not None and current_map_id is not None and current_map_id != boss_map_id:
+            continue
+
+        if not has_target:
+            if boss_anchor is None:
+                continue
+            if not is_update and "MOVE" not in op and "NAME_QUERY" not in op:
+                continue
+            if not any(g in body for g in guid_to_entry) and "Player" not in body:
+                continue
+
         ts_sec = _parse_ts(pkt.get("timestamp") or "")
         if first_ts is None and ts_sec is not None:
             first_ts = ts_sec
+        rel_sec = round(ts_sec - first_ts, 2) if (ts_sec is not None and first_ts is not None) else 0.0
 
-        has_target = (target_s in body) or any(g in body for g in target_guids)
+        if "NAME_QUERY" in op and "Name:" in body:
+            m_nq_g = re.search(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)", body)
+            m_nq_n = re.search(r"^\s*Name:\s*([A-Za-zÀ-ÿ]+)", body, re.MULTILINE)
+            if m_nq_g and m_nq_n:
+                p_hex, p_nm = m_nq_g.group(1), m_nq_n.group(1).strip()
+                player_names[p_hex] = p_nm
+                if f"plr:{p_hex}" in tracks_3d:
+                    tracks_3d[f"plr:{p_hex}"]["label"] = p_nm
+
+        if is_update:
+            sub_blocks = obj_split_re.split(body) if "[0]" in body else [body]
+            for blk in sub_blocks:
+                if not blk.strip():
+                    continue
+                m_gp = guid_pair_re.search(blk)
+                if m_gp:
+                    g_hex, e_id = m_gp.group(1), int(m_gp.group(2))
+                    if 0 < e_id <= 500000:
+                        guid_to_entry[g_hex] = e_id
+                        if e_id == target_e:
+                            target_guids.add(g_hex)
+
+                if target_guids and "UNIT_FIELD_" in blk:
+                    m_sb = summoned_by_re.search(blk)
+                    if m_sb and m_sb.group(1) in target_guids and m_gp:
+                        sub_eid = int(m_gp.group(2))
+                        if sub_eid != target_e and sub_eid <= 500000:
+                            _add_related(sub_eid, "Summoned / Add")
+                            m_p = pos_re.search(blk)
+                            loc = f" en ({float(m_p.group(1)):.1f}, {float(m_p.group(2)):.1f}, {float(m_p.group(3)):.1f})" if m_p else ""
+                            events.append({"pkt": pnum, "t": rel_sec, "cat": "related", "rel_entry": sub_eid, "title": f"Invoca add: NPC #{sub_eid}{loc}"})
+                            if m_p:
+                                _add_3d_pt(f"add:{m_gp.group(1)}", f"[{sub_eid}] {npc_names.get(sub_eid) or 'Add'}", "add", rel_sec, float(m_p.group(1)), float(m_p.group(2)), float(m_p.group(3)))
+
+                m_p = pos_re.search(blk)
+                if m_p:
+                    px, py, pz = float(m_p.group(1)), float(m_p.group(2)), float(m_p.group(3))
+                    m_g_any = re.search(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)", blk)
+                    g_hex = m_gp.group(1) if m_gp else (m_g_any.group(1) if m_g_any else None)
+                    e_id = int(m_gp.group(2)) if m_gp else (guid_to_entry.get(g_hex) if g_hex else None)
+                    if e_id is None and g_hex and re.match(rf"^0xF130(?:{target_hex6}|{target_hex_raw})[0-9A-Fa-f]{{6,8}}$", g_hex, re.IGNORECASE):
+                        e_id = target_e
+                    if g_hex and e_id in (target_e, *related_npcs):
+                        if e_id == target_e:
+                            _add_3d_pt(f"boss:{g_hex}", f"[{target_e}] {npc_names.get(target_e) or 'Boss'}", "boss", rel_sec, px, py, pz)
+                            if "CreateObject" in blk:
+                                last_pos[g_hex] = (px, py, pz)
+                                events.append({"pkt": pnum, "t": rel_sec, "cat": "spawn", "title": f"Spawn / Aparece en ({px:.1f}, {py:.1f}, {pz:.1f})"})
+                        elif e_id in related_npcs:
+                            _add_3d_pt(f"add:{g_hex}", f"[{e_id}] {npc_names.get(e_id) or 'Add'}", "add", rel_sec, px, py, pz)
+                    else:
+                        m_pl = player_pair_re.search(blk)
+                        if m_pl and boss_anchor is not None:
+                            p_hex = m_pl.group(1)
+                            if m_pl.group(2): player_names[p_hex] = m_pl.group(2).strip()
+                            _add_3d_pt(f"plr:{p_hex}", player_names.get(int(p_hex, 16)) or f"Player {p_hex[-6:]}", "player", rel_sec, px, py, pz)
+
+                if m_gp and int(m_gp.group(2)) == target_e:
+                    g_hex = m_gp.group(1)
+                    m_mhp = maxhp_re.search(blk)
+                    if m_mhp: max_hp_map[g_hex] = max(1, int(m_mhp.group(1)))
+                    m_hp = hp_re.search(blk)
+                    if m_hp:
+                        hp_val = int(m_hp.group(1))
+                        if hp_val == 0:
+                            events.append({"pkt": pnum, "t": rel_sec, "cat": "death", "title": "Muere (Health = 0)"})
+                        elif g_hex in max_hp_map:
+                            pct = round((hp_val / max_hp_map[g_hex]) * 100, 1)
+                            if pct in (75.0, 50.0, 25.0, 10.0) or pct < 20.0:
+                                events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": f"Vida al {pct}% ({hp_val:,} HP)"})
+            continue
+
+        if ("MSG_MOVE" in op or "CMSG_MOVE" in op or "SMSG_MOVE" in op) and boss_anchor is not None:
+            m_pl = player_pair_re.search(body)
+            m_p = pos_re.search(body)
+            if m_pl and m_p:
+                p_hex = m_pl.group(1)
+                p_int = int(p_hex, 16)
+                if m_pl.group(2): player_names[p_int] = m_pl.group(2).strip()
+                _add_3d_pt(f"plr:{p_hex}", player_names.get(p_int) or f"Player {p_hex[-6:]}", "player", rel_sec, float(m_p.group(1)), float(m_p.group(2)), float(m_p.group(3)))
+            continue
+
         if not has_target:
             continue
 
         pkt_guids = {}
-        pkt_players = []
-        if "Entry:" in body:
-            for m_g in guid_pair_re.finditer(body):
-                g_hex, e_id = m_g.group(1), int(m_g.group(2))
-                if e_id > 0:
-                    guid_to_entry[g_hex] = e_id
-                    pkt_guids[g_hex] = e_id
-                    if e_id == target_e:
-                        target_guids.add(g_hex)
-        if "Player" in body:
-            for m_pl in re.finditer(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)[^\r\n]*?Player[^\r\n]*?(?:Name:\s*([A-Za-zÀ-ÿ]+))?", body):
-                p_hex = m_pl.group(1)
-                p_nm = (m_pl.group(2) or "").strip()
-                if p_nm:
-                    player_names[p_hex] = p_nm
-                pkt_players.append(p_hex)
+        for m_g in guid_pair_re.finditer(body):
+            g_hex, e_id = m_g.group(1), int(m_g.group(2))
+            if 0 < e_id <= 500000:
+                guid_to_entry[g_hex] = e_id
+                pkt_guids[g_hex] = e_id
+                if e_id == target_e:
+                    target_guids.add(g_hex)
 
-        rel_sec = round(ts_sec - first_ts, 2) if (ts_sec is not None and first_ts is not None) else 0.0
-
-        # Record 3D positions for boss, related creatures, and nearby/interacting players
-        if ("UPDATE_OBJECT" in op or "MONSTER_MOVE" in op or "SPLINE_MOVE" in op or "MSG_MOVE" in op or "CMSG_MOVE" in op or "SMSG_MOVE" in op):
-            m_pos3 = dest_re.search(body) or pos_re.search(body)
-            if m_pos3:
-                px, py, pz = float(m_pos3.group(1)), float(m_pos3.group(2)), float(m_pos3.group(3))
-                for g_hex, e_id in pkt_guids.items():
-                    if e_id == target_e:
-                        _add_3d_pt(f"boss:{g_hex}", f"[{target_e}] {npc_names.get(target_e) or 'Boss'}", "boss", rel_sec, px, py, pz)
-                    elif e_id in related_npcs:
-                        _add_3d_pt(f"add:{g_hex}", f"[{e_id}] {npc_names.get(e_id) or 'Add'}", "add", rel_sec, px, py, pz)
-                for p_hex in pkt_players:
-                    if target_guids or ("MSG_MOVE" in op or "CMSG_MOVE" in op or "SMSG_MOVE" in op):
-                        pl_lbl = player_names.get(p_hex) or f"Player {p_hex[-6:]}"
-                        _add_3d_pt(f"plr:{p_hex}", pl_lbl, "player", rel_sec, px, py, pz)
-
-        if "UPDATE_OBJECT" in op and target_guids:
-            m_sb = summoned_by_re.search(body)
-            if m_sb and m_sb.group(1) in target_guids:
-                for g_hex, e_id in pkt_guids.items():
-                    if e_id != target_e:
-                        _add_related(e_id, "Summoned / Add")
-                        m_p = pos_re.search(body)
-                        loc = f" en ({float(m_p.group(1)):.1f}, {float(m_p.group(2)):.1f}, {float(m_p.group(3)):.1f})" if m_p else ""
-                        events.append({"pkt": pnum, "t": rel_sec, "cat": "related", "rel_entry": e_id, "title": f"Invoca add: NPC #{e_id}{loc}"})
-
+        if has_wotlk_guid:
+            for m_wg in re.finditer(rf"(0xF130(?:{target_hex6}|{target_hex_raw})[0-9A-Fa-f]{{6,8}})", body, re.IGNORECASE):
+                g_w = m_wg.group(1)
+                target_guids.add(g_w)
+                guid_to_entry[g_w] = target_e
+        if any(k in op for k in ("ATTACK_START", "AI_REACTION", "SPELL_START", "SPELL_GO", "MESSAGECHAT", "SMSG_CHAT")):
+            in_combat = True
+        if in_combat and ts_sec is not None:
+            last_boss_ts = ts_sec
+        for m_pl_in in player_pair_re.finditer(body):
+            p_h = m_pl_in.group(1)
+            p_i = int(p_h, 16)
+            involved_players.add(p_i)
+            if m_pl_in.group(2):
+                player_names[p_i] = m_pl_in.group(2).strip()
         matched_guid = next((g for g in target_guids if g in body), None)
         if not matched_guid:
             m_direct = guid_entry_re.search(body)
@@ -1100,31 +1221,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         for oe in other_eids:
             _add_related(oe, "Helper / Linked")
 
-        if "UPDATE_OBJECT" in op:
-            m_p = pos_re.search(body)
-            if "CreateObject" in body and m_p:
-                x, y, z = float(m_p.group(1)), float(m_p.group(2)), float(m_p.group(3))
-                if matched_guid: last_pos[matched_guid] = (x, y, z)
-                events.append({"pkt": pnum, "t": rel_sec, "cat": "spawn", "title": f"Spawn / Aparece en ({x:.1f}, {y:.1f}, {z:.1f})"})
-            elif m_p and matched_guid and matched_guid in last_pos:
-                x, y, z = float(m_p.group(1)), float(m_p.group(2)), float(m_p.group(3))
-                ox, oy, oz = last_pos[matched_guid]
-                dist = ((x - ox)**2 + (y - oy)**2 + (z - oz)**2) ** 0.5
-                last_pos[matched_guid] = (x, y, z)
-                if dist >= 35.0:
-                    events.append({"pkt": pnum, "t": rel_sec, "cat": "move", "title": f"Teleport instantáneo ({dist:.1f}m) -> ({x:.1f}, {y:.1f}, {z:.1f})"})
-            m_mhp = maxhp_re.search(body)
-            if m_mhp and matched_guid: max_hp_map[matched_guid] = max(1, int(m_mhp.group(1)))
-            m_hp = hp_re.search(body)
-            if m_hp:
-                hp_val = int(m_hp.group(1))
-                if hp_val == 0:
-                    events.append({"pkt": pnum, "t": rel_sec, "cat": "death", "title": "Muere (Health = 0)"})
-                elif matched_guid and matched_guid in max_hp_map:
-                    pct = round((hp_val / max_hp_map[matched_guid]) * 100, 1)
-                    if pct in (75.0, 50.0, 25.0, 10.0) or pct < 20.0:
-                        events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": f"Vida al {pct}% ({hp_val:,} HP)"})
-        elif "ATTACK_START" in op:
+        if "ATTACK_START" in op:
             events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": "Entra en combate / Ataca (SMSG_ATTACK_START)"})
         elif "ATTACK_STOP" in op:
             events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": "Sale de combate / Detiene ataque (SMSG_ATTACK_STOP)"})
@@ -1141,9 +1238,14 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             sp_id = int(m_sp.group(1)) if m_sp else 0
             if sp_id > 0:
                 events.append({"pkt": pnum, "t": rel_sec, "cat": "spell", "spell_id": sp_id, "title": f"Aura: Spell #{sp_id}"})
-        elif "MONSTER_MOVE" in op or "SPLINE_MOVE" in op:
-            m_d = dest_re.search(body) or pos_re.search(body)
-            if m_d:
+        elif "MONSTER_MOVE" in op or "SPLINE_MOVE" in op or "MOVE" in op:
+            all_pts = list(dest_re.finditer(body)) or list(pos_re.finditer(body))
+            if all_pts:
+                g_key = matched_guid or f"entry_{target_e}"
+                for m_pt in all_pts:
+                    px_m, py_m, pz_m = float(m_pt.group(1)), float(m_pt.group(2)), float(m_pt.group(3))
+                    _add_3d_pt(f"boss:{g_key}", f"[{target_e}] {npc_names.get(target_e) or 'Boss'}", "boss", rel_sec, px_m, py_m, pz_m)
+                m_d = all_pts[-1]
                 dx, dy, dz = float(m_d.group(1)), float(m_d.group(2)), float(m_d.group(3))
                 dist_txt = ""
                 if matched_guid and matched_guid in last_pos:
@@ -1161,24 +1263,70 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             events.append({"pkt": pnum, "t": rel_sec, "cat": "text", "title": f"{'Emote' if 'EMOTE' in op else 'Sonido'} #{m_em.group(1) if m_em else '?'}"})
 
     spell_ids = sorted({ev["spell_id"] for ev in events if ev.get("spell_id")})
-    if spell_ids:
-        with closing(get_db()) as conn:
-            ph = ",".join("?" for _ in spell_ids)
-            s_names = {int(r["entry"]): r["name"] for r in conn.execute(f"SELECT entry, name FROM entity_names WHERE expansion=? AND kind='spell' AND entry IN ({ph})", [exp, *spell_ids]).fetchall()}
-        for ev in events:
-            sid = ev.get("spell_id")
-            if sid and sid in s_names:
-                ev["title"] = ev["title"].replace(f"Spell #{sid}", f"{s_names[sid]} (#{sid})")
-
-    for ev in events:
-        reid = ev.get("rel_entry")
-        if reid and reid in npc_names and npc_names[reid]:
-            ev["title"] = ev["title"].replace(f"NPC #{reid}", f"{npc_names[reid]} (#{reid})")
+    missing_sp = [sid for sid in spell_ids if sid not in cached_spells]
+    missing_rel = [eid for eid, info in related_npcs.items() if not info.get("name")]
+    if not npc_names.get(target_e) and target_e not in missing_rel:
+        missing_rel.insert(0, target_e)
+    sp_map = {str(k): {"name": v} for k, v in cached_spells.items() if k in spell_ids}
+    np_map = {}
+    if missing_sp or missing_rel:
+        try:
+            res_ent = resolve_entity_names(
+                items="",
+                spells=",".join(str(x) for x in missing_sp[:120]),
+                npcs=",".join(str(x) for x in missing_rel[:40]),
+                quests="",
+                file_id=int(file_id)
+            )
+            sp_map.update((res_ent.get("names") or {}).get("spell") or {})
+            np_map.update((res_ent.get("names") or {}).get("npc") or {})
+        except Exception:
+            pass
+        still_missing_sp = [sid for sid in missing_sp if str(sid) not in sp_map or not sp_map[str(sid)].get("name")]
+        if still_missing_sp:
+            import urllib.request, json as _j
+            from concurrent.futures import ThreadPoolExecutor
+            def _fetch_wh_spell(sid):
+                for env in ("wotlk", "live"):
+                    try:
+                        req = urllib.request.Request(f"https://wowhead.com{sid}?dataEnv={env}&locale=0", headers={"User-Agent": "Mozilla/5.0"})
+                        with urllib.request.urlopen(req, timeout=3) as resp:
+                            nm = (_j.loads(resp.read().decode("utf-8", errors="ignore")).get("name") or "").strip()
+                            if nm:
+                                return sid, nm
+                    except Exception:
+                        continue
+                return sid, ""
+            with ThreadPoolExecutor(max_workers=10) as ex:
+                for sid, nm in ex.map(_fetch_wh_spell, still_missing_sp[:80]):
+                    if nm:
+                        sp_map[str(sid)] = {"name": nm}
+            for ev in events:
+                sid = str(ev.get("spell_id") or "")
+                if sid and sid in sp_map and sp_map[sid].get("name"):
+                    ev["title"] = ev["title"].replace(f"Spell #{sid}", f"{sp_map[sid]['name']} (#{sid})")
+                reid = str(ev.get("rel_entry") or "")
+                if reid and reid in np_map and np_map[reid].get("name"):
+                    ev["title"] = ev["title"].replace(f"NPC #{reid}", f"{np_map[reid]['name']} (#{reid})")
+            for eid_s, obj in np_map.items():
+                eid_i = int(eid_s)
+                if obj.get("name"):
+                    npc_names[eid_i] = obj["name"]
+                    if eid_i in related_npcs:
+                        related_npcs[eid_i]["name"] = obj["name"]
+                    for tr in tracks_3d.values():
+                        if tr["label"].startswith(f"[{eid_i}] "):
+                            tr["label"] = f"[{eid_i}] {obj['name']}"
 
     rel_list = sorted(related_npcs.values(), key=lambda x: (0 if x["role"] == "Summoned / Add" else 1, -x["count"]))
-    # Capture 3D movement points for boss, related adds, and involved players
+    boss_times = [ev["t"] for ev in events if ev.get("cat") in ("combat", "spell", "move")] or [p[0] for v in tracks_3d.values() if v["role"] == "boss" for p in v["pts"]]
+    if boss_times:
+        boss_times.sort()
+        mid_t = boss_times[len(boss_times) // 2]
+        for v in tracks_3d.values():
+            v["pts"] = [p for p in v["pts"] if abs(p[0] - mid_t) <= 180.0]
     tracks_list = [v for v in tracks_3d.values() if len(v["pts"]) >= 1]
-    res_obj = {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "related": rel_list, "events": events, "tracks_3d": tracks_list[:35]}
+    res_obj = {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "related": rel_list, "events": events[:650], "tracks_3d": tracks_list[:35]}
     if len(_CT_TIMELINE_CACHE) > 24:
         _CT_TIMELINE_CACHE.clear()
     _CT_TIMELINE_CACHE[cache_k] = res_obj

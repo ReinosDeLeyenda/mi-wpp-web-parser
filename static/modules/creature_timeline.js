@@ -74,6 +74,7 @@
               <span style="color:#ff7b72;">● Boss</span>
               <span style="color:#e3b341;">● Adds</span>
               <span style="color:#58a6ff;">● Players</span>
+              <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-names" checked> Nombres</label>
             </div>
           </div>
         </div>
@@ -90,7 +91,7 @@
     modal.querySelector('#ct-close-btn').onclick = () => { modal.style.display = 'none'; };
     const npcSel = modal.querySelector('#ct-npc-sel'), filterInp = modal.querySelector('#ct-npc-filter'), goBtn = modal.querySelector('#ct-go-btn');
     const catSel = modal.querySelector('#ct-cat-sel'), relCol = modal.querySelector('#ct-related-col'), spellsCol = modal.querySelector('#ct-spells-col');
-    const spellClearBtn = modal.querySelector('#ct-spell-clear'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play');
+    const spellClearBtn = modal.querySelector('#ct-spell-clear'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names');
     let allNpcs = [], curEvents = [], curTracks3D = [], curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.65, camPitch = 0.55, camZoom = 1.0;
 
     const CAT_STYLE = {
@@ -165,8 +166,15 @@
       curTracks3D = [];
       if (is3dOpen) drawEncounter3D();
       bodyEl.innerHTML = `<div style="color:#8b949e;padding:20px;text-align:center;">Reconstruyendo cronología del NPC ${cleanId}...</div>`;
-      const r = await fetch(`/api/capture-creature-timeline?file_id=${encodeURIComponent(fid)}&entry=${encodeURIComponent(cleanId)}`);
-      const d = await r.json();
+      let d;
+      try {
+        const r = await fetch(`/api/capture-creature-timeline?file_id=${encodeURIComponent(fid)}&entry=${encodeURIComponent(cleanId)}`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+        d = await r.json();
+      } catch (err) {
+        bodyEl.innerHTML = `<div style="color:#f85149;padding:16px;font-family:monospace;">Error analizando NPC ${cleanId}: ${err.message}</div>`;
+        return;
+      }
       curEvents = d.events || [];
       curTracks3D = Array.isArray(d.tracks_3d) ? d.tracks_3d : [];
       if (is3dOpen) requestAnimationFrame(drawEncounter3D);
@@ -205,13 +213,16 @@
         ctx.fillText('No hay coordenadas 3D registradas para este encuentro.', W / 2, H / 2);
         return;
       }
-      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity, maxT = 0.1;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity, minT = Infinity, maxT = -Infinity;
       curTracks3D.forEach(tr => tr.pts.forEach(([t, x, y, z]) => {
         if (x < minX) minX = x; if (x > maxX) maxX = x;
         if (y < minY) minY = y; if (y > maxY) maxY = y;
         if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+        if (t < minT) minT = t;
         if (t > maxT) maxT = t;
       }));
+      if (!Number.isFinite(minT)) { minT = 0; maxT = 1; }
+      const durT = Math.max(0.5, maxT - minT);
       const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, cz = (minZ + maxZ) / 2;
       const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 12);
       const scale = (Math.min(W, H) * 0.42 * camZoom) / span;
@@ -233,8 +244,9 @@
         ctx.beginPath(); ctx.moveTo(a2[0], a2[1]); ctx.lineTo(b2[0], b2[1]); ctx.stroke();
       }
       const frac = Number(slider3d.value || 100) / 100;
-      const cutoffT = maxT * frac;
-      time3d.textContent = `${cutoffT.toFixed(1)}s`;
+      const elapsed = durT * frac;
+      const cutoffT = minT + elapsed;
+      time3d.textContent = `${elapsed.toFixed(1)}s / ${durT.toFixed(1)}s`;
       const COLORS = { boss: '#ff7b72', add: '#e3b341', player: '#58a6ff' };
       curTracks3D.forEach(tr => {
         const vis = tr.pts.filter(p => p[0] <= cutoffT + 0.01);
@@ -251,8 +263,10 @@
         const [lx, ly] = proj(last[1], last[2], last[3]);
         ctx.fillStyle = col;
         ctx.beginPath(); ctx.arc(lx, ly, tr.role === 'boss' ? 5.5 : 3.8, 0, Math.PI * 2); ctx.fill();
-        if (tr.role !== 'player' || curTracks3D.length <= 15) {
-          ctx.fillStyle = '#e6edf3'; ctx.font = '11px monospace'; ctx.textAlign = 'left';
+        if (!names3dChk || names3dChk.checked) {
+          ctx.fillStyle = tr.role === 'boss' ? '#ff7b72' : (tr.role === 'add' ? '#e3b341' : '#a5d6ff');
+          ctx.font = tr.role === 'boss' ? 'bold 12px monospace' : '11px monospace';
+          ctx.textAlign = 'left';
           ctx.fillText(tr.label, lx + 7, ly + 4);
         }
       });
@@ -274,6 +288,7 @@
     });
     cvs3d.onwheel = (e) => { e.preventDefault(); camZoom = Math.max(0.25, Math.min(6, camZoom * (e.deltaY < 0 ? 1.12 : 0.88))); drawEncounter3D(); };
     slider3d.oninput = drawEncounter3D;
+    if (names3dChk) names3dChk.onchange = drawEncounter3D;
     play3d.onclick = () => {
       if (playTimer) { clearInterval(playTimer); playTimer = null; play3d.textContent = '▶ Play'; return; }
       if (Number(slider3d.value) >= 100) slider3d.value = '0';
