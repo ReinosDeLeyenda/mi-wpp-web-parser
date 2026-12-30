@@ -946,6 +946,8 @@ def resolve_entity_names(items: str = Query(""), spells: str = Query(""), npcs: 
     return {"expansion": exp, "names": resolved}
 
 
+_CT_TIMELINE_CACHE = {}
+
 @router.get("/api/capture-creature-timeline")
 def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None = Query(None)):
     from datetime import datetime
@@ -993,6 +995,10 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         return None
 
     target_e = int(entry)
+    cache_k = (int(file_id), target_e)
+    if cache_k in _CT_TIMELINE_CACHE:
+        return _CT_TIMELINE_CACHE[cache_k]
+    target_s = str(target_e)
     target_guids = set()
     guid_to_entry = {}
     related_npcs = {}
@@ -1035,21 +1041,27 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         if first_ts is None and ts_sec is not None:
             first_ts = ts_sec
 
+        has_target = (target_s in body) or any(g in body for g in target_guids)
+        if not has_target:
+            continue
+
         pkt_guids = {}
         pkt_players = []
-        for m_g in guid_pair_re.finditer(body):
-            g_hex, e_id = m_g.group(1), int(m_g.group(2))
-            if e_id > 0:
-                guid_to_entry[g_hex] = e_id
-                pkt_guids[g_hex] = e_id
-                if e_id == target_e:
-                    target_guids.add(g_hex)
-        for m_pl in re.finditer(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)[^\r\n]*?Player[^\r\n]*?(?:Name:\s*([A-Za-zÀ-ÿ]+))?", body):
-            p_hex = m_pl.group(1)
-            p_nm = (m_pl.group(2) or "").strip()
-            if p_nm:
-                player_names[p_hex] = p_nm
-            pkt_players.append(p_hex)
+        if "Entry:" in body:
+            for m_g in guid_pair_re.finditer(body):
+                g_hex, e_id = m_g.group(1), int(m_g.group(2))
+                if e_id > 0:
+                    guid_to_entry[g_hex] = e_id
+                    pkt_guids[g_hex] = e_id
+                    if e_id == target_e:
+                        target_guids.add(g_hex)
+        if "Player" in body:
+            for m_pl in re.finditer(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)[^\r\n]*?Player[^\r\n]*?(?:Name:\s*([A-Za-zÀ-ÿ]+))?", body):
+                p_hex = m_pl.group(1)
+                p_nm = (m_pl.group(2) or "").strip()
+                if p_nm:
+                    player_names[p_hex] = p_nm
+                pkt_players.append(p_hex)
 
         rel_sec = round(ts_sec - first_ts, 2) if (ts_sec is not None and first_ts is not None) else 0.0
 
@@ -1166,4 +1178,8 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     rel_list = sorted(related_npcs.values(), key=lambda x: (0 if x["role"] == "Summoned / Add" else 1, -x["count"]))
     # Capture 3D movement points for boss, related adds, and involved players
     tracks_list = [v for v in tracks_3d.values() if len(v["pts"]) >= 1]
-    return {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "related": rel_list, "events": events, "tracks_3d": tracks_list[:45]}
+    res_obj = {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "related": rel_list, "events": events, "tracks_3d": tracks_list[:35]}
+    if len(_CT_TIMELINE_CACHE) > 24:
+        _CT_TIMELINE_CACHE.clear()
+    _CT_TIMELINE_CACHE[cache_k] = res_obj
+    return res_obj

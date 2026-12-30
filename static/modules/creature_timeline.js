@@ -159,12 +159,17 @@
       const cleanId = String(entryId || '').trim();
       if (!/^\d+$/.test(cleanId)) return;
       selectedSpellId = null;
+      if (playTimer) { clearInterval(playTimer); playTimer = null; play3d.textContent = '▶ Play'; }
+      slider3d.value = '100';
+      camZoom = 1.0;
+      curTracks3D = [];
+      if (is3dOpen) drawEncounter3D();
       bodyEl.innerHTML = `<div style="color:#8b949e;padding:20px;text-align:center;">Reconstruyendo cronología del NPC ${cleanId}...</div>`;
       const r = await fetch(`/api/capture-creature-timeline?file_id=${encodeURIComponent(fid)}&entry=${encodeURIComponent(cleanId)}`);
       const d = await r.json();
       curEvents = d.events || [];
-      curTracks3D = d.tracks_3d || [];
-      if (is3dOpen) drawEncounter3D();
+      curTracks3D = Array.isArray(d.tracks_3d) ? d.tracks_3d : [];
+      if (is3dOpen) requestAnimationFrame(drawEncounter3D);
       curNpcTitle = `NPC ${d.entry}${d.name ? ` (${d.name})` : ''}`;
       const rels = d.related || [];
       if (rels.length) {
@@ -256,12 +261,16 @@
     let dragging = false, lastMX = 0, lastMY = 0;
     cvs3d.onmousedown = (e) => { dragging = true; lastMX = e.clientX; lastMY = e.clientY; cvs3d.style.cursor = 'grabbing'; };
     window.addEventListener('mouseup', () => { dragging = false; if (cvs3d) cvs3d.style.cursor = 'grab'; });
+    let rafPending = false;
     window.addEventListener('mousemove', (e) => {
       if (!dragging || !is3dOpen) return;
       camYaw += (e.clientX - lastMX) * 0.008;
       camPitch = Math.max(-1.4, Math.min(1.4, camPitch + (e.clientY - lastMY) * 0.008));
       lastMX = e.clientX; lastMY = e.clientY;
-      drawEncounter3D();
+      if (!rafPending) {
+        rafPending = true;
+        requestAnimationFrame(() => { rafPending = false; drawEncounter3D(); });
+      }
     });
     cvs3d.onwheel = (e) => { e.preventDefault(); camZoom = Math.max(0.25, Math.min(6, camZoom * (e.deltaY < 0 ? 1.12 : 0.88))); drawEncounter3D(); };
     slider3d.oninput = drawEncounter3D;
