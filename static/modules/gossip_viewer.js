@@ -200,12 +200,49 @@
       if (!res.ok) throw new Error(data.detail || 'Error');
       const menus = data.menus || [];
       if (!menus.length) { modal.querySelector('#gsp-status').textContent = _t('No se encontraron paquetes SMSG_GOSSIP_MESSAGE en esta captura.'); return; }
-      const opts = menus.map((m, i) => `<option value="${i}">#${i + 1} · NPC ${m.npc_entry} · Menu ${m.menu_id} · TextID ${m.text_id}${m.seen_count > 1 ? ` (x${m.seen_count})` : ''} (Pkt #${m.pkt})</option>`).join('');
-      const box = modal.firstElementChild;
-      box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><h3 style="margin:0;font-size:17px;color:#e3b341;">${_t('Gossip Browser')} (${menus.length})</h3><div style="display:flex;gap:8px;"><button type="button" id="gsp-copy-sql" class="secondary" style="padding:4px 11px;font-size:12px;border-color:#58a6ff;color:#58a6ff;">${_t('Copiar SQL')}</button><button type="button" id="gsp-close-btn" class="secondary" style="padding:4px 12px;">${_t('Cerrar')}</button></div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><select id="gsp-menu-select" style="flex:1;min-width:260px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:6px 9px;font-size:12.5px;">${opts}</select></div><div id="gsp-parchment-host" style="overflow-y:auto;display:flex;justify-content:center;padding:8px 0;"></div>`;
-      box.querySelector('#gsp-close-btn').onclick = () => { modal.style.display = 'none'; };
-      const sel = box.querySelector('#gsp-menu-select'), host = box.querySelector('#gsp-parchment-host');
-      const fmtMoney = c => { const v = Number(c || 0); if (!v) return 'Free'; const g = Math.floor(v / 10000), s = Math.floor((v % 10000) / 100), cp = v % 100; return [g ? `${g}g` : '', s ? `${s}s` : '', cp ? `${cp}c` : ''].filter(Boolean).join(' '); };
+      const getMenuRoles = m => {
+          const roles = new Set();
+          if ((m.quests || []).length) roles.add('quest');
+          for (const o of (m.options || [])) {
+            const ic = String(o.icon ?? ''), ot = o.outcome?.type || '';
+            if (ic === '1' || ot === 'vendor') roles.add('vendor');
+            if (ic === '2' || ot === 'taxi') roles.add('taxi');
+            if (ic === '3' || ot === 'trainer') roles.add('trainer');
+            if (['4', '5', '6', '7', '8', '9'].includes(ic)) roles.add('service');
+          }
+          if (!roles.size) roles.add('gossip');
+          return roles;
+        };
+        const enriched = menus.map((m, origIdx) => ({ ...m, _origIdx: origIdx, _roles: getMenuRoles(m) }));
+        const cntRole = r => r === 'all' ? enriched.length : enriched.filter(m => m._roles.has(r)).length;
+        const roleOpts = [
+          ['all', `Todos (${cntRole('all')})`],
+          ['quest', `Quest Giver (${cntRole('quest')})`],
+          ['vendor', `Vendor / Shop (${cntRole('vendor')})`],
+          ['taxi', `Taxi / Flight Master (${cntRole('taxi')})`],
+          ['trainer', `Trainer (${cntRole('trainer')})`],
+          ['service', `Innkeeper / Bank / Battle (${cntRole('service')})`],
+          ['gossip', `Gossip Only (${cntRole('gossip')})`]
+        ].map(([v, lbl]) => `<option value="${v}">${lbl}</option>`).join('');
+
+        const box = modal.firstElementChild;
+        box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><h3 style="margin:0;font-size:17px;color:#e3b341;">${_t('Gossip Browser')} (${menus.length})</h3><div style="display:flex;gap:8px;"><button type="button" id="gsp-copy-sql" class="secondary" style="padding:4px 11px;font-size:12px;border-color:#58a6ff;color:#58a6ff;">${_t('Copiar SQL')}</button><button type="button" id="gsp-close-btn" class="secondary" style="padding:4px 12px;">${_t('Cerrar')}</button></div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><select id="gsp-role-filter" style="background:#0d1117;color:#e3b341;border:1px solid #30363d;border-radius:6px;padding:6px 9px;font-size:12.5px;font-weight:600;">${roleOpts}</select><select id="gsp-menu-select" style="flex:1;min-width:240px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:6px 9px;font-size:12.5px;"></select></div><div id="gsp-parchment-host" style="overflow-y:auto;display:flex;justify-content:center;padding:8px 0;"></div>`;
+        box.querySelector('#gsp-close-btn').onclick = () => { modal.style.display = 'none'; };
+        const roleSel = box.querySelector('#gsp-role-filter'), sel = box.querySelector('#gsp-menu-select'), host = box.querySelector('#gsp-parchment-host');
+        function rebuildMenuOptions() {
+          const rf = roleSel.value;
+          const filtered = rf === 'all' ? enriched : enriched.filter(m => m._roles.has(rf));
+          sel.innerHTML = filtered.length
+            ? filtered.map(m => {
+                const tags = [...m._roles].filter(r => r !== 'gossip').map(r => r.toUpperCase()).join('/');
+                return `<option value="${m._origIdx}">#${m._origIdx + 1} · NPC ${m.npc_entry}${tags ? ` [${tags}]` : ''} · Menu ${m.menu_id} · TextID ${m.text_id}${m.seen_count > 1 ? ` (x${m.seen_count})` : ''} (Pkt #${m.pkt})</option>`;
+              }).join('')
+            : '<option value="-1">Sin resultados para este filtro</option>';
+          if (filtered.length) renderMenu(filtered[0]._origIdx);
+          else host.innerHTML = `<div style="color:#8b949e;padding:24px;">No hay NPCs de tipo "${roleSel.options[roleSel.selectedIndex].text}" en esta captura.</div>`;
+        }
+        roleSel.onchange = rebuildMenuOptions;
+        const fmtMoney = c => { const v = Number(c || 0); if (!v) return 'Free'; const g = Math.floor(v / 10000), s = Math.floor((v % 10000) / 100), cp = v % 100; return [g ? `${g}g` : '', s ? `${s}s` : '', cp ? `${cp}c` : ''].filter(Boolean).join(' '); };
       let curMenu = menus[0];
       function renderMenu(idx) {
         curMenu = menus[idx] || menus[0];
@@ -257,8 +294,8 @@
         await navigator.clipboard.writeText(parts.join('\n'));
         if (typeof showToast === 'function') showToast('Gossip SQL copied to clipboard', 'success');
       };
-      sel.onchange = () => renderMenu(parseInt(sel.value, 10) || 0);
-      renderMenu(0);
+      sel.onchange = () => { const v = parseInt(sel.value, 10); if (v >= 0) renderMenu(v); };
+        rebuildMenuOptions();
     } catch (err) { modal.querySelector('#gsp-status').textContent = `Error: ${err.message}`; }
   }
   setInterval(injectGossipButton, 500);

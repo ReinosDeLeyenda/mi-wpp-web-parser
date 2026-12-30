@@ -752,7 +752,18 @@ def get_capture_gossip(file_id: int = Query(..., gt=0)):
                     if me: cur_it["ext_cost"] = int(me.group(1))
             if cur_it: items.append(cur_it)
             items = [x for x in items if x["item_id"] > 0]
-            if items: _attach_outcome(npc_e, {"type": "vendor", "pkt": pkt_num, "npc_entry": npc_e, "items": items[:120]})
+            vendor_obj = {"type": "vendor", "pkt": pkt_num, "npc_entry": npc_e, "items": items[:120]}
+            if items: _attach_outcome(npc_e, vendor_obj)
+            if npc_e not in active_menu_by_npc:
+                menus.append({
+                    "pkt": pkt_num,
+                    "npc_entry": npc_e,
+                    "menu_id": "0",
+                    "text_id": "0",
+                    "greeting": f"Vendor Inventory ({len(items)} items)",
+                    "options": [{"index": 0, "icon": "1", "text": "I would like to browse your goods.", "box_text": "", "box_money": 0, "clicked": True, "outcome": vendor_obj}],
+                    "quests": [],
+                })
         elif "TRAINER_LIST" in op and op.startswith("SMSG"):
             m_ent = entry_re.search(body)
             npc_e = m_ent.group(1) if m_ent else "0"
@@ -772,7 +783,18 @@ def get_capture_gossip(file_id: int = Query(..., gt=0)):
                     if ml: cur_sp["req_level"] = int(ml.group(1))
             if cur_sp: spells.append(cur_sp)
             spells = [x for x in spells if x["spell_id"] > 0]
-            if spells: _attach_outcome(npc_e, {"type": "trainer", "pkt": pkt_num, "npc_entry": npc_e, "spells": spells[:120]})
+            trainer_obj = {"type": "trainer", "pkt": pkt_num, "npc_entry": npc_e, "spells": spells[:120]}
+            if spells: _attach_outcome(npc_e, trainer_obj)
+            if npc_e not in active_menu_by_npc:
+                menus.append({
+                    "pkt": pkt_num,
+                    "npc_entry": npc_e,
+                    "menu_id": "0",
+                    "text_id": "0",
+                    "greeting": f"Class / Profession Trainer ({len(spells)} spells)",
+                    "options": [{"index": 0, "icon": "3", "text": "Train me.", "box_text": "", "box_money": 0, "clicked": True, "outcome": trainer_obj}],
+                    "quests": [],
+                })
         elif "SHOW_TAXI_NODES" in op and op.startswith("SMSG"):
             m_ent = entry_re.search(body)
             npc_e = m_ent.group(1) if m_ent else "0"
