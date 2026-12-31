@@ -1,9 +1,9 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Explore · WoW Packet Parser</title>
+  <title>Explore Â· WoW Packet Parser</title>
   <link rel="stylesheet" href="/static/portal.css?v=3">
   <link rel="stylesheet" href="/static/styles.css?v=13">
 </head>
@@ -38,8 +38,8 @@
           <div class="actions-group">
             <select id="direction" onchange="runSearch()" aria-label="Direction">
               <option value="">All directions</option>
-              <option value="ServerToClient">Server → Client (SMSG)</option>
-              <option value="ClientToServer">Client → Server (CMSG)</option>
+              <option value="ServerToClient">Server â†’ Client (SMSG)</option>
+              <option value="ClientToServer">Client â†’ Server (CMSG)</option>
             </select>
             <button type="button" onclick="clearSearch()" class="secondary">Clear filters</button>
           </div>
@@ -196,7 +196,7 @@
         <h2>Available captures</h2>
         <div class="actions-group">
           <select id="cfg-sort-sniffs" aria-label="Sort files">
-            <option value="name_asc">Sort: Name (A → Z)</option>
+            <option value="name_asc">Sort: Name (A â†’ Z)</option>
             <option value="size_desc">Size: Largest first</option>
             <option value="size_asc">Size: Smallest first</option>
           </select>
@@ -212,7 +212,7 @@
       </div>
 <div id="parse-progress-box" class="hidden" style="background:#12151c; border:1px solid #2e7d32; border-radius:8px; padding:12px; margin-bottom:12px;">
 <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:6px;">
-<span id="progress-text" style="color:#81c784; font-weight:bold;">Preparing import…</span>
+<span id="progress-text" style="color:#81c784; font-weight:bold;">Preparing importâ€¦</span>
 <div style="display:flex; align-items:center; gap:12px;">
 <span id="progress-counter" style="color:#f8b700; font-family:monospace;">0 / 0 (0%)</span>
 <button id="btn-cancel-parse" class="danger" style="padding:3px 10px; font-size:12px;" onclick="cancelParse(this)">Cancelar</button>
@@ -222,7 +222,7 @@
 <div id="progress-fill" style="width:0%; height:100%; background:linear-gradient(90deg, #2e7d32, #66bb6a); transition:width 0.3s ease;"></div>
 </div>
 </div>
-<div id="local-sniffs-list">Loading…</div>
+<div id="local-sniffs-list">Loadingâ€¦</div>
     </section>
 <div id="stats-panel" class="panel hidden" style="border-color: #4fc3f7; overflow:hidden;">
 <div id="live-telemetry-bar" data-require="admin" style="margin-bottom:16px;background:#0d1117;border-bottom:1px solid #30363d;padding:10px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;font-size:12.5px;position:sticky;top:0;z-index:999;">
@@ -239,7 +239,7 @@
   <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">
     <div style="display:flex;justify-content:space-between;color:#8b949e;margin-bottom:5px;">
       <span>Hilos activos: <strong id="g-workers-active" style="color:#e6edf3;">0</strong></span>
-      <span>Máximo: <strong id="g-workers-max" style="color:#58a6ff;">--</strong></span>
+      <span>MÃ¡ximo: <strong id="g-workers-max" style="color:#58a6ff;">--</strong></span>
     </div>
     <div style="background:#21262d;height:7px;border-radius:999px;overflow:hidden;">
       <div id="bar-workers" style="height:100%;width:0%;background:linear-gradient(90deg,#d29922,#f0883e);transition:width .35s ease;"></div>
@@ -272,12 +272,12 @@
 <h3 style="margin:0; color:#4fc3f7;">Packet statistics</h3>
 <div class="actions-group">
 
-        <button class="secondary" data-require="admin" onclick="window.location.href='/api/export-stats-html'">Exportar Estadísticas (.html)</button>
+        <button class="secondary" data-require="admin" onclick="window.location.href='/api/export-stats-html'">Exportar EstadÃ­sticas (.html)</button>
         <button class="secondary" onclick="loadGlobalStats()">Actualizar</button>
 
 </div>
 </div>
-<div id="stats-content" style="font-size:13px; color:#ccc;">Loading…</div>
+<div id="stats-content" style="font-size:13px; color:#ccc;">Loadingâ€¦</div>
 </div>
 
 <div id="duplicates-panel" class="panel hidden" style="border-color: #ff9800;">
@@ -288,14 +288,14 @@
 
 </div>
 </div>
-<div id="duplicates-list">Loading…</div>
+<div id="duplicates-list">Loadingâ€¦</div>
 </div>
 
 <div id="programs-panel" class="panel hidden">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
     <div>
       <h3 style="margin:0; color:#58a6ff;">Programs</h3>
-      <div style="font-size:12px; color:#8b949e; margin-top:3px;">Utilidades recomendadas para captura, análisis y parseo de paquetes de World of Warcraft</div>
+      <div style="font-size:12px; color:#8b949e; margin-top:3px;">Utilidades recomendadas para captura, anÃ¡lisis y parseo de paquetes de World of Warcraft</div>
     </div>
 
   </div>
@@ -307,13 +307,13 @@
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
     <div>
       <h3 style="margin:0; color:#f85149;">Inspect damaged captures</h3>
-      <div id="analyze-summary-sub" style="font-size:12px; color:#8b949e; margin-top:3px;">Haz clic en cualquier sniff para abrir el diagnóstico detallado, intentar repararlo o eliminarlo.</div>
+      <div id="analyze-summary-sub" style="font-size:12px; color:#8b949e; margin-top:3px;">Haz clic en cualquier sniff para abrir el diagnÃ³stico detallado, intentar repararlo o eliminarlo.</div>
     </div>
     <div class="actions-group">
       <button type="button" class="secondary" onclick="loadAnalyzeSniffsPanel()">Refrescar</button>
     </div>
   </div>
-  <div id="analyze-sniffs-list" class="sniff-list" style="max-height:560px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Loading…</div>
+  <div id="analyze-sniffs-list" class="sniff-list" style="max-height:560px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Loadingâ€¦</div>
 </div>
 <div id="junk-panel" class="panel hidden">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
@@ -327,7 +327,7 @@
     </div>
   </div>
   <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:14px; align-items:start;">
-    <div id="junk-files-list" style="max-height:520px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Loading…</div>
+    <div id="junk-files-list" style="max-height:520px; overflow-y:auto; background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:10px;">Loadingâ€¦</div>
     <div style="background:#12151c; border:1px solid #2c303a; border-radius:8px; padding:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
         <strong style="color:#58a6ff; font-size:13px;">Vista Previa del Contenido</strong>
@@ -381,6 +381,6 @@
   <script src="/static/modules/map_530.js?v=10"></script>
   <script src="/static/modules/map_571.js?v=10"></script>
   <script src="/static/modules/gossip_viewer.js?v=40"></script>
-  <script src="/static/modules/creature_timeline.js?v=19"></script>
+  <script src="/static/modules/creature_timeline.js?v=29"></script>
 </body>
 </html>

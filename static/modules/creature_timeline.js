@@ -1,4 +1,4 @@
-(function initCreatureTimeline() {
+ (function initCreatureTimeline() {
   function mountTimelineBtn() {
     const gBtn = document.getElementById('btn-open-gossip-modal');
     const topRow = gBtn ? gBtn.parentElement : null;
@@ -16,9 +16,11 @@
     }
   }
   setInterval(mountTimelineBtn, 500);
-
-  async function openCreatureTimelineModal(presetEntry = null) {
-    const fid = window.currentSelectedFileId || (typeof currentFileId !== 'undefined' ? currentFileId : (typeof selectedFileId !== 'undefined' ? selectedFileId : null));
+async function openCreatureTimelineModal(presetEntry = null) {
+    const sumCard = document.getElementById('wpp-capture-summary-card');
+    const fid = (typeof selectedFileId !== 'undefined' && selectedFileId) || window.currentSelectedFileId || (typeof currentFileId !== 'undefined' && currentFileId) || (sumCard && sumCard.dataset && sumCard.dataset.fileId) || null;
+    const rawSniffTitle = (typeof selectedFileName !== 'undefined' && selectedFileName) ? String(selectedFileName) : (document.getElementById('selected-file-title')?.textContent?.trim() || '');
+    const shortSniffName = rawSniffTitle ? rawSniffTitle.split(/[\\/]/).pop() : '';
     if (!fid) return;
 
     if (!presetEntry) {
@@ -40,7 +42,7 @@
     modal.style.display = 'flex';
     modal.innerHTML = `<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:1240px;width:100%;padding:18px;color:#e6edf3;box-shadow:0 16px 40px rgba(0,0,0,0.85);">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-        <h3 style="margin:0;font-size:16px;color:#3fb950;">Creature Behavior Timeline</h3>
+        <h3 style="margin:0;font-size:16px;color:#3fb950;">Creature Behavior Timeline <span style="font-size:12px;color:#8b949e;font-weight:normal;margin-left:6px;">  Sniff #${fid}${shortSniffName ? ` (${shortSniffName})` : ''}</span></h3>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
           <input type="text" id="ct-npc-filter" placeholder="ID NPC (ej. 10000)..." value="${presetEntry || ''}" style="background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 8px;font-size:12px;width:135px;">
           <button type="button" id="ct-go-btn" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#3fb950;color:#3fb950;font-weight:bold;">Analizar ID</button>
@@ -53,8 +55,9 @@
             <option value="move">Movimiento y Teleports</option>
             <option value="text">Textos / Emotes / Sonidos</option>
           </select>
-          <button type="button" id="ct-3d-btn" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#f85149;color:#ff7b72;font-weight:bold;">🌐 Vista 3D</button>
+          <button type="button" id="ct-3d-btn" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#f85149;color:#ff7b72;font-weight:bold;">3D View</button>
           <button type="button" id="ct-copy-btn" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#58a6ff;color:#58a6ff;">Copiar Resumen</button>
+          <button type="button" id="ct-main-dbg-btn" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#f0883e;color:#f0883e;">Debug</button>
           <button type="button" id="ct-close-btn" class="secondary" style="padding:4px 10px;font-size:12px;">Cerrar</button>
         </div>
       </div>
@@ -64,19 +67,21 @@
           <div id="ct-related-col" style="display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:#6e7681;">Sin criaturas relacionadas.</div>
         </div>
         <div style="position:relative;display:flex;flex-direction:column;background:#0d1117;border:1px solid #21262d;border-radius:8px;overflow:hidden;">
+          <div id="ct-main-dbg-panel" style="display:none;background:#0d1117;border-bottom:1px solid #f0883e;padding:8px 10px;font-family:monospace;font-size:11px;color:#c9d1d9;max-height:190px;overflow:auto;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong style="color:#f0883e;">Timeline &amp; Capture Debug Log</strong><button type="button" id="ct-main-dbg-copy" class="secondary" style="padding:1px 8px;font-size:10.5px;">Debug</button></div><pre id="ct-main-dbg-pre" style="margin:0;white-space:pre-wrap;word-break:break-word;">Sin peticiones aun.</pre></div>
           <div id="ct-body" style="flex:1;overflow-y:auto;padding:10px;font-size:12.5px;">Selecciona un NPC de la lista o escribe su Entry ID y pulsa Analizar ID.</div>
           <div id="ct-3d-wrap" style="display:none;flex:1;flex-direction:column;background:#070b10;">
             <div style="position:relative;flex:1;display:flex;overflow:hidden;"><canvas id="ct-3d-canvas" style="width:100%;height:100%;cursor:grab;display:block;"></canvas><div id="ct-3d-dbg-box" style="display:none;position:absolute;top:8px;left:8px;max-width:440px;max-height:78%;overflow:auto;background:rgba(13,17,23,0.92);border:1px solid #f0883e;border-radius:6px;padding:8px;font-family:monospace;font-size:11px;color:#c9d1d9;z-index:5;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong style="color:#f0883e;">3D / WMO Debug Log</strong><button type="button" id="ct-3d-dbg-copy" class="secondary" style="padding:1px 6px;font-size:10px;">Copiar Log</button></div><pre id="ct-3d-dbg-pre" style="margin:0;white-space:pre-wrap;word-break:break-word;"></pre></div></div>
             <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:#161b22;border-top:1px solid #21262d;font-size:11.5px;">
-              <button type="button" id="ct-3d-play" class="secondary" style="padding:2px 8px;font-size:11px;">▶ Play</button>
+              <button type="button" id="ct-3d-play" class="secondary" style="padding:2px 8px;font-size:11px;">Play</button>
               <input type="range" id="ct-3d-slider" min="0" max="100" value="100" style="flex:1;">
               <span id="ct-3d-time" style="font-family:monospace;color:#8b949e;min-width:65px;text-align:right;">100%</span>
-              <span style="color:#ff7b72;">● Boss</span>
-              <span style="color:#e3b341;">● Adds</span>
-              <span style="color:#58a6ff;">● Players</span>
+              <span style="color:#ff7b72;">  Boss</span>
+              <span style="color:#e3b341;">  Adds</span>
+              <span style="color:#58a6ff;">  Players</span>
               <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-names" checked> Nombres</label>
-              <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-wmo" checked> 🏛️ Sala WMO</label>
-              <label style="display:inline-flex;align-items:center;gap:4px;color:#f0883e;cursor:pointer;"><input type="checkbox" id="ct-3d-dbg"> 🐞 Debug</label>
+              <button type="button" id="ct-3d-reset" class="secondary" style="padding:2px 8px;font-size:11px;" title="WASD: Mover | Q/E: Bajar/Subir | Click Izq: Rotar | Click Der: Desplazar | Rueda: Zoom">Centrar (WASD/QE)</button>
+              <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-wmo" checked>Sala WMO</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;color:#f0883e;cursor:pointer;"><input type="checkbox" id="ct-3d-dbg">Debug</label>
             </div>
           </div>
         </div>
@@ -93,17 +98,17 @@
     modal.querySelector('#ct-close-btn').onclick = () => { modal.style.display = 'none'; };
     const npcSel = modal.querySelector('#ct-npc-sel'), filterInp = modal.querySelector('#ct-npc-filter'), goBtn = modal.querySelector('#ct-go-btn');
     const catSel = modal.querySelector('#ct-cat-sel'), relCol = modal.querySelector('#ct-related-col'), spellsCol = modal.querySelector('#ct-spells-col');
-    const spellClearBtn = modal.querySelector('#ct-spell-clear'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
-    let allNpcs = [], curEvents = [], curTracks3D = [], curMapId = null, curExp = 'V3', curWmoMesh = null, curTimelineDbg = null, curWmoDbg = null, curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.65, camPitch = 0.55, camZoom = 1.0;
+    const mainDbgBtn = modal.querySelector('#ct-main-dbg-btn'), mainDbgPanel = modal.querySelector('#ct-main-dbg-panel'), mainDbgPre = modal.querySelector('#ct-main-dbg-pre'), mainDbgCopy = modal.querySelector('#ct-main-dbg-copy'), spellClearBtn = modal.querySelector('#ct-spell-clear'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names'), reset3dBtn = modal.querySelector('#ct-3d-reset'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
+    let allNpcs = [], curEvents = [], curTracks3D = [], curMapId = null, curExp = 'V3', curWmoMesh = null, curTimelineDbg = null, curWmoDbg = null, curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.65, camPitch = 0.55, camZoom = 1.0, panX = 0, panY = 0, panZ = 0;
 
     const CAT_STYLE = {
-      spawn:   { icon: '🟢', color: '#3fb950' },
-      combat:  { icon: '⚔️', color: '#f85149' },
-      spell:   { icon: '✨', color: '#d2a8ff' },
-      related: { icon: '🤝', color: '#79c0ff' },
-      move:    { icon: '🌀', color: '#58a6ff' },
-      text:    { icon: '💬', color: '#e3b341' },
-      death:   { icon: '💀', color: '#8b949e' }
+      spawn:   { icon: ' ', color: '#3fb950' },
+      combat:  { icon: ' ', color: '#f85149' },
+      spell:   { icon: ' ', color: '#d2a8ff' },
+      related: { icon: ' ', color: '#79c0ff' },
+      move:    { icon: ' ', color: '#58a6ff' },
+      text:    { icon: ' ', color: '#e3b341' },
+      death:   { icon: ' ', color: '#8b949e' }
     };
 
     function renderSpellsSidebar() {
@@ -125,8 +130,8 @@
       spellsCol.innerHTML = list.map(sp => {
         const active = selectedSpellId === sp.id;
         return `<button type="button" class="secondary ct-sp-btn" data-sid="${sp.id}" style="text-align:left;padding:5px 7px;font-size:11px;border-color:${active ? '#d2a8ff' : '#30363d'};background:${active ? '#1f1a2e' : '#161b22'};color:#e6edf3;display:flex;justify-content:space-between;align-items:center;gap:6px;">
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${sp.name} (#${sp.id})"><strong style="color:#d2a8ff;">${sp.id}</strong> · ${sp.name}</span>
-          <span style="color:#8b949e;font-family:monospace;flex-shrink:0;">×${sp.count}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${sp.name} (#${sp.id})"><strong style="color:#d2a8ff;">${sp.id}</strong>   ${sp.name}</span>
+          <span style="color:#8b949e;font-family:monospace;flex-shrink:0;"> ${sp.count}</span>
         </button>`;
       }).join('');
       spellsCol.querySelectorAll('.ct-sp-btn').forEach(b => {
@@ -139,6 +144,14 @@
       });
     }
 
+    const ctLogs = [];
+    function logCtDebug(tag, payload) {
+      const ts = new Date().toLocaleTimeString();
+      ctLogs.unshift(`[${ts}] ${tag}: ${typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2)}`);
+      if (ctLogs.length > 15) ctLogs.length = 15;
+      if (mainDbgPre) mainDbgPre.textContent = ctLogs.join('\n----------------------------------------\n');
+    }
+
     function renderEvents() {
       const cat = catSel.value || 'all';
       let filtered = cat === 'all' ? curEvents : curEvents.filter(e => e.cat === cat);
@@ -148,7 +161,7 @@
         return;
       }
       bodyEl.innerHTML = filtered.map(ev => {
-        const st = CAT_STYLE[ev.cat] || { icon: '•', color: '#c9d1d9' };
+        const st = CAT_STYLE[ev.cat] || { icon: ' ', color: '#c9d1d9' };
         return `<div style="display:flex;gap:10px;align-items:baseline;padding:5px 6px;border-bottom:1px solid #161b22;font-family:monospace;">
           <span style="color:#8b949e;min-width:64px;text-align:right;">+${Number(ev.t).toFixed(1)}s</span>
           <span>${st.icon}</span>
@@ -158,18 +171,19 @@
       }).join('');
     }
 
-    async function loadNpcTimeline(entryId) {
+    async function loadNpcTimeline(entryId, isAuto = false) {
       const cleanId = String(entryId || '').trim();
       if (!/^\d+$/.test(cleanId)) return;
       selectedSpellId = null;
-      if (playTimer) { clearInterval(playTimer); playTimer = null; play3d.textContent = '▶ Play'; }
+      if (playTimer) { clearInterval(playTimer); playTimer = null; play3d.textContent = 'Play'; }
       slider3d.value = '100';
-      camZoom = 1.0;
+      camZoom = 1.0; panX = 0; panY = 0; panZ = 0;
       curTracks3D = []; curMapId = null; curWmoMesh = null; curTimelineDbg = null; curWmoDbg = null;
       if (is3dOpen) { fetchWmoRoomIfNeeded(); drawEncounter3D(); }
-      bodyEl.innerHTML = `<div style="color:#8b949e;padding:20px;text-align:center;">Reconstruyendo cronología del NPC ${cleanId}...</div>`;
+      bodyEl.innerHTML = `<div style="color:#8b949e;padding:20px;text-align:center;">Reconstruyendo cronolog a del NPC ${cleanId}...</div>`;
       let d;
       try {
+        logCtDebug('REQ /api/capture-creature-timeline', { file_id: fid, entry: cleanId, isAuto });
         const r = await fetch(`/api/capture-creature-timeline?file_id=${encodeURIComponent(fid)}&entry=${encodeURIComponent(cleanId)}`);
         if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
         d = await r.json();
@@ -178,6 +192,13 @@
         return;
       }
       curEvents = d.events || [];
+      logCtDebug('RES /api/capture-creature-timeline', { file_id: fid, entry: d.entry, name: d.name, events_count: curEvents.length, tracks_3d_count: (d.tracks_3d || []).length, map_id: d.map_id, debug: d.debug });
+      if (isAuto && !curEvents.length && !presetEntry && allNpcs.length > 0) {
+        filterInp.value = String(allNpcs[0].entry);
+        npcSel.value = String(allNpcs[0].entry);
+        loadNpcTimeline(allNpcs[0].entry);
+        return;
+      }
       curTracks3D = Array.isArray(d.tracks_3d) ? d.tracks_3d : [];
       curMapId = d.map_id || null;
       curExp = d.expansion || 'V3';
@@ -190,7 +211,7 @@
         relCol.innerHTML = rels.map(rn =>
           `<button type="button" class="secondary ct-rel-chip" data-entry="${rn.entry}" style="text-align:left;padding:5px 7px;font-size:11px;border-color:${rn.role === 'Summoned / Add' ? '#d29922' : '#30363d'};color:${rn.role === 'Summoned / Add' ? '#e3b341' : '#79c0ff'};display:flex;flex-direction:column;gap:2px;">
             <span style="font-weight:bold;">[${rn.entry}] ${rn.name || 'NPC'}</span>
-            <span style="font-size:10px;color:#8b949e;">${rn.role} · ${rn.count} pkts</span>
+            <span style="font-size:10px;color:#8b949e;">${rn.role}   ${rn.count} pkts</span>
           </button>`
         ).join('');
         relCol.querySelectorAll('.ct-rel-chip').forEach(b => {
@@ -234,7 +255,7 @@
       const scale = (Math.min(W, H) * 0.42 * camZoom) / span;
       const cosY = Math.cos(camYaw), sinY = Math.sin(camYaw), cosP = Math.cos(camPitch), sinP = Math.sin(camPitch);
       const proj = (x, y, z) => {
-        const dx = x - cx, dy = y - cy, dz = z - cz;
+        const dx = x - (cx + panX), dy = y - (cy + panY), dz = z - (cz + panZ);
         const rx = dx * cosY - dy * sinY;
         const ry = dx * sinY + dy * cosY;
         const rz = dz * cosP - ry * sinP;
@@ -340,33 +361,62 @@
       if (is3dOpen) requestAnimationFrame(drawEncounter3D);
     }
 
-    let dragging = false, lastMX = 0, lastMY = 0;
-    cvs3d.onmousedown = (e) => { dragging = true; lastMX = e.clientX; lastMY = e.clientY; cvs3d.style.cursor = 'grabbing'; };
-    window.addEventListener('mouseup', () => { dragging = false; if (cvs3d) cvs3d.style.cursor = 'grab'; });
+    let dragMode = null, lastMX = 0, lastMY = 0;
+    cvs3d.oncontextmenu = (e) => e.preventDefault();
+    cvs3d.onmousedown = (e) => {
+      dragMode = (e.button === 2 || e.button === 1 || e.shiftKey) ? 'pan' : 'orbit';
+      lastMX = e.clientX; lastMY = e.clientY;
+      cvs3d.style.cursor = 'grabbing';
+    };
+    window.addEventListener('mouseup', () => { dragMode = null; if (cvs3d) cvs3d.style.cursor = 'grab'; });
     let rafPending = false;
     window.addEventListener('mousemove', (e) => {
-      if (!dragging || !is3dOpen) return;
-      camYaw += (e.clientX - lastMX) * 0.008;
-      camPitch = Math.max(-1.4, Math.min(1.4, camPitch + (e.clientY - lastMY) * 0.008));
+      if (!dragMode || !is3dOpen) return;
+      const ddx = e.clientX - lastMX, ddy = e.clientY - lastMY;
       lastMX = e.clientX; lastMY = e.clientY;
+      if (dragMode === 'pan') {
+        const spd = 0.25 / Math.max(0.3, camZoom);
+        const cy = Math.cos(camYaw), sy = Math.sin(camYaw);
+        panX += (-ddx * sy - ddy * cy) * spd;
+        panY += (ddx * cy - ddy * sy) * spd;
+      } else {
+        camYaw += ddx * 0.008;
+        camPitch = Math.max(-1.4, Math.min(1.4, camPitch + ddy * 0.008));
+      }
       if (!rafPending) {
         rafPending = true;
         requestAnimationFrame(() => { rafPending = false; drawEncounter3D(); });
       }
     });
-    cvs3d.onwheel = (e) => { e.preventDefault(); camZoom = Math.max(0.25, Math.min(6, camZoom * (e.deltaY < 0 ? 1.12 : 0.88))); drawEncounter3D(); };
+    window.addEventListener('keydown', (e) => {
+      if (!is3dOpen || document.activeElement === filterInp) return;
+      const k = e.key.toLowerCase();
+      const step = 3.5 / Math.max(0.4, camZoom * 0.5);
+      const cy = Math.cos(camYaw), sy = Math.sin(camYaw);
+      let moved = true;
+      if (k === 'w' || e.key === 'ArrowUp') { panX += sy * step; panY += cy * step; camZoom = Math.min(30, camZoom * 1.05); }
+      else if (k === 's' || e.key === 'ArrowDown') { panX -= sy * step; panY -= cy * step; camZoom = Math.max(0.25, camZoom * 0.95); }
+      else if (k === 'a' || e.key === 'ArrowLeft') { panX -= cy * step; panY += sy * step; }
+      else if (k === 'd' || e.key === 'ArrowRight') { panX += cy * step; panY -= sy * step; }
+      else if (k === 'e') { panZ += step * 0.8; }
+      else if (k === 'q') { panZ -= step * 0.8; }
+      else { moved = false; }
+      if (moved) { e.preventDefault(); drawEncounter3D(); }
+    });
+    if (reset3dBtn) reset3dBtn.onclick = () => { panX = 0; panY = 0; panZ = 0; camZoom = 1.0; drawEncounter3D(); };
+    cvs3d.onwheel = (e) => { e.preventDefault(); camZoom = Math.max(0.25, Math.min(30, camZoom * (e.deltaY < 0 ? 1.12 : 0.88))); drawEncounter3D(); };
     slider3d.oninput = drawEncounter3D;
     if (names3dChk) names3dChk.onchange = drawEncounter3D;
     if (wmo3dChk) wmo3dChk.onchange = drawEncounter3D;
     if (dbg3dChk) dbg3dChk.onchange = () => { update3dDebugPanel(); if (dbg3dChk.checked && !curWmoMesh) fetchWmoRoomIfNeeded(); };
     if (dbg3dCopy) dbg3dCopy.onclick = () => navigator.clipboard && navigator.clipboard.writeText(dbg3dPre.textContent || '');
     play3d.onclick = () => {
-      if (playTimer) { clearInterval(playTimer); playTimer = null; play3d.textContent = '▶ Play'; return; }
+      if (playTimer) { clearInterval(playTimer); playTimer = null; play3d.textContent = 'Play'; return; }
       if (Number(slider3d.value) >= 100) slider3d.value = '0';
-      play3d.textContent = '⏸ Pause';
+      play3d.textContent = 'Pause';
       playTimer = setInterval(() => {
         const nxt = Number(slider3d.value) + 1;
-        if (nxt > 100) { clearInterval(playTimer); playTimer = null; play3d.textContent = '▶ Play'; return; }
+        if (nxt > 100) { clearInterval(playTimer); playTimer = null; play3d.textContent = 'Play'; return; }
         slider3d.value = String(nxt);
         drawEncounter3D();
       }, 60);
@@ -375,10 +425,12 @@
       is3dOpen = !is3dOpen;
       bodyEl.style.display = is3dOpen ? 'none' : 'block';
       wrap3d.style.display = is3dOpen ? 'flex' : 'none';
-      btn3d.textContent = is3dOpen ? '📋 Ver Timeline' : '🌐 Vista 3D';
+      btn3d.textContent = is3dOpen ? 'Ver Timeline' : 'Vista 3D';
       if (is3dOpen) drawEncounter3D();
     };
 
+    if (mainDbgBtn) mainDbgBtn.onclick = () => { mainDbgPanel.style.display = mainDbgPanel.style.display === 'none' ? 'block' : 'none'; };
+    if (mainDbgCopy) mainDbgCopy.onclick = () => navigator.clipboard && navigator.clipboard.writeText(mainDbgPre.textContent || '');
     spellClearBtn.onclick = () => { selectedSpellId = null; renderSpellsSidebar(); renderEvents(); };
     goBtn.onclick = () => loadNpcTimeline(filterInp.value);
     filterInp.onkeydown = (e) => { if (e.key === 'Enter') loadNpcTimeline(filterInp.value); };
@@ -387,7 +439,7 @@
     copyBtn.onclick = async () => {
       const lines = [`=== ${curNpcTitle} ===`].concat(curEvents.map(e => `[+${Number(e.t).toFixed(1)}s] ${e.title} (Pkt #${e.pkt})`));
       await navigator.clipboard.writeText(lines.join('\n'));
-      copyBtn.textContent = '¡Copiado!';
+      copyBtn.textContent = 'Copiado!';
       setTimeout(() => { copyBtn.textContent = 'Copiar Resumen'; }, 1500);
     };
 

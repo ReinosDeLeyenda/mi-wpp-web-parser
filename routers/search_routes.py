@@ -989,19 +989,32 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
 
         if entry is None:
             npcs_list = []
+            max_cid = {"V1": 20000, "V2": 35000, "V3": 48000, "V4": 65000, "V5": 80000}.get(exp, 90000)
             try:
+                go_entries = set()
+                for gr in conn.execute("SELECT SUBSTR(entity, 12) AS val FROM file_entities WHERE file_id=? AND entity LIKE 'GameObject:%'", (int(file_id),)).fetchall():
+                    gv = str(gr["val"] or "").strip()
+                    if gv.isdigit():
+                        go_entries.add(int(gv))
                 rows_ent = conn.execute(
-                    "SELECT SUBSTR(entity, 7) AS val FROM file_entities WHERE file_id=? AND entity LIKE 'Entry:%' LIMIT 300",
+                    "SELECT SUBSTR(entity, 7) AS val FROM file_entities WHERE file_id=? AND entity LIKE 'Entry:%'",
                     (int(file_id),)
                 ).fetchall()
                 for r in rows_ent:
                     val_s = str(r["val"] or "").strip()
-                    if val_s.isdigit() and 0 < int(val_s) <= 500000:
-                        eid = int(val_s)
-                        npcs_list.append({"entry": eid, "name": npc_names.get(eid, ""), "hits": 1})
+                    if not val_s.isdigit():
+                        continue
+                    eid = int(val_s)
+                    if eid <= 0 or eid in go_entries:
+                        continue
+                    nm = npc_names.get(eid, "")
+                    if not nm and eid > max_cid:
+                        continue
+                    npcs_list.append({"entry": eid, "name": nm, "hits": 1})
             except Exception:
                 pass
-            return {"npcs": npcs_list}
+            npcs_list.sort(key=lambda x: (0 if x["name"] else 1, x["entry"]))
+            return {"npcs": npcs_list[:250]}
 
     def _parse_ts(ts_str: str):
         for fmt in ("%m/%d/%Y %H:%M:%S.%f", "%m/%d/%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
@@ -1031,6 +1044,10 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     current_map_id = None
     pkts_scanned = 0
     target_hits = 0
+    boss_dead_ts = None
+    target_hex6 = f"{target_e:06X}"
+    target_hex_raw = f"{target_e:X}"
+    target_hex_low = target_hex_raw.lower()
     last_boss_ts = None
     in_combat = False
     map_id_re = re.compile(r"\bMap(?:\s*ID)?\s*:\s*(\d+)\b", re.IGNORECASE)
@@ -1043,7 +1060,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             elif ((x - boss_anchor[0])**2 + (y - boss_anchor[1])**2) ** 0.5 > 220.0:
                 return
         elif boss_anchor is not None:
-            if ((x - boss_anchor[0])**2 + (y - boss_anchor[1])**2) ** 0.5 > 65.0:
+            if ((x - boss_anchor[0])**2 + (y - boss_anchor[1])**2) ** 0.5 > 65.0 or abs(z - boss_anchor[2]) > 22.0:
                 return
         tr = tracks_3d.get(t_key)
         if tr is None:
@@ -1065,15 +1082,28 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         related_npcs[other_eid]["count"] += 1
 
     for pkt in iter_packets_on_demand(int(file_id)):
-        pass
+        pkts_scanned += 1
         op = pkt.get("opcode") or ""
         body = pkt.get("payload") or ""
-        pnum = int(pkt.get("packet_number") or 0)
         if "NEW_WORLD" in op or "LOGIN_VERIFY_WORLD" in op:
             m_mw = map_id_re.search(body)
             if m_mw:
-                current_map_id = int(m_mw.group(1))
+                new_m = int(m_mw.group(1))
+                if boss_map_id is not None and new_m != boss_map_id and len(events) >= 30:
+                    break
+                current_map_id = new_m
             continue
+        if boss_map_id is not None and current_map_id is not None and current_map_id != boss_map_id:
+            continue
+        if (
+            not target_guids
+            and (target_s not in body)
+            and (target_hex_raw not in body)
+            and (target_hex_low not in body)
+            and ("UPDATE_OBJECT" not in op)
+        ):
+            continue
+        pnum = int(pkt.get("packet_number") or 0)
 
         is_update = ("UPDATE_OBJECT" in op)
         if "NAME_QUERY" in op and "Name:" in body:
@@ -1089,16 +1119,21 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
 
         target_hex6 = f"{target_e:06X}"
         target_hex_raw = f"{target_e:X}"
-        has_wotlk_guid = bool(re.search(rf"0xF1[35]0(?:{target_hex6}|{target_hex_raw})[0-9A-Fa-f]{{6,8}}", body, re.IGNORECASE))
+        has_wotlk_guid = (
+            (target_hex_raw in body or target_hex_raw.lower() in body)
+            and bool(re.search(rf"0xF1[35]0(?:{target_hex6}|{target_hex_raw})[0-9A-Fa-f]{{6,8}}", body, re.IGNORECASE))
+        )
         has_target = (target_s in body) or has_wotlk_guid or any(g in body for g in target_guids)
 
         if has_target:
             target_hits += 1
+        if boss_dead_ts is not None and len(events) >= 30 and ts_sec is not None and (ts_sec - boss_dead_ts) > 15.0:
+            break
         if is_update and current_map_id is None:
             m_um = re.match(r"^\s*Map\s*:\s*(\d+)", body)
             if m_um:
                 current_map_id = int(m_um.group(1))
-        if has_target and current_map_id is not None and boss_map_id is None:
+        if (target_guids or boss_anchor is not None) and current_map_id is not None and boss_map_id is None:
             boss_map_id = current_map_id
 
         if boss_map_id is not None and current_map_id is not None and current_map_id != boss_map_id:
