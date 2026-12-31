@@ -77,7 +77,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
               <span id="ct-3d-time" style="font-family:monospace;color:#8b949e;min-width:65px;text-align:right;">100%</span>
               <span style="color:#ff7b72;">  Boss</span>
               <span style="color:#e3b341;">  Adds</span>
-              <span style="color:#58a6ff;">  Players</span>
+              <span style="color:#3fb950;">  Players</span>
               <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-names" checked> Nombres</label>
               <button type="button" id="ct-3d-reset" class="secondary" style="padding:2px 8px;font-size:11px;" title="WASD: Mover | Q/E: Bajar/Subir | Click Izq: Rotar | Click Der: Desplazar | Rueda: Zoom">Centrar (WASD/QE)</button>
               <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-wmo" checked>Sala WMO</label>
@@ -298,7 +298,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
       const elapsed = durT * frac;
       const cutoffT = minT + elapsed;
       time3d.textContent = `${elapsed.toFixed(1)}s / ${durT.toFixed(1)}s`;
-      const COLORS = { boss: '#ff7b72', add: '#e3b341', player: '#58a6ff' };
+      const COLORS = { boss: '#ff7b72', add: '#e3b341', player: '#3fb950' };
       curTracks3D.forEach(tr => {
         const vis = tr.pts.filter(p => p[0] <= cutoffT + 0.01);
         if (!vis.length) return;
@@ -315,7 +315,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
         ctx.fillStyle = col;
         ctx.beginPath(); ctx.arc(lx, ly, tr.role === 'boss' ? 5.5 : 3.8, 0, Math.PI * 2); ctx.fill();
         if (!names3dChk || names3dChk.checked) {
-          ctx.fillStyle = tr.role === 'boss' ? '#ff7b72' : (tr.role === 'add' ? '#e3b341' : '#a5d6ff');
+          ctx.fillStyle = tr.role === 'boss' ? '#ff7b72' : (tr.role === 'add' ? '#e3b341' : '#7ee787');
           ctx.font = tr.role === 'boss' ? 'bold 12px monospace' : '11px monospace';
           ctx.textAlign = 'left';
           ctx.fillText(tr.label, lx + 7, ly + 4);
