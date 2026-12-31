@@ -1,0 +1,203 @@
+diff --git a/search.html b/search.html
+index 0f8b087..15dfa8f 100644
+--- a/search.html
++++ b/search.html
+@@ -381,6 +381,6 @@
+   <script src="/static/modules/map_530.js?v=10"></script>
+   <script src="/static/modules/map_571.js?v=10"></script>
+   <script src="/static/modules/gossip_viewer.js?v=20"></script>
+-  <script src="/static/modules/creature_timeline.js?v=34"></script>
++  <script src="/static/modules/creature_timeline.js?v=35"></script>
+ </body>
+ </html>
+diff --git a/static/modules/creature_timeline.js b/static/modules/creature_timeline.js
+index e082a74..70fda78 100644
+--- a/static/modules/creature_timeline.js
++++ b/static/modules/creature_timeline.js
+@@ -110,7 +110,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
+     const npcSel = modal.querySelector('#ct-npc-sel'), filterInp = modal.querySelector('#ct-npc-filter'), goBtn = modal.querySelector('#ct-go-btn');
+     const catSel = modal.querySelector('#ct-cat-sel'), leftCatSel = modal.querySelector('#ct-left-cat-sel'), leftListEl = modal.querySelector('#ct-left-list'), rightTlEl = modal.querySelector('#ct-right-timeline'), fightPosLbl = modal.querySelector('#ct-fight-pos-lbl'), fightProgFill = modal.querySelector('#ct-fight-prog-fill'), vertTrack = modal.querySelector('#ct-vert-track'), vertThumb = modal.querySelector('#ct-vert-thumb');
+     const mainDbgBtn = modal.querySelector('#ct-main-dbg-btn'), mainDbgPanel = modal.querySelector('#ct-main-dbg-panel'), mainDbgPre = modal.querySelector('#ct-main-dbg-pre'), mainDbgCopy = modal.querySelector('#ct-main-dbg-copy'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), glCvs3d = modal.querySelector('#ct-3d-gl'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names'), reset3dBtn = modal.querySelector('#ct-3d-reset'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
+-    let allNpcs = [], curEvents = [], curTracks3D = [], curMapId = null, curExp = 'V3', curWmoMesh = null, curTimelineDbg = null, curWmoDbg = null, curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.65, camPitch = 0.55, camZoom = 1.0, panX = 0, panY = 0, panZ = 0;
++    let allNpcs = [], curEvents = [], curTracks3D = [], curMapId = null, curExp = 'V3', curWmoMesh = null, curTimelineDbg = null, curWmoDbg = null, curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.78, camPitch = 0.42, camZoom = 1.0, panX = 0, panY = 0, panZ = 0, camX = 0, camY = 0, camZ = 0, camInitKey = '';
+ 
+     const CAT_STYLE = {
+       spawn:   { icon: ' ', color: '#3fb950' },
+@@ -159,8 +159,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
+       const cutoffT = minT + (maxT - minT) * frac;
+       let pt = tr.pts[0];
+       for (const p of tr.pts) { if (p[0] <= cutoffT + 0.05) pt = p; else break; }
+-      panX = pt[1] - cx; panY = pt[2] - cy; panZ = pt[3] - cz;
+-      camZoom = Math.max(camZoom, 2.2);
++      camX = pt[1] - Math.cos(camYaw) * 14; camY = pt[2] - Math.sin(camYaw) * 14; camZ = pt[3] + 6; camPitch = 0.35; camZoom = 1.0;
+       updateRightTimelineHighlight();
+       requestAnimationFrame(drawEncounter3D);
+     }
+@@ -284,7 +283,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
+       selectedSpellId = null;
+       if (playTimer) { clearInterval(playTimer); playTimer = null; play3d.textContent = 'Play'; }
+       slider3d.value = '100';
+-      camZoom = 1.0; panX = 0; panY = 0; panZ = 0;
++      camZoom = 1.0; panX = 0; panY = 0; panZ = 0; camInitKey = '';
+       curTracks3D = []; curMapId = null; curWmoMesh = null; curTimelineDbg = null; curWmoDbg = null;
+       if (is3dOpen) { fetchWmoRoomIfNeeded(); drawEncounter3D(); }
+       bodyEl.innerHTML = `<div style="color:#8b949e;padding:20px;text-align:center;">Reconstruyendo cronolog a del NPC ${cleanId}...</div>`;
+@@ -331,28 +330,31 @@ async function openCreatureTimelineModal(presetEntry = null) {
+         attribute vec3 aPos;
+         attribute vec3 aNorm;
+         attribute vec2 aUv;
+-        uniform vec3 uCenter;
++        uniform vec3 uCamPos;
+         uniform float uYaw;
+         uniform float uPitch;
+-        uniform float uScale;
+-        uniform vec2 uAspect;
++        uniform float uFov;
++        uniform float uAspectRatio;
+         varying vec2 vUv;
+         varying float vShade;
+         void main() {
+-          vec3 d = aPos - uCenter;
++          vec3 d = aPos - uCamPos;
+           float cy = cos(uYaw), sy = sin(uYaw);
+           float cp = cos(uPitch), sp = sin(uPitch);
+-          float rx = d.x * cy - d.y * sy;
+-          float ry = d.x * sy + d.y * cy;
+-          float rz = d.z * cp - ry * sp;
+-          float depth = d.z * sp + ry * cp;
+-          float sx = rx * uScale * uAspect.x;
+-          float sy2 = rz * uScale * uAspect.y;
+-          float zNdc = clamp(-depth / 380.0, -0.98, 0.98);
+-          gl_Position = vec4(sx, sy2, zNdc, 1.0);
++          // Forward vector in world: (cosY*cosP, sinY*cosP, -sinP)
++          // Right vector in world:   (sinY, -cosY, 0)
++          // Up vector in world:      (cosY*sinP, sinY*sinP, cosP)
++          float right = d.x * sy - d.y * cy;
++          float fwdHoriz = d.x * cy + d.y * sy;
++          float depth = fwdHoriz * cp - d.z * sp;
++          float up = fwdHoriz * sp + d.z * cp;
++          float nearP = 0.6;
++          float farP = 600.0;
++          float zNdc = (depth * (farP + nearP) - 2.0 * farP * nearP) / (farP - nearP);
++          gl_Position = vec4((right * uFov) / uAspectRatio, up * uFov, zNdc, depth);
+           vUv = aUv;
+           vec3 lightDir = normalize(vec3(0.45, 0.35, 0.82));
+-          vShade = clamp(0.48 + 0.52 * max(dot(normalize(aNorm), lightDir), 0.15), 0.35, 1.15);
++          vShade = clamp(0.52 + 0.48 * max(dot(normalize(aNorm), lightDir), 0.15), 0.38, 1.18);
+         }
+       `;
+       const fsSrc = `
+@@ -405,11 +407,11 @@ async function openCreatureTimelineModal(presetEntry = null) {
+         aPos: gl.getAttribLocation(prog, 'aPos'),
+         aNorm: gl.getAttribLocation(prog, 'aNorm'),
+         aUv: gl.getAttribLocation(prog, 'aUv'),
+-        uCenter: gl.getUniformLocation(prog, 'uCenter'),
++        uCamPos: gl.getUniformLocation(prog, 'uCamPos'),
+         uYaw: gl.getUniformLocation(prog, 'uYaw'),
+         uPitch: gl.getUniformLocation(prog, 'uPitch'),
+-        uScale: gl.getUniformLocation(prog, 'uScale'),
+-        uAspect: gl.getUniformLocation(prog, 'uAspect'),
++        uFov: gl.getUniformLocation(prog, 'uFov'),
++        uAspectRatio: gl.getUniformLocation(prog, 'uAspectRatio'),
+         uTex: gl.getUniformLocation(prog, 'uTex'),
+         uHasTex: gl.getUniformLocation(prog, 'uHasTex'),
+         uAlphaTest: gl.getUniformLocation(prog, 'uAlphaTest'),
+@@ -465,11 +467,11 @@ async function openCreatureTimelineModal(presetEntry = null) {
+       gl.bindBuffer(gl.ARRAY_BUFFER, st.vboPos); gl.enableVertexAttribArray(st.aPos); gl.vertexAttribPointer(st.aPos, 3, gl.FLOAT, false, 0, 0);
+       gl.bindBuffer(gl.ARRAY_BUFFER, st.vboNorm); gl.enableVertexAttribArray(st.aNorm); gl.vertexAttribPointer(st.aNorm, 3, gl.FLOAT, false, 0, 0);
+       gl.bindBuffer(gl.ARRAY_BUFFER, st.vboUv); gl.enableVertexAttribArray(st.aUv); gl.vertexAttribPointer(st.aUv, 2, gl.FLOAT, false, 0, 0);
+-      gl.uniform3f(st.uCenter, cx + panX, cy + panY, cz + panZ);
++      gl.uniform3f(st.uCamPos, camX, camY, camZ);
+       gl.uniform1f(st.uYaw, camYaw);
+       gl.uniform1f(st.uPitch, camPitch);
+-      gl.uniform1f(st.uScale, scale);
+-      gl.uniform2f(st.uAspect, 2.0 / Math.max(1, W), 2.0 / Math.max(1, H));
++      gl.uniform1f(st.uFov, 1.35 * camZoom);
++      gl.uniform1f(st.uAspectRatio, Math.max(0.1, W / Math.max(1, H)));
+       gl.uniform1i(st.uTex, 0);
+       for (const gb of st.gpuBatches) {
+         const tRec = st.getGlTex(gb.tex);
+@@ -515,13 +517,25 @@ async function openCreatureTimelineModal(presetEntry = null) {
+       const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, cz = (minZ + maxZ) / 2;
+       const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 12);
+       const scale = (Math.min(W, H) * 0.42 * camZoom) / span;
++      const encKey = `${curMapId}:${cx.toFixed(1)},${cy.toFixed(1)},${cz.toFixed(1)}`;
++      if (camInitKey !== encKey) {
++        camInitKey = encKey;
++        camYaw = 0.78; camPitch = 0.38; camZoom = 1.0;
++        camX = cx - 26; camY = cy - 26; camZ = cz + 14;
++      }
+       const cosY = Math.cos(camYaw), sinY = Math.sin(camYaw), cosP = Math.cos(camPitch), sinP = Math.sin(camPitch);
++      const fov = 1.35 * camZoom;
++      const aspRatio = Math.max(0.1, W / Math.max(1, H));
+       const proj = (x, y, z) => {
+-        const dx = x - (cx + panX), dy = y - (cy + panY), dz = z - (cz + panZ);
+-        const rx = dx * cosY - dy * sinY;
+-        const ry = dx * sinY + dy * cosY;
+-        const rz = dz * cosP - ry * sinP;
+-        return [W / 2 + rx * scale, H / 2 - rz * scale];
++        const dx = x - camX, dy = y - camY, dz = z - camZ;
++        const right = dx * sinY - dy * cosY;
++        const fwdHoriz = dx * cosY + dy * sinY;
++        const depth = fwdHoriz * cosP - dz * sinP;
++        const up = fwdHoriz * sinP + dz * cosP;
++        if (depth <= 0.6) return [-9999, -9999];
++        const ndcX = (right * fov) / (depth * aspRatio);
++        const ndcY = (up * fov) / depth;
++        return [W * 0.5 * (1 + ndcX), H * 0.5 * (1 - ndcY)];
+       };
+       if (!curWmoMesh && curMapId && !window._ctFetchingWmo) {
+         window._ctFetchingWmo = true;
+@@ -639,10 +653,10 @@ async function openCreatureTimelineModal(presetEntry = null) {
+       const ddx = e.clientX - lastMX, ddy = e.clientY - lastMY;
+       lastMX = e.clientX; lastMY = e.clientY;
+       if (dragMode === 'pan') {
+-        const spd = 0.25 / Math.max(0.3, camZoom);
+         const cy = Math.cos(camYaw), sy = Math.sin(camYaw);
+-        panX += (-ddx * sy - ddy * cy) * spd;
+-        panY += (ddx * cy - ddy * sy) * spd;
++        camX += (-ddx * sy) * 0.18;
++        camY += (ddx * cy) * 0.18;
++        camZ += ddy * 0.18;
+       } else {
+         camYaw += ddx * 0.008;
+         camPitch = Math.max(-1.4, Math.min(1.4, camPitch + ddy * 0.008));
+@@ -658,17 +672,30 @@ async function openCreatureTimelineModal(presetEntry = null) {
+       const step = 3.5 / Math.max(0.4, camZoom * 0.5);
+       const cy = Math.cos(camYaw), sy = Math.sin(camYaw);
+       let moved = true;
+-      if (k === 'w' || e.key === 'ArrowUp') { panX += sy * step; panY += cy * step; camZoom = Math.min(30, camZoom * 1.05); }
+-      else if (k === 's' || e.key === 'ArrowDown') { panX -= sy * step; panY -= cy * step; camZoom = Math.max(0.25, camZoom * 0.95); }
+-      else if (k === 'a' || e.key === 'ArrowLeft') { panX -= cy * step; panY += sy * step; }
+-      else if (k === 'd' || e.key === 'ArrowRight') { panX += cy * step; panY -= sy * step; }
+-      else if (k === 'e') { panZ += step * 0.8; }
+-      else if (k === 'q') { panZ -= step * 0.8; }
++      const spd = 2.8;
++      const fwdX = Math.cos(camYaw) * Math.cos(camPitch), fwdY = Math.sin(camYaw) * Math.cos(camPitch), fwdZ = -Math.sin(camPitch);
++      const rightX = Math.sin(camYaw), rightY = -Math.cos(camYaw);
++      const spd = 2.8;
++      const fwdX = Math.cos(camYaw) * Math.cos(camPitch), fwdY = Math.sin(camYaw) * Math.cos(camPitch), fwdZ = -Math.sin(camPitch);
++      const rightX = Math.sin(camYaw), rightY = -Math.cos(camYaw);
++      if (k === 'w' || e.key === 'ArrowUp') { camX += fwdX * spd; camY += fwdY * spd; camZ += fwdZ * spd; }
++      else if (k === 's' || e.key === 'ArrowDown') { camX -= fwdX * spd; camY -= fwdY * spd; camZ -= fwdZ * spd; }
++      else if (k === 'd' || e.key === 'ArrowRight') { camX += rightX * spd; camY += rightY * spd; }
++      else if (k === 'a' || e.key === 'ArrowLeft') { camX -= rightX * spd; camY -= rightY * spd; }
++      else if (k === 'e') { camZ += spd * 0.8; }
++      else if (k === 'q') { camZ -= spd * 0.8; }
+       else { moved = false; }
+       if (moved) { e.preventDefault(); drawEncounter3D(); }
+     });
+-    if (reset3dBtn) reset3dBtn.onclick = () => { panX = 0; panY = 0; panZ = 0; camZoom = 1.0; drawEncounter3D(); };
+-    cvs3d.onwheel = (e) => { e.preventDefault(); camZoom = Math.max(0.25, Math.min(30, camZoom * (e.deltaY < 0 ? 1.12 : 0.88))); drawEncounter3D(); };
++    if (reset3dBtn) reset3dBtn.onclick = () => { camInitKey = ''; drawEncounter3D(); }; drawEncounter3D(); }; panY = 0; panZ = 0; camZoom = 1.0; drawEncounter3D(); };
++    cvs3d.onwheel = (e) => {
++      e.preventDefault();
++      const dStep = e.deltaY < 0 ? 4.5 : -4.5;
++      camX += Math.cos(camYaw) * Math.cos(camPitch) * dStep;
++      camY += Math.sin(camYaw) * Math.cos(camPitch) * dStep;
++      camZ += -Math.sin(camPitch) * dStep;
++      drawEncounter3D();
++    };
+     slider3d.oninput = () => { updateRightTimelineHighlight(); drawEncounter3D(); };
+         if (vertTrack) {
+       let scrubbingVert = false;
