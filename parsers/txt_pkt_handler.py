@@ -1,4 +1,5 @@
 from routers.corrupt_repair import register_corrupt_sniff
+import gzip
 import uuid
 import subprocess
 import re
@@ -139,7 +140,8 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str, force_no_
 def iter_packets_from_txt(txt_path: str, ignored=IGNORED_OPCODES):
     cur, lines, length = None, [], 0
     max_chars = 32 * 1024 ** 2
-    with open(txt_path, "r", encoding="utf-8-sig", errors="replace") as f:
+    opener = gzip.open if str(txt_path).endswith(".gz") else open
+    with opener(txt_path, "rt", encoding="utf-8-sig", errors="replace") as f:
         while line := f.readline(max_chars + 1):
             if len(line) > max_chars:
                 raise HTTPException(413, "Decoded line exceeds the packet limit.")

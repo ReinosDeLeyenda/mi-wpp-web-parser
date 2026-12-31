@@ -1,5 +1,7 @@
 LAST_PROCESSED_FORMAT = {}
 from parsers.awps_converter import convert_awps_to_pkt
+import zlib
+import gzip
 import sqlite3
 import sys
 import tempfile
@@ -17,6 +19,7 @@ from parsers.versions import detect_expansion_and_patch, detect_expansion_from_h
 from parsers.archives import MAX_EXPANDED, SQLITE_EXTS, RAW_SNIFF_EXTS, SNIFF_EXTS, ARCHIVE_EXTS, inspect_archive_contents, extract_all_nested
 from parsers.sqlite_handler import is_valid_sqlite_sniff, is_raw_binary_sqlite, convert_raw_sqlite_to_pkt, iter_sqlite_sniff_rows, sqlite_build_hint
 from parsers.sqlite_handler import has_sqlite_sidecars as _has_sidecars, require_closed_sqlite
+from parsers import decoded_cache
 from parsers.txt_pkt_handler import IGNORED_OPCODES, MOVEMENT_OPCODES, ENTITY_REGEX, is_valid_wpp_txt, run_wpp_decodifier, iter_packets_from_txt
 
 ON_DEMAND_CACHE = {}
@@ -300,7 +303,9 @@ def _raw_process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, tem
                     PARSE_PROGRESS["sub_pct"] = 0.25
                     LAST_PROCESSED_FORMAT.setdefault(rel_path, os.path.splitext(item)[1].lstrip(".").upper() or "PKT")
                     with tempfile.TemporaryDirectory(dir=work_dir) as decode_dir:
+                        target = decoded_cache.locate(src_file, db_name, wpp_path)
                         txt = _decode_binary(item, db_name, wpp_path, decode_dir, force_no_timeout)
+                        decoded_cache.save(target, txt)
                         PARSE_PROGRESS["sub_pct"] = 0.50
                         pkts = index_txt_to_db(txt, db_name)
                 total += pkts
@@ -313,7 +318,9 @@ def _raw_process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, tem
             total += index_txt_to_db(src_file, rel_path)
         else:
             PARSE_PROGRESS["sub_pct"] = 0.25
+            target = decoded_cache.locate(src_file, rel_path, wpp_path)
             txt = _decode_binary(src_file, rel_path, wpp_path, work_dir, force_no_timeout)
+            decoded_cache.save(target, txt)
             PARSE_PROGRESS["sub_pct"] = 0.50
             total += index_txt_to_db(txt, rel_path)
         if total == 0:
@@ -340,6 +347,14 @@ def _iter_source(src_path, inner_name, db_filename, cfg):
     if src_path.lower().endswith(".txt"):
         yield from iter_packets_from_txt(src_path, ignored)
         return
+    target = decoded_cache.locate(src_path, db_filename, cfg["wpp_path"])
+    if decoded_cache.is_saved(target):
+        try:
+            yield from iter_packets_from_txt(str(target), ignored)
+        except (EOFError, zlib.error, gzip.BadGzipFile):
+            target.unlink(missing_ok=True)
+            raise HTTPException(409, "The saved copy of this capture was damaged. Please retry.")
+        return
     os.makedirs(cfg["temp_dir"], exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="view_", dir=cfg["temp_dir"]) as work:
         if src_path.lower().endswith(ARCHIVE_EXTS):
@@ -357,6 +372,7 @@ def _iter_source(src_path, inner_name, db_filename, cfg):
             txt = run_wpp_decodifier(temp_pkt, db_filename, cfg["wpp_path"])
         else:
             txt = _decode_binary(src_path, db_filename, cfg["wpp_path"], work)
+        decoded_cache.save(target, txt)
         yield from iter_packets_from_txt(txt, ignored)
 
 

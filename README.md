@@ -72,6 +72,7 @@ On Linux or macOS, activate with `source .venv/bin/activate`. The web interface 
 - Lightweight search uses indexed entities and opcode summaries. A possible match needs inspection inside the capture. Enable **Index full packet text** to search stored payloads with SQLite FTS5 trigram support. Reimport existing files. Disabling the option removes derived payload rows. Plan extra disk space and protect the database and its backups.
 - Packet pages accept up to 64 MiB of payload. Exports stop at 25,000 packets or the 64 MiB budget and report truncation in the file. Narrow filters for larger results.
 - Tune parallel parser workers for your hardware. The RAM target guides scheduling. Leave headroom for the OS, decoder processes and temporary files. A fast SSD helps during bulk import.
+- Decoded text is kept compressed in the `decoded` folder of the temporary directory, so opening a binary capture does not run WowPacketParser again. It uses up to 5 GiB and removes the least recently used copies first. Set `WPP_DECODED_CACHE_GIB` before launch to change the limit, or `0` to disable it. Moving a capture to quarantine removes its copy.
 
 ### Preserve and recover files
 

@@ -6,6 +6,7 @@ import threading
 from uuid import UUID, uuid4
 from pydantic import BaseModel, Field
 from fastapi import HTTPException
+from parsers import decoded_cache
 from parsers.archives import ARCHIVE_EXTS, SNIFF_EXTS
 from parsers.sqlite_handler import SIDECAR_HINT, SQLITE_EXTS, require_closed_sqlite, sidecar_owner
 from paths import within_root
@@ -59,6 +60,7 @@ def quarantine(root, relative):
             f.flush()
             os.fsync(f.fileno())
         source.rename(entry.with_suffix(".data"))
+        decoded_cache.forget(source)
         return entry.name
 
 
