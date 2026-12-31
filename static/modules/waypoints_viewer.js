@@ -33,7 +33,7 @@
       const movers = data.movers || Array.of(), wpMapId = data.map_id, wpExp = data.expansion || 'V3';
       if (!movers.length) { modal.querySelector('#wp-status').textContent = _t('No se encontraron rutas con mÃºltiples waypoints en esta captura.'); return; }
       const opts = movers.map((m, idx) => `<option value="${idx}">${m.key} · ${m.count} pts (${m.distance} yd)</option>`).join('');
-      box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;"><h3 style="margin:0;font-size:17px;color:#3fb950;">${_t('Visor 3D de Waypoints y Esquema de Ruta')}</h3><button type="button" id="wp-close-btn" class="secondary" style="padding:4px 12px;">${_t('Cerrar')}</button></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#0d1117;padding:9px 12px;border-radius:8px;border:1px solid #21262d;"><select id="wp-mover-select" style="flex:1;min-width:220px;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12.5px;">${opts}</select><div style="display:flex;gap:4px;"><button type="button" id="wp-view-iso" class="secondary" style="padding:4px 8px;font-size:11.5px;">3D Iso</button><button type="button" id="wp-view-top" class="secondary" style="padding:4px 8px;font-size:11.5px;">Superior</button><button type="button" id="wp-view-side" class="secondary" style="padding:4px 8px;font-size:11.5px;">Lateral (Z)</button></div><button type="button" id="wp-copy-sql" class="secondary" style="padding:5px 10px;font-size:12px;border-color:#58a6ff;color:#58a6ff;">${_t('Copiar SQL')}</button><button type="button" id="wp-copy-cs" class="secondary" style="padding:5px 10px;font-size:12px;border-color:#d2a8ff;color:#d2a8ff;">${_t('Copiar C#')}</button></div><div style="display:grid;grid-template-columns:1.45fr 1fr;gap:12px;min-height:420px;overflow:hidden;"><div style="display:flex;flex-direction:column;gap:6px;min-height:400px;"><div id="wp-3d-host" style="flex:1;min-height:380px;"></div><div id="wp-hover-info" style="font-family:monospace;font-size:11.5px;color:#8b949e;">WASD/QE: Mover · Arrastrar: Rotar 360° · Clic derecho: Desplazar · Rueda: Zoom</div></div><div id="wp-points-list" style="overflow-y:auto;max-height:435px;border:1px solid #21262d;border-radius:8px;background:#0d1117;padding:8px;font-family:monospace;font-size:11.5px;"></div></div>`;
+      box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;"><h3 style="margin:0;font-size:17px;color:#3fb950;">${_t('Visor 3D de Waypoints y Esquema de Ruta')}</h3><button type="button" id="wp-close-btn" class="secondary" style="padding:4px 12px;">${_t('Cerrar')}</button></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#0d1117;padding:9px 12px;border-radius:8px;border:1px solid #21262d;"><input type="text" id="wp-id-filter" placeholder="Filtrar ID (ej. 24, ^24, 50)..." style="width:185px;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12.5px;" /><select id="wp-id-mode" style="background:#161b22;color:#8b949e;border:1px solid #30363d;border-radius:6px;padding:5px 6px;font-size:12px;"><option value="any">Contiene</option><option value="starts">Empieza por</option></select><select id="wp-mover-select" style="flex:1;min-width:220px;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12.5px;">${opts}</select><div style="display:flex;gap:4px;"><button type="button" id="wp-view-iso" class="secondary" style="padding:4px 8px;font-size:11.5px;">3D Iso</button><button type="button" id="wp-view-top" class="secondary" style="padding:4px 8px;font-size:11.5px;">Superior</button><button type="button" id="wp-view-side" class="secondary" style="padding:4px 8px;font-size:11.5px;">Lateral (Z)</button></div><button type="button" id="wp-copy-sql" class="secondary" style="padding:5px 10px;font-size:12px;border-color:#58a6ff;color:#58a6ff;">${_t('Copiar SQL')}</button><button type="button" id="wp-copy-cs" class="secondary" style="padding:5px 10px;font-size:12px;border-color:#d2a8ff;color:#d2a8ff;">${_t('Copiar C#')}</button></div><div style="display:grid;grid-template-columns:1.45fr 1fr;gap:12px;min-height:420px;overflow:hidden;"><div style="display:flex;flex-direction:column;gap:6px;min-height:400px;"><div id="wp-3d-host" style="flex:1;min-height:380px;"></div><div id="wp-hover-info" style="font-family:monospace;font-size:11.5px;color:#8b949e;">WASD/QE: Mover · Arrastrar: Rotar 360° · Clic derecho: Desplazar · Rueda: Zoom</div></div><div id="wp-points-list" style="overflow-y:auto;max-height:435px;border:1px solid #21262d;border-radius:8px;background:#0d1117;padding:8px;font-family:monospace;font-size:11.5px;"></div></div>`;
       const sel = box.querySelector('#wp-mover-select'), listEl = box.querySelector('#wp-points-list'), hoverInfo = box.querySelector('#wp-hover-info');
       let currentMover = movers[0];
       const scene3d = window.WoW3DSceneViewer.mount(box.querySelector('#wp-3d-host'), {
@@ -55,7 +55,30 @@
       }
       box.querySelector('#wp-copy-sql').onclick = async () => { const entryId = currentMover.entry || 0, rows = currentMover.points.map((p, i) => `(@PATH_ID, ${i + 1}, ${p.x}, ${p.y}, ${p.z}, 0, 0)`).join(',\n'); const sql = `-- ${currentMover.key} (${currentMover.count} waypoints, ${currentMover.distance} yd)\nSET @ENTRY := ${entryId};\nSET @PATH_ID := @ENTRY * 10;\nDELETE FROM \`waypoint_data\` WHERE \`id\` = @PATH_ID;\nINSERT INTO \`waypoint_data\` (\`id\`, \`point\`, \`position_x\`, \`position_y\`, \`position_z\`, \`delay\`, \`move_type\`) VALUES\n${rows};`; await navigator.clipboard.writeText(sql); if (typeof showToast === 'function') showToast('SQL copied to clipboard', 'success'); };
       box.querySelector('#wp-copy-cs').onclick = async () => { const lines = currentMover.points.map((p, i) => `    new Position(${p.x}f, ${p.y}f, ${p.z}f), // #${i + 1} (pkt ${p.pkt})`).join('\n'); const cs = `// ${currentMover.key} (${currentMover.count} waypoints)\nPosition[] path = new Position[]\n{\n${lines}\n};`; await navigator.clipboard.writeText(cs); if (typeof showToast === 'function') showToast('C# Positions copied to clipboard', 'success'); };
-      sel.onchange = () => selectMover(parseInt(sel.value, 10) || 0);
+      const inpFilter = box.querySelector('#wp-id-filter');
+      const selMode = box.querySelector('#wp-id-mode');
+      function applyMoverFilter() {
+        let q = (inpFilter.value || '').trim().toLowerCase();
+        let mode = selMode.value;
+        if (q.startsWith('^')) { mode = 'starts'; q = q.slice(1); }
+        else if (q.endsWith('*')) { mode = 'starts'; q = q.slice(0, -1); }
+        const indexed = movers.map((m, idx) => ({ m, idx })).filter(({ m }) => {
+          if (!q) return true;
+          const eid = String(m.entry || '').toLowerCase();
+          const key = String(m.key || '').toLowerCase();
+          return mode === 'starts' ? (eid.startsWith(q) || key.startsWith('entry ' + q)) : (eid.includes(q) || key.includes(q));
+        });
+        if (mode !== 'starts' && q) {
+          indexed.sort((a, b) => (String(b.m.entry || '').startsWith(q) ? 1 : 0) - (String(a.m.entry || '').startsWith(q) ? 1 : 0));
+        }
+        sel.innerHTML = indexed.length
+          ? indexed.map(({ m, idx }) => `<option value="${idx}">${m.key} · ${m.count} pts (${m.distance} yd)</option>`).join('')
+          : '<option value="-1">Sin coincidencias</option>';
+        if (indexed.length) selectMover(indexed[0].idx);
+      }
+      inpFilter.oninput = applyMoverFilter;
+      selMode.onchange = applyMoverFilter;
+      sel.onchange = () => { const v = parseInt(sel.value, 10); if (v >= 0) selectMover(v); };
       selectMover(0);
     } catch (err) { modal.querySelector('#wp-status').textContent = `Error: ${err.message}`; }
   }
