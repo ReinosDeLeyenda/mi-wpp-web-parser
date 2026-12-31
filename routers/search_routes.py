@@ -1102,7 +1102,6 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     current_map_id = None
     pkts_scanned = 0
     target_hits = 0
-    boss_dead_ts = None
     target_hex6 = f"{target_e:06X}"
     target_hex_raw = f"{target_e:X}"
     target_hex_low = target_hex_raw.lower()
@@ -1184,8 +1183,6 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
 
         if has_target:
             target_hits += 1
-        if boss_dead_ts is not None and len(events) >= 30 and ts_sec is not None and (ts_sec - boss_dead_ts) > 15.0:
-            break
         if is_update and current_map_id is None:
             m_um = re.match(r"^\s*Map\s*:\s*(\d+)", body)
             if m_um:
