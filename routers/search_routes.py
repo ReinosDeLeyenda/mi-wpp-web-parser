@@ -1059,6 +1059,25 @@ def _limit_per_category(events, limit):
     return kept
 
 
+_CASTER_UNIT_RE = re.compile(r"\bCaster\s*Unit\s*GUID:\s*(?:Full:\s*)?(0x[0-9A-Fa-f]+)([^\r\n]*)", re.IGNORECASE)
+_CASTER_RE = re.compile(r"\bCaster\s*GUID:\s*(?:Full:\s*)?(0x[0-9A-Fa-f]+)([^\r\n]*)", re.IGNORECASE)
+_HOLDER_RE = re.compile(r"\bGUID:\s*(?:Full:\s*)?(0x[0-9A-Fa-f]+)([^\r\n]*)", re.IGNORECASE)
+_AURA_SPELL_RE = re.compile(r"\bSpell(?:\s*ID)?\s*:\s*\d+")
+
+
+def _find_caster(body, aura_start=None):
+    """Return the GUID of a caster and the rest of its line. aura_start is where the spell of an aura ends."""
+    if aura_start is None:
+        # Items can be the plain caster, so the unit that used them comes first.
+        found = _CASTER_UNIT_RE.search(body) or _CASTER_RE.search(body)
+    else:
+        following = _AURA_SPELL_RE.search(body, aura_start)
+        found = _CASTER_RE.search(body, aura_start, following.start() if following else len(body))
+        # An aura without a caster was cast by the unit that has it.
+        found = found or _HOLDER_RE.search(body)
+    return (found.group(1), found.group(2)) if found else None
+
+
 @router.get("/api/capture-creature-timeline")
 def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None = Query(None)):
     from datetime import datetime
@@ -1179,6 +1198,29 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         elif role == "Summoned / Add":
             related_npcs[other_eid]["role"] = role
         related_npcs[other_eid]["count"] += 1
+
+    def _player_label(guid: str):
+        return player_names.get(int(guid, 16)) or f"Player {guid[-6:]}"
+
+    def _caster_fields(caster):
+        if not caster:
+            return {}
+        guid, info = caster
+        if re.search(r"\bPlayer\b", info):
+            m_name = re.search(r"\bName:\s*([A-Za-z\u00C0-\u00FF]+)", info)
+            if m_name:
+                player_names[int(guid, 16)] = m_name.group(1)
+            return {"caster_type": "player", "caster_guid": guid}
+        if re.search(r"\bPet\b", info):
+            # Only the pets of players have this type.
+            return {"caster_type": "player", "caster_label": "Mascota"}
+        m_entry = re.search(r"\bEntry:\s*(\d+)", info)
+        eid = int(m_entry.group(1)) if m_entry else guid_to_entry.get(guid)
+        if not eid:
+            return {}
+        is_target = eid == target_e
+        label = f"[{eid}] {npc_names.get(eid) or ('Boss' if is_target else 'Add')}"
+        return {"caster_type": "boss" if is_target else "creature", "caster_label": label}
 
     for pkt in iter_packets_on_demand(int(file_id), include_movement=True):
         pkts_scanned += 1
@@ -1379,12 +1421,12 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             sp_id = int(m_sp.group(1)) if m_sp else 0
             kind_lbl = "Empieza a castear" if "SPELL_START" in op else ("Canaliza" if "CHANNEL" in op else "Lanza hechizo (GO)")
             rel_note = f" [con NPC #{other_eids[0]}]" if other_eids else ""
-            events.append({"pkt": pnum, "t": rel_sec, "cat": "spell", "spell_id": sp_id, "title": f"{kind_lbl} Spell #{sp_id}{rel_note}"})
+            events.append({"pkt": pnum, "t": rel_sec, "cat": "spell", "spell_id": sp_id, "title": f"{kind_lbl} Spell #{sp_id}{rel_note}", **_caster_fields(_find_caster(body))})
         elif "AURA_UPDATE" in op:
             m_sp = spell_re.search(body)
             sp_id = int(m_sp.group(1)) if m_sp else 0
             if sp_id > 0:
-                events.append({"pkt": pnum, "t": rel_sec, "cat": "spell", "spell_id": sp_id, "title": f"Aura: Spell #{sp_id}"})
+                events.append({"pkt": pnum, "t": rel_sec, "cat": "spell", "spell_id": sp_id, "title": f"Aura: Spell #{sp_id}", **_caster_fields(_find_caster(body, m_sp.end()))})
         elif "MONSTER_MOVE" in op or "SPLINE_MOVE" in op or "MOVE" in op:
             # The creature can also appear as the facing target of someone else's movement.
             m_mover = mover_re.search(body)
@@ -1420,7 +1462,13 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         missing_rel.insert(0, target_e)
     # The page asks for the missing names afterwards, so a slow lookup never delays the timeline.
     missing_names = {"spells": missing_sp[:150], "npcs": missing_rel[:150]}
+    # Names can appear after the first packets of a player, so its labels are set at the end.
+    for t_key, track in tracks_3d.items():
+        if track["role"] == "player":
+            track["label"] = _player_label(t_key.split(":", 1)[1])
     for ev in events:
+        if "caster_guid" in ev:
+            ev["caster_label"] = _player_label(ev.pop("caster_guid"))
         sid, reid = ev.get("spell_id"), ev.get("rel_entry")
         if cached_spells.get(sid):
             ev["title"] = ev["title"].replace(f"Spell #{sid}", f"{cached_spells[sid]} (#{sid})")

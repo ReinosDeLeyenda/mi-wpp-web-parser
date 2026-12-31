@@ -103,3 +103,23 @@ class MovementTests(fixtures.IndexFixture):
         result = search_routes.get_capture_creature_timeline(self.files()["moves.txt"], 36612)
         self.assertEqual(result["missing_names"]["spells"], [])
         self.assertIn("Bone Storm (#69076)", result["events"][0]["title"])
+
+    def test_spells_name_their_caster(self):
+        player = "Full: 0x28000000276408D Type: Player Low: 41304205"
+        named = f"{player} Name: Reii"
+        self.move(pos(0), pos(10))
+        self.add("MSG_MOVE_HEARTBEAT", f"GUID: {player}\nPosition: {pos(5)}")
+        target = f"Target GUID: {BOSS}"
+        self.add("SMSG_SPELL_GO", f"Caster GUID: {player}\nCaster Unit GUID: {player}\nSpell ID: 1\n{target}")
+        self.add("SMSG_SPELL_GO", f"Caster GUID: Full: 0x4700 Type: Item Low: 5\nCaster Unit GUID: {named}\nSpell ID: 2\n{target}")
+        self.add("SMSG_SPELL_GO", f"Caster GUID: {BOSS}\nCaster Unit GUID: {BOSS}\nSpell ID: 3\nTarget GUID: {named}")
+        self.add("SMSG_SPELL_GO", f"Caster GUID: {PET}\nCaster Unit GUID: {PET}\nSpell ID: 4\n{target}")
+        self.add("SMSG_SPELL_GO", f"Caster GUID: Full: 0xF1407C8F6200040C Type: Pet Entry: 8163170 Low: 1\nSpell ID: 5\n{target}")
+        self.add("SMSG_AURA_UPDATE", f"GUID: {BOSS}\n[0] Slot: 1\n[0] Spell ID: 6\n[0] Caster GUID: {named}")
+        self.add("SMSG_AURA_UPDATE", f"GUID: {BOSS}\n[0] Spell ID: 7\n[1] Spell ID: 8\n[1] Caster GUID: {named}")
+        result = self.timeline()
+        casters = {e["spell_id"]: (e["caster_type"], e["caster_label"]) for e in result["events"] if e["cat"] == "spell"}
+        reii, boss = ("player", "Reii"), ("boss", "[36612] Boss")
+        self.assertEqual(casters, {1: reii, 2: reii, 3: boss, 4: ("creature", "[36613] Add"),
+                                   5: ("player", "Mascota"), 6: reii, 7: boss})
+        self.assertEqual([t["label"] for t in result["tracks_3d"] if t["role"] == "player"], ["Reii"])

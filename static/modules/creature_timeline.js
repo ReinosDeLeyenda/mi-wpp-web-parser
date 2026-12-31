@@ -344,11 +344,14 @@ async function openCreatureTimelineModal(presetEntry = null) {
         if (sn) ev.title = ev.title.replace(`Spell #${ev.spell_id}`, () => `${sn} (#${ev.spell_id})`);
         if (nn) ev.title = ev.title.replace(`NPC #${ev.rel_entry}`, () => `${nn} (#${ev.rel_entry})`);
       });
+      const relabel = item => {
+        const nn = npcName((item.label || item.caster_label || '').match(/^\[(\d+)\] /)?.[1]);
+        const key = item.label ? 'label' : 'caster_label';
+        if (nn) item[key] = item[key].replace(/\] .*/, () => `] ${nn}`);
+      };
+      curEvents.forEach(relabel);
+      curTracks3D.forEach(relabel);
       (d.related || []).forEach(rn => { rn.name = npcName(rn.entry) || rn.name; });
-      curTracks3D.forEach(tr => {
-        const nn = npcName(tr.label.match(/^\[(\d+)\] /)?.[1]);
-        if (nn) tr.label = tr.label.replace(/\] .*/, () => `] ${nn}`);
-      });
       d.name = npcName(d.entry) || d.name;
       renderPanels(d);
       renderEvents();
