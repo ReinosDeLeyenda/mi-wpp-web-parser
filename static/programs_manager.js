@@ -418,7 +418,7 @@
       };
       toolbar.append(visSel);
 
-      toolbar.append(button(`${translate('Delete Selected')} (${totalSel})`, () => {
+      toolbar.append(button(`${translate('Delete selected')} (${totalSel})`, () => {
         if (confirm(translate('Delete {count} selected items?', {count: totalSel}))) {
           runBatch({action: 'delete'});
         }

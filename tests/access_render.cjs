@@ -11,6 +11,7 @@ function page(elements) {
   const env = vm.createContext({
     WPP_I18N: {t: text => text}, setInterval() {}, addEventListener() {},
     document: {
+      addEventListener() {},
       head: {appendChild() {}}, createElement: () => ({}),
       getElementById: id => elements[id]
     }
