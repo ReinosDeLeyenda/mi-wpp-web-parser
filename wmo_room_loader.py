@@ -72,26 +72,108 @@ def _iter_chunks(buf: bytes):
         pos = end
 
 def _world_to_wmo_local(wx: float, wy: float, wz: float, pos3, rot3):
-    # WoW MODF placement: pos = (17066.666 - Z_modf, 17066.666 - X_modf, Y_modf)
-    ox = 17066.6666 - pos3[2]
-    oy = 17066.6666 - pos3[0]
-    oz = pos3[1]
+    if pos3[0] == 0.0 and pos3[1] == 0.0 and pos3[2] == 0.0:
+        ox, oy, oz = 0.0, 0.0, 0.0
+    else:
+        ox = 17066.6666 - pos3[2]
+        oy = 17066.6666 - pos3[0]
+        oz = pos3[1]
+    rx = math.radians(-rot3[2])
+    ry = math.radians(-rot3[0])
+    rz = math.radians(rot3[1] + 180.0)
+    cx, sx = math.cos(rx), math.sin(rx)
+    cy, sy = math.cos(ry), math.sin(ry)
+    cz, sz = math.cos(rz), math.sin(rz)
+    # R = Rz * Ry * Rx (matching Wowee world_loader.cpp lines 429-431)
+    m00, m01, m02 = cz*cy, cz*sy*sx - sz*cx, cz*sy*cx + sz*sx
+    m10, m11, m12 = sz*cy, sz*sy*sx + cz*cx, sz*sy*cx - cz*sx
+    m20, m21, m22 = -sy,   cy*sx,            cy*cx
     dx, dy, dz = wx - ox, wy - oy, wz - oz
-    # WoW MODF placement: base +90 deg yaw converts WMO local (X,Y,Z) to Server world (X,Y,Z)
-    base_yaw = math.radians(rot3[1] + 180.0)
-    yaw = -base_yaw
-    cy, sy = math.cos(yaw), math.sin(yaw)
-    lx = dx * cy - dy * sy
-    ly = dx * sy + dy * cy
-    return lx, ly, dz, (ox, oy, oz, base_yaw)
+    # Inverse rotation is R^T
+    lx = m00*dx + m10*dy + m20*dz
+    ly = m01*dx + m11*dy + m21*dz
+    lz = m02*dx + m12*dy + m22*dz
+    return lx, ly, lz, (ox, oy, oz, (m00, m01, m02, m10, m11, m12, m20, m21, m22))
 
 def _wmo_local_to_world(lx: float, ly: float, lz: float, xform):
-    ox, oy, oz, yaw = xform
-    cy, sy = math.cos(yaw), math.sin(yaw)
-    wx = ox + (lx * cy - ly * sy)
-    wy = oy + (lx * sy + ly * cy)
-    wz = oz + lz
+    ox, oy, oz, m = xform
+    wx = ox + (m[0]*lx + m[1]*ly + m[2]*lz)
+    wy = oy + (m[3]*lx + m[4]*ly + m[5]*lz)
+    wz = oz + (m[6]*lx + m[7]*ly + m[8]*lz)
     return round(wx, 2), round(wy, 2), round(wz, 2)
+
+def _load_adt_outdoor_mesh(map_dir: str, wx: float, wy: float, wz: float, exp_hint: str = "wotlk") -> dict:
+    TILE_SIZE = 533.3333333333334
+    CHUNK_SIZE = TILE_SIZE / 16.0
+    STEP = CHUNK_SIZE / 8.0
+    tile_x = int(math.floor(32.0 - (wy / TILE_SIZE)))
+    tile_y = int(math.floor(32.0 - (wx / TILE_SIZE)))
+    adt_rel = f"world/maps/{map_dir}/{map_dir}_{tile_x}_{tile_y}.adt"
+    adt_path = _resolve_asset_path(adt_rel, exp_hint)
+    if not adt_path or not os.path.isfile(adt_path):
+        return {"ok": False, "reason": f"No se encontro {adt_rel} en Wowee/Data"}
+    buf = open(adt_path, "rb").read()
+    mtex_list, verts_w, norms_w, uvs_w, batches_by_tex = list(), list(), list(), list(), {}
+    tile_nw_x = (32.0 - float(tile_y)) * TILE_SIZE
+    tile_nw_y = (32.0 - float(tile_x)) * TILE_SIZE
+
+    for cc, data in _iter_chunks(buf):
+        if cc == "MTEX":
+            mtex_list = [p.decode("utf-8", errors="ignore").replace("\\", "/") for p in data.split(b"\x00") if p]
+        elif cc == "MCNK" and len(data) > 128:
+            c_idx_x, c_idx_y, n_layers = struct.unpack_from("<3I", data, 4)
+            ofs_height, _, ofs_layer = struct.unpack_from("<3I", data, 20)
+            holes = struct.unpack_from("<H", data, 60)[0]
+            pz_adt = struct.unpack_from("<f", data, 112)[0]
+            cx0 = tile_nw_x - float(c_idx_y) * CHUNK_SIZE
+            cy0 = tile_nw_y - float(c_idx_x) * CHUNK_SIZE
+            if math.hypot((cx0 - CHUNK_SIZE * 0.5) - wx, (cy0 - CHUNK_SIZE * 0.5) - wy) > 280.0:
+                continue
+            mcvt_heights, tex_id = None, 0
+            if ofs_height >= 8 and (ofs_height - 8 + 580) <= len(data):
+                off_h = ofs_height - 8
+                if data[off_h:off_h+4][::-1] == b"MCVT" and off_h + 8 + 580 <= len(data):
+                    off_h += 8
+                mcvt_heights = struct.unpack_from("<145f", data, off_h)
+            if ofs_layer >= 8 and n_layers > 0 and (ofs_layer - 8 + 16) <= len(data):
+                off_l = ofs_layer - 8
+                if data[off_l:off_l+4][::-1] == b"MCLY" and off_l + 8 + 16 <= len(data):
+                    off_l += 8
+                tex_id = struct.unpack_from("<I", data, off_l)[0]
+            if not mcvt_heights:
+                continue
+            h9, idx145 = list(), 0
+            for r in range(9):
+                h9.append([pz_adt + mcvt_heights[idx145 + c] for c in range(9)])
+                idx145 += 17 if r < 8 else 9
+            base_v = len(verts_w)
+            for r in range(9):
+                for c in range(9):
+                    vx = (32.0 - float(tile_y) - (float(c_idx_y) * 8.0 + float(r)) / 128.0) * TILE_SIZE
+                    vy = (32.0 - float(tile_x) - (float(c_idx_x) * 8.0 + float(c)) / 128.0) * TILE_SIZE
+                    vz = h9[r][c]
+                    verts_w.append([round(vx, 2), round(vy, 2), round(vz, 2)])
+                    dz_dx = (h9[max(0, r - 1)][c] - h9[min(8, r + 1)][c]) / (2.0 * STEP)
+                    dz_dy = (h9[r][max(0, c - 1)] - h9[r][min(8, c + 1)]) / (2.0 * STEP)
+                    nl = math.sqrt(dz_dx * dz_dx + dz_dy * dz_dy + 1.0)
+                    norms_w.append([round(-dz_dx / nl, 3), round(-dz_dy / nl, 3), round(1.0 / nl, 3)])
+                    uvs_w.append([round(-vy * (4.0 / CHUNK_SIZE), 3), round(-vx * (4.0 / CHUNK_SIZE), 3)])
+            tex_rel = mtex_list[tex_id] if tex_id < len(mtex_list) else ""
+            tri_list = batches_by_tex.setdefault((tex_rel, 0), list())
+            for r in range(8):
+                for c in range(8):
+                    if holes and (holes & (1 << ((r // 2) * 4 + (c // 2)))):
+                        continue
+                    v00 = base_v + r * 9 + c
+                    v01, v10, v11 = v00 + 1, v00 + 9, v00 + 10
+                    tri_list.extend((v00, v10, v11, v00, v11, v01))
+
+    if not verts_w:
+        return {"ok": False, "reason": f"ADT {map_dir}_{tile_x}_{tile_y} sin chunks cerca de ({wx:.0f},{wy:.0f})"}
+    if max(v[2] for v in verts_w) < (wz - 120.0):
+        return {"ok": False, "reason": "Terreno ADT muy por debajo"}
+    batches_out = [{"tex": k[0], "blend": k[1], "tris": v} for k, v in batches_by_tex.items() if v]
+    return {"ok": True, "wmo": f"{map_dir}_{tile_x}_{tile_y}.adt", "groups": [f"ADT {tile_x}_{tile_y}"], "verts": verts_w, "normals": norms_w, "uvs": uvs_w, "batches": batches_out, "edges": list()}
 
 def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: str = "wotlk"):
     key = (int(map_id), round(wx / 20.0), round(wy / 20.0), round(wz / 20.0))
@@ -122,84 +204,45 @@ def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: s
 
     if not wmo_rel or not modf_entries:
         # Read MWMO / MWID / MODF from the ADT tile containing (wx, wy)
-        tx = int(32 - (wy / 533.3333333))
-        ty = int(32 - (wx / 533.3333333))
+        tx = int(math.floor(32.0 - (wy / 533.3333333)))
+        ty = int(math.floor(32.0 - (wx / 533.3333333)))
         adt_names = []
         wmo_offsets = {}
-        for suffix in (f"_{tx}_{ty}.adt", f"_{tx}_{ty}_obj0.adt"):
-            adt_p = _resolve_asset_path(f"world/maps/{map_dir}/{map_dir}{suffix}", exp_hint)
-            if not adt_p:
-                continue
-            adt_buf = open(adt_p, "rb").read()
-            for cc, data in _iter_chunks(adt_buf):
-                if cc == "MWMO":
-                    off = 0
-                    while off < len(data):
-                        nul = data.find(b"\x00", off)
-                        if nul == -1: nul = len(data)
-                        s = data[off:nul].decode("utf-8", errors="ignore")
-                        if s:
-                            wmo_offsets[off] = s
-                        off = nul + 1
-                elif cc == "MWID":
-                    for o in range(0, len(data) - 3, 4):
-                        str_off = struct.unpack_from("<I", data, o)[0]
-                        adt_names.append(wmo_offsets.get(str_off, ""))
-                elif cc == "MODF":
-                    for off in range(0, len(data) - 63, 64):
-                        name_idx = struct.unpack_from("<I", data, off)[0]
-                        pos3 = struct.unpack_from("<3f", data, off + 8)
-                        rot3 = struct.unpack_from("<3f", data, off + 20)
-                        bmin_w = struct.unpack_from("<3f", data, off + 32)
-                        bmax_w = struct.unpack_from("<3f", data, off + 44)
-                        cand_wmo = adt_names[name_idx] if name_idx < len(adt_names) else ""
-                        if cand_wmo:
-                            modf_entries.append((pos3, rot3, cand_wmo, bmin_w, bmax_w))
+        for ntx in (tx - 1, tx, tx + 1):
+          for nty in (ty - 1, ty, ty + 1):
+            for suffix in (f"_{ntx}_{nty}.adt", f"_{ntx}_{nty}_obj0.adt"):
+                adt_p = _resolve_asset_path(f"world/maps/{map_dir}/{map_dir}{suffix}", exp_hint)
+                if not adt_p:
+                    continue
+                adt_buf = open(adt_p, "rb").read()
+                for cc, data in _iter_chunks(adt_buf):
+                    if cc == "MWMO":
+                        off = 0
+                        while off < len(data):
+                            nul = data.find(b"\x00", off)
+                            if nul == -1: nul = len(data)
+                            s = data[off:nul].decode("utf-8", errors="ignore")
+                            if s:
+                                wmo_offsets[off] = s
+                            off = nul + 1
+                    elif cc == "MWID":
+                        for o in range(0, len(data) - 3, 4):
+                            str_off = struct.unpack_from("<I", data, o)[0]
+                            adt_names.append(wmo_offsets.get(str_off, ""))
+                    elif cc == "MODF":
+                        for off in range(0, len(data) - 63, 64):
+                            name_idx = struct.unpack_from("<I", data, off)[0]
+                            pos3 = struct.unpack_from("<3f", data, off + 8)
+                            rot3 = struct.unpack_from("<3f", data, off + 20)
+                            bmin_w = struct.unpack_from("<3f", data, off + 32)
+                            bmax_w = struct.unpack_from("<3f", data, off + 44)
+                            cand_wmo = adt_names[name_idx] if name_idx < len(adt_names) else ""
+                            if cand_wmo:
+                                modf_entries.append((pos3, rot3, cand_wmo, bmin_w, bmax_w))
         if not modf_entries:
-            # Outdoor / terrain-only encounter: extract ADT heightmap mesh (MCNK/MCVT) within 95m
-            adt_p = _resolve_asset_path(f"world/maps/{map_dir}/{map_dir}_{tx}_{ty}.adt", exp_hint)
-            if not adt_p:
-                return {"ok": False, "reason": f"Sin WMO ni terreno en tile {map_dir}_{tx}_{ty}.adt"}
-            adt_buf = open(adt_p, "rb").read()
-            t_verts = []
-            t_edges = []
-            R2 = 145.0 * 145.0
-            for cc, data in _iter_chunks(adt_buf):
-                if cc == "MCNK" and len(data) > 128:
-                    # MCNK header: indexX at 0x04, indexY at 0x08, pos at 0x68 (3 floats: X_adt, Y_adt, Z_adt)
-                    m_pos = struct.unpack_from("<3f", data, 0x68)
-                    # Convert MCNK base pos to server world coords
-                    cx0 = 17066.6666 - m_pos[2]
-                    cy0 = 17066.6666 - m_pos[0]
-                    cz0 = m_pos[1]
-                    if (cx0 - wx) ** 2 + (cy0 - wy) ** 2 > (140.0 ** 2):
-                        continue
-                    for scc, sdata in _iter_chunks(data[128:]):
-                        if scc == "MCVT" and len(sdata) >= 145 * 4:
-                            heights = struct.unpack_from("<145f", sdata, 0)
-                            # Outer 9x9 grid vertices (indices in 145-array: row r has 9 outer + 8 inner = 17 per pair)
-                            unit = 533.3333333 / 16.0 / 8.0
-                            grid_idx = {}
-                            for r in range(9):
-                                for c in range(9):
-                                    h = heights[r * 17 + c]
-                                    vx = round(cx0 - r * unit, 2)
-                                    vy = round(cy0 - c * unit, 2)
-                                    vz = round(cz0 + h, 2)
-                                    if (vx - wx) ** 2 + (vy - wy) ** 2 <= R2:
-                                        grid_idx[(r, c)] = len(t_verts)
-                                        t_verts.append((vx, vy, vz))
-                            for r in range(9):
-                                for c in range(9):
-                                    if (r, c) in grid_idx and (r + 1, c) in grid_idx:
-                                        t_edges.append([grid_idx[(r, c)], grid_idx[(r + 1, c)]])
-                                    if (r, c) in grid_idx and (r, c + 1) in grid_idx:
-                                        t_edges.append([grid_idx[(r, c)], grid_idx[(r, c + 1)]])
-            if t_verts:
-                res = {"ok": True, "wmo": f"{map_dir}_{tx}_{ty}.adt (Terreno)", "groups": [], "verts": t_verts, "edges": t_edges[:7000]}
-                _ROOM_CACHE[key] = res
-                return res
-            return {"ok": False, "reason": f"Sin WMO ni terreno en tile {map_dir}_{tx}_{ty}.adt"}
+            res_adt = _load_adt_outdoor_mesh(map_dir, wx, wy, wz, exp_hint)
+            _ROOM_CACHE[key] = res_adt
+            return res_adt
         # Pick the MODF WMO whose world bounding box contains (wx, wy, wz)
         chosen = None
         for entry_m in modf_entries:
@@ -207,11 +250,13 @@ def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: s
             # Convert MODF bounds (Z_up=Y, X=17066.666-Z, Y=17066.666-X)
             wx0, wx1 = 17066.6666 - bmax_w[2], 17066.6666 - bmin_w[2]
             wy0, wy1 = 17066.6666 - bmax_w[0], 17066.6666 - bmin_w[0]
-            if (wx0 - 25.0 <= wx <= wx1 + 25.0) and (wy0 - 25.0 <= wy <= wy1 + 25.0):
+            if (wx0 - 35.0 <= wx <= wx1 + 35.0) and (wy0 - 35.0 <= wy <= wy1 + 35.0) and (bmin_w[1] - 35.0 <= wz <= bmax_w[1] + 35.0):
                 chosen = (pos3, rot3, cand_wmo)
                 break
         if not chosen:
-            chosen = (modf_entries[0][0], modf_entries[0][1], modf_entries[0][2])
+            res_adt = _load_adt_outdoor_mesh(map_dir, wx, wy, wz, exp_hint)
+            _ROOM_CACHE[key] = res_adt
+            return res_adt
         pos3, rot3, wmo_rel = chosen
     else:
         pos3, rot3 = modf_entries[0]
@@ -325,6 +370,10 @@ def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: s
                             seen_e.add(ek)
                             edges.append([a, b])
 
+    if not verts_world:
+        res_adt = _load_adt_outdoor_mesh(map_dir, wx, wy, wz, exp_hint)
+        _ROOM_CACHE[key] = res_adt
+        return res_adt
     batches_out = [{"tex": k[0], "blend": k[1], "tris": v} for k, v in batches_by_tex.items() if v]
     step_e = max(1, len(edges) // 18000)
     res = {

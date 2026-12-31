@@ -587,6 +587,9 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
     import math
     movers = {}
     pkts_scanned = 0
+    current_map_id = None
+    first_map_id = None
+    wp_map_re = re.compile(r"\bMap(?:\s*ID)?\s*:\s*(\d+)", re.IGNORECASE)
     pos_re = re.compile(r"\bPosition:\s*X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
     pt_re = re.compile(r"(?:\[\d+\]\s*)?(?:Points|Waypoints?|Spline):?[^\r\n]*?X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
     dest_re = re.compile(r"\bDestination:\s*X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
@@ -598,12 +601,36 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
         pkts_scanned += 1
         op = pkt.get("opcode") or ""
         body = pkt.get("payload") or ""
+        if "NEW_WORLD" in op or "LOGIN_VERIFY_WORLD" in op or "TRANSFER_PENDING" in op or "INIT_WORLD_STATES" in op:
+            _mmw = wp_map_re.search(body)
+            if _mmw:
+                current_map_id = int(_mmw.group(1))
+                if first_map_id is None:
+                    first_map_id = current_map_id
+            continue
+        if "UPDATE_OBJECT" in op:
+            _muo = re.search(r"^\s*Map\s*:\s*(\d+)", body, re.MULTILINE)
+            if _muo:
+                current_map_id = int(_muo.group(1))
+                if first_map_id is None:
+                    first_map_id = current_map_id
         if "MONSTER_MOVE" not in op and "SPLINE" not in op and "UPDATE_OBJECT" not in op:
             continue
         if "MSG_MOVE_" in body or ("Type: Player" in body and "UPDATE_OBJECT" not in op):
             continue
+        if "UPDATE_OBJECT" in op:
+            _mu_pre = wp_map_re.search(body)
+            if _mu_pre:
+                current_map_id = int(_mu_pre.group(1))
+                if first_map_id is None:
+                    first_map_id = current_map_id
         blocks = block_split_re.split(body) if "UPDATE_OBJECT" in op else [body]
         for blk in blocks:
+            if "UPDATE_OBJECT" in op:
+                _mbm = wp_map_re.search(blk)
+                if _mbm:
+                    current_map_id = int(_mbm.group(1))
+                    if first_map_id is None: first_map_id = current_map_id
             if "Points:" not in blk and "Destination:" not in blk and "MONSTER_MOVE" not in op and "SPLINE" not in op:
                 continue
             m_g = guid_re.search(blk)
@@ -627,7 +654,9 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
                 if m_dest: ordered_pts.append(m_dest.groups())
             if not ordered_pts: continue
             label = f"Entry {entry} ({guid[-10:]})" if entry else guid
-            rec = movers.setdefault(guid, {"key": label, "entry": entry, "guid": guid, "points": [], "closed": False})
+            rec = movers.setdefault(guid, {"key": label, "entry": entry, "guid": guid, "map_id": current_map_id, "points": [], "closed": False})
+            if current_map_id is not None:
+                rec["map_id"] = current_map_id
             if rec["closed"]: continue
             for xs, ys, zs in ordered_pts:
                 x, y, z = round(float(xs), 3), round(float(ys), 3), round(float(zs), 3)
@@ -646,9 +675,45 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
         pts = rec["points"]
         if len(pts) < 2: continue
         dist = sum(math.sqrt((pts[i]["x"]-pts[i-1]["x"])**2 + (pts[i]["y"]-pts[i-1]["y"])**2 + (pts[i]["z"]-pts[i-1]["z"])**2) for i in range(1, len(pts)))
-        result.append({"key": rec["key"], "entry": rec["entry"], "guid": rec["guid"], "count": len(pts), "distance": round(dist, 2), "points": pts[:1000]})
+        result.append({"key": rec["key"], "entry": rec["entry"], "guid": rec["guid"], "map_id": rec.get("map_id"), "count": len(pts), "distance": round(dist, 2), "points": pts})
     result.sort(key=lambda r: r["count"], reverse=True)
-    return {"file_id": file_id, "pkts_scanned": pkts_scanned, "movers": result[:100]}
+    wp_map_id = first_map_id
+    wp_exp = "V3"
+    _wconn = None
+    try:
+        _wconn = get_db()
+        _sf_r = _wconn.execute("SELECT expansion, filename FROM sniff_files WHERE id = ?", (int(file_id),)).fetchone()
+        if _sf_r:
+            wp_exp = expansion_code(_sf_r["expansion"], _sf_r["filename"])
+        _eids = [int(r["entry"]) for r in result[:100] if r.get("entry")]
+        _disp_map = {}
+        if _eids:
+            _ph = ",".join("?" * len(_eids))
+            for _dr in _wconn.execute(f"SELECT entry, display_id FROM entity_displays WHERE entry IN ({_ph})", _eids).fetchall():
+                if _dr["display_id"]:
+                    _disp_map[int(_dr["entry"])] = int(_dr["display_id"])
+        from wowee_npc_portrait import find_display_id_from_wcrt, find_display_id_by_name
+        _hint_wp = "classic" if wp_exp == "V1" else ("tbc" if wp_exp == "V2" else "wotlk")
+        for _mv in result[:100]:
+            if _mv.get("map_id") is None:
+                _mv["map_id"] = wp_map_id
+            elif wp_map_id is None:
+                wp_map_id = _mv["map_id"]
+            _eid_m = int(_mv.get("entry") or 0)
+            if _eid_m <= 0:
+                _mv["display_id"] = 0
+                continue
+            _did_m = _disp_map.get(_eid_m, 0) or find_display_id_from_wcrt(_eid_m, _hint_wp)
+            if not _did_m:
+                _nm_m = re.sub(r"^\[\d+\]\s*", "", _mv.get("key") or "")
+                _did_m = find_display_id_by_name(_nm_m, _hint_wp)
+            _mv["display_id"] = int(_did_m or 0)
+    except Exception:
+        pass
+    finally:
+        if _wconn:
+            _wconn.close()
+    return {"file_id": file_id, "map_id": wp_map_id, "expansion": wp_exp, "pkts_scanned": pkts_scanned, "movers": result[:100]}
 
 @router.get("/api/capture-gossip")
 def get_capture_gossip(file_id: int = Query(..., gt=0)):
