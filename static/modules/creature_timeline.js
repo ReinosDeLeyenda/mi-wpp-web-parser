@@ -57,7 +57,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
           </select>
           <button type="button" id="ct-3d-btn" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#f85149;color:#ff7b72;font-weight:bold;">3D View</button>
           <button type="button" id="ct-copy-btn" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#58a6ff;color:#58a6ff;">Copiar Resumen</button>
-          <button type="button" id="ct-main-dbg-btn" class="secondary" style="padding:4px 10px;font-size:12px;border-color:#f0883e;color:#f0883e;">Debug</button>
+          
           <button type="button" id="ct-close-btn" class="secondary" style="padding:4px 10px;font-size:12px;">Cerrar</button>
         </div>
       </div>
@@ -80,14 +80,20 @@ async function openCreatureTimelineModal(presetEntry = null) {
               <button type="button" id="ct-3d-play" class="secondary" style="padding:2px 8px;font-size:11px;">Play</button>
               <input type="range" id="ct-3d-slider" min="0" max="100" step="any" value="100" style="flex:1;">
               <span id="ct-3d-time" style="font-family:monospace;color:#8b949e;min-width:65px;text-align:right;">100%</span>
-              <span style="color:#ff7b72;">  Boss</span>
-              <span style="color:#e3b341;">  Adds</span>
-              <span style="color:#3fb950;">  Players</span>
-              <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-names" checked> Nombres</label>
+              <div style="position:relative;display:inline-block;">
+                <button type="button" id="ct-3d-layers-btn" class="secondary" style="padding:2px 8px;font-size:11px;">Capas &#9662;</button>
+                <div id="ct-3d-layers-menu" style="display:none;position:absolute;bottom:28px;right:0;min-width:155px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 10px;box-shadow:0 8px 24px rgba(0,0,0,0.75);z-index:20;flex-direction:column;gap:6px;font-size:12px;">
+                  <label style="display:flex;align-items:center;gap:6px;color:#ff7b72;cursor:pointer;"><input type="checkbox" id="ct-3d-boss" checked> Boss</label>
+                  <label style="display:flex;align-items:center;gap:6px;color:#e3b341;cursor:pointer;"><input type="checkbox" id="ct-3d-adds" checked> Adds</label>
+                  <label style="display:flex;align-items:center;gap:6px;color:#3fb950;cursor:pointer;"><input type="checkbox" id="ct-3d-players" checked> Players</label>
+                  <div style="height:1px;background:#21262d;margin:2px 0;"></div>
+                  <label style="display:flex;align-items:center;gap:6px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-names" checked> Nombres</label>
+                  <label style="display:flex;align-items:center;gap:6px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-wmo" checked> Sala WMO</label>
+                  <label style="display:flex;align-items:center;gap:6px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-npcs" checked> NPCs 3D</label>
+                  <label style="display:flex;align-items:center;gap:6px;color:#f0883e;cursor:pointer;"><input type="checkbox" id="ct-3d-dbg"> Debug</label>
+                </div>
+              </div>
               <button type="button" id="ct-3d-reset" class="secondary" style="padding:2px 8px;font-size:11px;" title="WASD: Mover | Q/E: Bajar/Subir | Click Izq: Rotar | Click Der: Desplazar | Rueda: Zoom">Centrar (WASD/QE)</button>
-              <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-wmo" checked>Sala WMO</label>
-              <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-npcs" checked>NPCs 3D</label>
-              <label style="display:inline-flex;align-items:center;gap:4px;color:#f0883e;cursor:pointer;"><input type="checkbox" id="ct-3d-dbg">Debug</label>
             </div>
           </div>
         </div>
@@ -110,7 +116,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
     modal.querySelector('#ct-close-btn').onclick = () => { modal.style.display = 'none'; };
     const npcSel = modal.querySelector('#ct-npc-sel'), filterInp = modal.querySelector('#ct-npc-filter'), goBtn = modal.querySelector('#ct-go-btn');
     const catSel = modal.querySelector('#ct-cat-sel'), leftCatSel = modal.querySelector('#ct-left-cat-sel'), leftListEl = modal.querySelector('#ct-left-list'), rightTlEl = modal.querySelector('#ct-right-timeline'), fightPosLbl = modal.querySelector('#ct-fight-pos-lbl'), fightProgFill = modal.querySelector('#ct-fight-prog-fill'), vertTrack = modal.querySelector('#ct-vert-track'), vertThumb = modal.querySelector('#ct-vert-thumb');
-    const mainDbgBtn = modal.querySelector('#ct-main-dbg-btn'), mainDbgPanel = modal.querySelector('#ct-main-dbg-panel'), mainDbgPre = modal.querySelector('#ct-main-dbg-pre'), mainDbgCopy = modal.querySelector('#ct-main-dbg-copy'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), glCvs3d = modal.querySelector('#ct-3d-gl'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names'), reset3dBtn = modal.querySelector('#ct-3d-reset'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), npcs3dChk = modal.querySelector('#ct-3d-npcs'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
+    const mainDbgBtn = modal.querySelector('#ct-main-dbg-btn'), mainDbgPanel = modal.querySelector('#ct-main-dbg-panel'), mainDbgPre = modal.querySelector('#ct-main-dbg-pre'), mainDbgCopy = modal.querySelector('#ct-main-dbg-copy'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), glCvs3d = modal.querySelector('#ct-3d-gl'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), layers3dBtn = modal.querySelector('#ct-3d-layers-btn'), layers3dMenu = modal.querySelector('#ct-3d-layers-menu'), boss3dChk = modal.querySelector('#ct-3d-boss'), adds3dChk = modal.querySelector('#ct-3d-adds'), players3dChk = modal.querySelector('#ct-3d-players'), names3dChk = modal.querySelector('#ct-3d-names'), reset3dBtn = modal.querySelector('#ct-3d-reset'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), npcs3dChk = modal.querySelector('#ct-3d-npcs'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
     let allNpcs = [], curEvents = [], curTracks3D = [], curMapId = null, curExp = 'V3', curWmoMesh = null, curTimeline = null, curTimelineDbg = null, curWmoDbg = null, curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.78, camPitch = 0.42, camZoom = 1.0, panX = 0, panY = 0, panZ = 0, camX = 0, camY = 0, camZ = 0, camInitKey = '';
 
     const CAT_STYLE = {
@@ -599,6 +605,8 @@ async function openCreatureTimelineModal(presetEntry = null) {
       gl.depthFunc(gl.LEQUAL);
       for (const tr of curTracks3D) {
         if ((tr.role !== 'boss' && tr.role !== 'add') || !tr.display_id) continue;
+        if (tr.role === 'boss' && boss3dChk && !boss3dChk.checked) continue;
+        if (tr.role === 'add' && adds3dChk && !adds3dChk.checked) continue;
         const vis = tr.pts.filter(p => p[0] <= cutoffT + 0.01);
         if (!vis.length) continue;
         const cur = vis[vis.length - 1];
@@ -869,6 +877,17 @@ async function openCreatureTimelineModal(presetEntry = null) {
       window.addEventListener('mousemove', (e) => { if (scrubbingVert) scrubToClientY(e.clientY); });
     }
     if (leftCatSel) leftCatSel.onchange = renderLeftCards;
+    if (layers3dBtn && layers3dMenu) {
+      layers3dBtn.onclick = (e) => {
+        e.stopPropagation();
+        layers3dMenu.style.display = (layers3dMenu.style.display === 'flex') ? 'none' : 'flex';
+      };
+      layers3dMenu.onclick = (e) => e.stopPropagation();
+      modal.addEventListener('click', () => { layers3dMenu.style.display = 'none'; });
+    }
+    if (boss3dChk) boss3dChk.onchange = drawEncounter3D;
+    if (adds3dChk) adds3dChk.onchange = drawEncounter3D;
+    if (players3dChk) players3dChk.onchange = drawEncounter3D;
     if (names3dChk) names3dChk.onchange = drawEncounter3D;
     if (wmo3dChk) wmo3dChk.onchange = drawEncounter3D;
     if (npcs3dChk) npcs3dChk.onchange = drawEncounter3D;
