@@ -900,13 +900,6 @@ def release_capture_cache(file_id: int | None = Query(None)):
     return {"ok": True, "released": file_id}
 
 
-@router.post("/api/release-capture")
-def release_capture_cache(file_id: int | None = Query(None)):
-    from parser_engine import release_on_demand_cache
-    release_on_demand_cache(file_id)
-    return {"ok": True, "released": file_id}
-
-
 def _ensure_entity_displays_table(conn):
     conn.execute("CREATE TABLE IF NOT EXISTS entity_displays (entry INTEGER PRIMARY KEY, display_id INTEGER NOT NULL)")
 
