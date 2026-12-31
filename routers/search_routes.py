@@ -1012,6 +1012,17 @@ def _fallback_map_id(fid: int):
         pass
     return None
 
+def _limit_per_category(events, limit):
+    # With a shared limit, spells would crowd every other category out of the list.
+    seen = {}
+    kept = []
+    for ev in events:
+        seen[ev["cat"]] = seen.get(ev["cat"], 0) + 1
+        if seen[ev["cat"]] <= limit:
+            kept.append(ev)
+    return kept
+
+
 @router.get("/api/capture-creature-timeline")
 def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None = Query(None)):
     from datetime import datetime
@@ -1456,7 +1467,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         "boss_anchor": boss_anchor,
         "tracks_summary": [{"role": t["role"], "label": t["label"], "pts": len(t["pts"]), "p0": t["pts"][0] if t["pts"] else None} for t in tracks_list[:15]],
     }
-    res_obj = {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "map_id": eff_map, "related": rel_list, "events": events[:650], "tracks_3d": ([t for t in tracks_list if t["role"] == "boss"] + [t for t in tracks_list if t["role"] == "add"][:20] + [t for t in tracks_list if t["role"] == "player"][:25]), "debug": dbg_info}
+    res_obj = {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "map_id": eff_map, "related": rel_list, "events": _limit_per_category(events, 650), "tracks_3d": ([t for t in tracks_list if t["role"] == "boss"] + [t for t in tracks_list if t["role"] == "add"][:20] + [t for t in tracks_list if t["role"] == "player"][:25]), "debug": dbg_info}
     if len(_CT_TIMELINE_CACHE) > 24:
         _CT_TIMELINE_CACHE.clear()
     _CT_TIMELINE_CACHE[cache_k] = res_obj

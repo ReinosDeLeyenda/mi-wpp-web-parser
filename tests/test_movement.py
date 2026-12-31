@@ -84,3 +84,10 @@ class MovementTests(fixtures.IndexFixture):
             self.move(pos(i % 2 * 10), pos(5), seconds=i)
         self.move(pos(100), pos(110), seconds=3600)
         self.assertEqual(self.boss_points(self.timeline()), [[100, 0], [110, 0]])
+
+    def test_spells_do_not_crowd_movement_out_of_the_event_list(self):
+        for _ in range(700):
+            self.add("SMSG_SPELL_GO", f"Caster GUID: {BOSS}\nSpell ID: 69076")
+        self.move(pos(0), pos(10))
+        cats = [e["cat"] for e in self.timeline()["events"]]
+        self.assertEqual((cats.count("spell"), cats.count("move")), (650, 1))
