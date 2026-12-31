@@ -1160,6 +1160,18 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     involved_players = set()
     first_ts = None
     boss_anchor = None
+    ct_display_ids = {}
+    _ct_dconn = None
+    try:
+        _ct_dconn = get_db()
+        _ensure_entity_displays_table(_ct_dconn)
+        for _dr in _ct_dconn.execute("SELECT entry, display_id FROM entity_displays").fetchall():
+            ct_display_ids[int(_dr["entry"])] = int(_dr["display_id"])
+    except Exception:
+        pass
+    finally:
+        if _ct_dconn:
+            _ct_dconn.close()
     boss_map_id = None
     current_map_id = None
     pkts_scanned = 0
@@ -1183,7 +1195,9 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
                 return
         tr = tracks_3d.get(t_key)
         if tr is None:
-            tr = {"label": label, "role": role, "pts": []}
+            _m_eid = re.match(r"^\[(\d+)\]", label or "")
+            _did_tr = ct_display_ids.get(int(_m_eid.group(1)), 0) if _m_eid else (ct_display_ids.get(target_e, 0) if role == "boss" else 0)
+            tr = {"label": label, "role": role, "display_id": _did_tr, "pts": []}
             tracks_3d[t_key] = tr
         pts = tr["pts"]
         if pts and abs(pts[-1][1] - x) < 0.25 and abs(pts[-1][2] - y) < 0.25 and abs(pts[-1][3] - z) < 0.25:
@@ -1303,6 +1317,13 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         if is_update:
             sub_blocks = obj_split_re.split(body) if "[0]" in body else [body]
             for blk in sub_blocks:
+                if "UNIT_FIELD_DISPLAYID" in blk:
+                    _md = re.search(r"UNIT_FIELD_DISPLAYID\s*:\s*(\d+)", blk)
+                    _me = re.search(r"\bEntry\s*:\s*(\d+)", blk)
+                    _mg = guid_pair_re.search(blk)
+                    _eid_u = int(_me.group(1)) if _me else (int(_mg.group(2)) if (_mg and _mg.group(2)) else (guid_to_entry.get(_mg.group(1), 0) if _mg else 0))
+                    if _md and _eid_u > 0 and int(_md.group(1)) > 0:
+                        ct_display_ids[_eid_u] = int(_md.group(1))
                 if not blk.strip():
                     continue
                 m_gp = guid_pair_re.search(blk)
@@ -1488,6 +1509,35 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
                 v["pts"] = scoped
     for v in tracks_3d.values():
         v["pts"] = v["pts"][-450:]
+    for _tr_v in tracks_3d.values():
+        if not _tr_v.get("display_id"):
+            _m_eid2 = re.match(r"^\[(\d+)\]", _tr_v.get("label") or "")
+            if _m_eid2:
+                _tr_v["display_id"] = ct_display_ids.get(int(_m_eid2.group(1)), 0)
+            elif _tr_v.get("role") == "boss":
+                _tr_v["display_id"] = ct_display_ids.get(target_e, 0)
+        if not _tr_v.get("display_id") and _tr_v.get("role") in ("boss", "add"):
+            try:
+                from wowee_npc_portrait import find_display_id_by_name
+                _clean_nm = re.sub(r"^\[\d+\]\s*", "", _tr_v.get("label") or "")
+                _hint_e = "classic" if exp == "V1" else ("tbc" if exp == "V2" else "wotlk")
+                _by_nm = find_display_id_by_name(_clean_nm, _hint_e)
+                if _by_nm > 0:
+                    _tr_v["display_id"] = _by_nm
+            except Exception:
+                pass
+    if ct_display_ids:
+        _w_ctconn = None
+        try:
+            _w_ctconn = get_db()
+            _ensure_entity_displays_table(_w_ctconn)
+            _w_ctconn.executemany("INSERT OR REPLACE INTO entity_displays (entry, display_id) VALUES (?, ?)", list(ct_display_ids.items()))
+            _w_ctconn.commit()
+        except Exception:
+            pass
+        finally:
+            if _w_ctconn:
+                _w_ctconn.close()
     tracks_list = sorted(
         [v for v in tracks_3d.values() if len(v["pts"]) >= 1],
         key=lambda t: 0 if t["role"] == "boss" else (1 if t["role"] == "add" else 2)
@@ -1573,3 +1623,11 @@ def api_wmo_texture(path: str = Query(...), expansion: str = Query("V3")):
 def api_db_status():
     from database import DB_OPTIMIZATION_STATE
     return DB_OPTIMIZATION_STATE
+
+
+@router.get("/api/wowee-npc-mesh")
+def api_wowee_npc_mesh(display_id: int = Query(...), expansion: str = Query("V3")):
+    from wowee_npc_portrait import get_npc_m2_mesh
+    exp_u = (expansion or "V3").upper()
+    hint = "classic" if exp_u == "V1" else ("tbc" if exp_u == "V2" else "wotlk")
+    return get_npc_m2_mesh(int(display_id), hint)

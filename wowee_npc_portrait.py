@@ -160,10 +160,11 @@ def _parse_m2_and_skin(m2_path: str, skin_path: str, is_char: bool = False, hair
             if sub_idx not in sub_blend:
                 sub_blend[sub_idx] = bm
     allowed_ranges = []
-    if n_sub > 0 and ofs_sub + n_sub * 32 <= len(sk):
+    sub_stride = 48 if (n_sub > 0 and ofs_sub + n_sub * 48 <= len(sk)) else 32
+    if n_sub > 0 and ofs_sub + n_sub * sub_stride <= len(sk):
         allowed_ids = {0, 1, 2, 3, hair_geo, 101, 102, 201, 202, 301, 302, 401, 402, 501, 502, 701, 702, 801, 802, 901, 902, 1301, 1302, 1501} if is_char else None
         for si in range(n_sub):
-            soff = ofs_sub + si * 32
+            soff = ofs_sub + si * sub_stride
             sub_id, _, _, _, idx_start, idx_cnt = struct.unpack_from("<6H", sk, soff)
             if sub_blend.get(si, 0) >= 2:
                 continue
@@ -285,3 +286,162 @@ def render_npc_portrait_png(display_id: int, exp_hint: str = "wotlk", size: int 
     png = out.getvalue()
     _PORTRAIT_CACHE[key] = png
     return png
+_NPC_MESH_CACHE = {}
+
+def get_npc_m2_mesh(display_id: int, exp_hint: str = "wotlk") -> dict:
+    key = (int(display_id), exp_hint)
+    if key in _NPC_MESH_CACHE:
+        return _NPC_MESH_CACHE[key]
+    info = resolve_display_assets(display_id, exp_hint)
+    if not info:
+        return {"ok": False}
+    disp_scale = 1.0
+    cdi = _load_dbc("CreatureDisplayInfo", exp_hint)
+    if cdi:
+        rec_cnt, _, rec_sz, recs, _ = cdi
+        for i in range(rec_cnt):
+            off = i * rec_sz
+            if off + 20 <= len(recs) and struct.unpack_from("<I", recs, off)[0] == int(display_id):
+                sc = struct.unpack_from("<f", recs, off + 16)[0]
+                if 0.1 <= sc <= 15.0:
+                    disp_scale = round(sc, 3)
+                break
+    m2_abs = _resolve_asset_path(info["m2"], exp_hint)
+    skin_abs = _resolve_asset_path(info["skin"], exp_hint) if info["skin"] else None
+    if not m2_abs or not os.path.isfile(m2_abs):
+        return {"ok": False}
+    m2_low = (info.get("m2") or "").lower()
+    if any(k in m2_low for k in ("spell", "trigger", "invisible", "fx", "beam", "aura", "flame", "fire", "cloud", "smoke", "dummy", "target")):
+        return {"ok": False}
+    is_char = bool(info.get("ext_id"))
+    verts, tris = _parse_m2_and_skin(m2_abs, skin_abs, is_char=is_char, hair_geo=info.get("hair_geo", 1))
+    if not verts or not tris:
+        return {"ok": False}
+    xs = [v[0] for v in verts]; ys = [v[1] for v in verts]; zs = [v[2] for v in verts]
+    dx, dy, dz = (max(xs) - min(xs)), (max(ys) - min(ys)), (max(zs) - min(zs))
+    if dx < 0.25 or dy < 0.25 or dz < 0.25:
+        return {"ok": False}
+    if dz * disp_scale > 11.5:
+        disp_scale = round(11.5 / max(0.5, dz), 3)
+
+    # Parse multi-texture batches (solid armor + additive glow textures like BoneGuardGlow.blp)
+    batches = []
+    try:
+        m2 = open(m2_abs, "rb").read()
+        sk_use = skin_abs if (skin_abs and os.path.isfile(skin_abs)) else (m2_abs[:-3] + "01.skin")
+        sk = open(sk_use, "rb").read() if os.path.isfile(sk_use) else b""
+        if len(m2) >= 0x90 and m2[:4] == b"MD20" and len(sk) >= 44 and sk[:4] == b"SKIN":
+            n_tex, ofs_tex = struct.unpack_from("<2I", m2, 0x50)
+            n_rf, ofs_rf = struct.unpack_from("<2I", m2, 0x6C)
+            n_tl, ofs_tl = struct.unpack_from("<2I", m2, 0x84)
+            tex_paths = []
+            for ti in range(n_tex):
+                if ofs_tex + (ti + 1) * 16 > len(m2):
+                    break
+                ttype, _, slen, sofs = struct.unpack_from("<4I", m2, ofs_tex + ti * 16)
+                if ttype == 0 and slen > 0 and sofs + slen <= len(m2):
+                    tp = m2[sofs:sofs + slen].rstrip(b"\x00").decode("latin1", errors="ignore").replace("\\", "/")
+                    tex_paths.append(tp)
+                else:
+                    tex_paths.append(info.get("tex") or "")
+            bmodes = []
+            for ri in range(n_rf):
+                if ofs_rf + (ri + 1) * 4 <= len(m2):
+                    _, bm = struct.unpack_from("<2H", m2, ofs_rf + ri * 4)
+                    bmodes.append(bm)
+            tlookup = struct.unpack_from(f"<{n_tl}H", m2, ofs_tl) if (n_tl > 0 and ofs_tl + n_tl * 2 <= len(m2)) else ()
+            n_idx, ofs_idx, n_tri, ofs_tri, _, _, n_sub, ofs_sub, n_texu, ofs_texu = struct.unpack_from("<10I", sk, 4)
+            idx_arr = struct.unpack_from(f"<{n_idx}H", sk, ofs_idx)
+            tri_raw = struct.unpack_from(f"<{n_tri}H", sk, ofs_tri)
+            sub_stride = 48 if (n_sub > 0 and ofs_sub + n_sub * 48 <= len(sk)) else 32
+            subs = []
+            for si in range(n_sub):
+                sub_id, _, _, _, i_st, i_cnt = struct.unpack_from("<6H", sk, ofs_sub + si * sub_stride)
+                subs.append((sub_id, i_st, i_cnt))
+            allowed_ids = {0, 1, 2, 3, info.get("hair_geo", 1), 101, 102, 201, 202, 301, 302, 401, 402, 501, 502, 701, 702, 801, 802, 901, 902, 1301, 1302, 1501} if is_char else None
+            for bi in range(n_texu):
+                if ofs_texu + (bi + 1) * 24 > len(sk):
+                    break
+                _, _, sub_i, _, rf_i, _, _, tc_i = struct.unpack_from("<8H", sk, ofs_texu + bi * 24)
+                if sub_i >= len(subs):
+                    continue
+                sub_id, i_st, i_cnt = subs[sub_i]
+                if is_char and sub_id not in allowed_ids:
+                    continue
+                bm = bmodes[rf_i] if rf_i < len(bmodes) else 0
+                t_idx = tlookup[tc_i] if tc_i < len(tlookup) else 0
+                t_rel = tex_paths[t_idx] if t_idx < len(tex_paths) else (info.get("tex") or "")
+                t_low = t_rel.lower()
+                if any(s in t_low for s in ("smoke", "ring_", "blank4")):
+                    continue
+                b_tris = []
+                for k in range(i_st, min(i_st + i_cnt - 2, n_tri - 2), 3):
+                    l0, l1, l2 = tri_raw[k], tri_raw[k + 1], tri_raw[k + 2]
+                    if l0 < n_idx and l1 < n_idx and l2 < n_idx:
+                        v0, v1, v2 = idx_arr[l0], idx_arr[l1], idx_arr[l2]
+                        if v0 < len(verts) and v1 < len(verts) and v2 < len(verts):
+                            b_tris.extend((v0, v1, v2))
+                if b_tris:
+                    batches.append({"tex": t_rel, "blend": bm, "tris": b_tris})
+    except Exception:
+        batches = []
+
+    v_out = [[round(v[0], 3), round(v[1], 3), round(v[2], 3)] for v in verts]
+    n_out = [[round(v[3], 3), round(v[4], 3), round(v[5], 3)] for v in verts]
+    u_out = [[round(v[6], 4), round(v[7], 4)] for v in verts]
+    t_flat = []
+    for (a, b, c) in tris:
+        t_flat.extend((a, b, c))
+    if not batches:
+        batches = [{"tex": info.get("tex") or "", "blend": 0, "tris": t_flat}]
+    res = {
+        "ok": True,
+        "display_id": int(display_id),
+        "scale": disp_scale,
+        "tex": info.get("tex") or "",
+        "verts": v_out,
+        "normals": n_out,
+        "uvs": u_out,
+        "tris": t_flat,
+        "batches": batches,
+    }
+    _NPC_MESH_CACHE[key] = res
+    return res
+
+_NAME_TO_DISPLAY_CACHE = {}
+
+def find_display_id_by_name(npc_name: str, exp_hint: str = "wotlk") -> int:
+    clean = re.sub(r"[^a-z0-9]", "", (npc_name or "").lower())
+    if len(clean) < 4:
+        return 0
+    key = (clean, exp_hint)
+    if key in _NAME_TO_DISPLAY_CACHE:
+        return _NAME_TO_DISPLAY_CACHE[key]
+    cmd = _load_dbc("CreatureModelData", exp_hint)
+    cdi = _load_dbc("CreatureDisplayInfo", exp_hint)
+    if not cmd or not cdi:
+        return 0
+    rec_cnt_m, _, rec_sz_m, recs_m, sblk_m = cmd
+    matched_model_ids = set()
+    for i in range(rec_cnt_m):
+        off = i * rec_sz_m
+        if off + 12 > len(recs_m):
+            break
+        mid, _, m_ofs = struct.unpack_from("<III", recs_m, off)
+        m_path = _dbc_str(sblk_m, m_ofs)
+        stem = re.sub(r"[^a-z0-9]", "", os.path.splitext(os.path.basename(m_path))[0].lower())
+        if stem and (clean == stem or (len(stem) >= 6 and (clean in stem or stem in clean))):
+            matched_model_ids.add(mid)
+    found_did = 0
+    if matched_model_ids:
+        rec_cnt_d, _, rec_sz_d, recs_d, _ = cdi
+        for i in range(rec_cnt_d):
+            off = i * rec_sz_d
+            if off + 8 > len(recs_d):
+                break
+            did, mid = struct.unpack_from("<II", recs_d, off)
+            if mid in matched_model_ids:
+                found_did = did
+                break
+    _NAME_TO_DISPLAY_CACHE[key] = found_did
+    return found_did

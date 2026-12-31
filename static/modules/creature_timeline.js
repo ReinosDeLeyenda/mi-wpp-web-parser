@@ -86,6 +86,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
               <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-names" checked> Nombres</label>
               <button type="button" id="ct-3d-reset" class="secondary" style="padding:2px 8px;font-size:11px;" title="WASD: Mover | Q/E: Bajar/Subir | Click Izq: Rotar | Click Der: Desplazar | Rueda: Zoom">Centrar (WASD/QE)</button>
               <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-wmo" checked>Sala WMO</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-npcs" checked>NPCs 3D</label>
               <label style="display:inline-flex;align-items:center;gap:4px;color:#f0883e;cursor:pointer;"><input type="checkbox" id="ct-3d-dbg">Debug</label>
             </div>
           </div>
@@ -109,7 +110,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
     modal.querySelector('#ct-close-btn').onclick = () => { modal.style.display = 'none'; };
     const npcSel = modal.querySelector('#ct-npc-sel'), filterInp = modal.querySelector('#ct-npc-filter'), goBtn = modal.querySelector('#ct-go-btn');
     const catSel = modal.querySelector('#ct-cat-sel'), leftCatSel = modal.querySelector('#ct-left-cat-sel'), leftListEl = modal.querySelector('#ct-left-list'), rightTlEl = modal.querySelector('#ct-right-timeline'), fightPosLbl = modal.querySelector('#ct-fight-pos-lbl'), fightProgFill = modal.querySelector('#ct-fight-prog-fill'), vertTrack = modal.querySelector('#ct-vert-track'), vertThumb = modal.querySelector('#ct-vert-thumb');
-    const mainDbgBtn = modal.querySelector('#ct-main-dbg-btn'), mainDbgPanel = modal.querySelector('#ct-main-dbg-panel'), mainDbgPre = modal.querySelector('#ct-main-dbg-pre'), mainDbgCopy = modal.querySelector('#ct-main-dbg-copy'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), glCvs3d = modal.querySelector('#ct-3d-gl'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names'), reset3dBtn = modal.querySelector('#ct-3d-reset'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
+    const mainDbgBtn = modal.querySelector('#ct-main-dbg-btn'), mainDbgPanel = modal.querySelector('#ct-main-dbg-panel'), mainDbgPre = modal.querySelector('#ct-main-dbg-pre'), mainDbgCopy = modal.querySelector('#ct-main-dbg-copy'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), glCvs3d = modal.querySelector('#ct-3d-gl'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names'), reset3dBtn = modal.querySelector('#ct-3d-reset'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), npcs3dChk = modal.querySelector('#ct-3d-npcs'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
     let allNpcs = [], curEvents = [], curTracks3D = [], curMapId = null, curExp = 'V3', curWmoMesh = null, curTimeline = null, curTimelineDbg = null, curWmoDbg = null, curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.78, camPitch = 0.42, camZoom = 1.0, panX = 0, panY = 0, panZ = 0, camX = 0, camY = 0, camZ = 0, camInitKey = '';
 
     const CAT_STYLE = {
@@ -377,6 +378,9 @@ async function openCreatureTimelineModal(presetEntry = null) {
         attribute vec3 aNorm;
         attribute vec2 aUv;
         uniform vec3 uCamPos;
+        uniform vec3 uModelPos;
+        uniform float uModelYaw;
+        uniform float uModelScale;
         uniform float uYaw;
         uniform float uPitch;
         uniform float uFov;
@@ -384,7 +388,10 @@ async function openCreatureTimelineModal(presetEntry = null) {
         varying vec2 vUv;
         varying float vShade;
         void main() {
-          vec3 d = aPos - uCamPos;
+          float mcy = cos(uModelYaw), msy = sin(uModelYaw);
+          vec3 mScaled = aPos * uModelScale;
+          vec3 mWorld = vec3(mScaled.x * mcy - mScaled.y * msy, mScaled.x * msy + mScaled.y * mcy, mScaled.z) + uModelPos;
+          vec3 d = mWorld - uCamPos;
           float cy = cos(uYaw), sy = sin(uYaw);
           float cp = cos(uPitch), sp = sin(uPitch);
           float right = d.x * sy - d.y * cy;
@@ -397,7 +404,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
           gl_Position = vec4((right * uFov) / uAspectRatio, up * uFov, zNdc, depth);
           vUv = aUv;
           vec3 lightDir = normalize(vec3(0.45, 0.35, 0.82));
-          vShade = clamp(0.52 + 0.48 * max(dot(normalize(aNorm), lightDir), 0.15), 0.38, 1.18);
+          vShade = clamp(0.68 + 0.42 * max(dot(normalize(aNorm), lightDir), 0.2), 0.55, 1.25);
         }
       `;
       const fsSrc = `
@@ -451,6 +458,10 @@ async function openCreatureTimelineModal(presetEntry = null) {
         aNorm: gl.getAttribLocation(prog, 'aNorm'),
         aUv: gl.getAttribLocation(prog, 'aUv'),
         uCamPos: gl.getUniformLocation(prog, 'uCamPos'),
+        uModelPos: gl.getUniformLocation(prog, 'uModelPos'),
+        uModelYaw: gl.getUniformLocation(prog, 'uModelYaw'),
+        uModelScale: gl.getUniformLocation(prog, 'uModelScale'),
+        npcMeshCache: {},
         uYaw: gl.getUniformLocation(prog, 'uYaw'),
         uPitch: gl.getUniformLocation(prog, 'uPitch'),
         uFov: gl.getUniformLocation(prog, 'uFov'),
@@ -511,6 +522,9 @@ async function openCreatureTimelineModal(presetEntry = null) {
       gl.bindBuffer(gl.ARRAY_BUFFER, st.vboNorm); gl.enableVertexAttribArray(st.aNorm); gl.vertexAttribPointer(st.aNorm, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, st.vboUv); gl.enableVertexAttribArray(st.aUv); gl.vertexAttribPointer(st.aUv, 2, gl.FLOAT, false, 0, 0);
       gl.uniform3f(st.uCamPos, camX, camY, camZ);
+      gl.uniform3f(st.uModelPos, 0.0, 0.0, 0.0);
+      gl.uniform1f(st.uModelYaw, 0.0);
+      gl.uniform1f(st.uModelScale, 1.0);
       gl.uniform1f(st.uYaw, camYaw);
       gl.uniform1f(st.uPitch, camPitch);
       gl.uniform1f(st.uFov, 1.35 * camZoom);
@@ -530,6 +544,104 @@ async function openCreatureTimelineModal(presetEntry = null) {
         gl.drawElements(gl.TRIANGLES, gb.count, gl.UNSIGNED_INT, 0);
       }
       return true;
+    }
+
+
+    function getNpcGpuMesh(st, displayId) {
+      if (!displayId || displayId <= 0) return null;
+      const k = `${curExp || 'V3'}:${displayId}`;
+      if (st.npcMeshCache[k]) return st.npcMeshCache[k];
+      const entry = { ready: false };
+      st.npcMeshCache[k] = entry;
+      fetch(`/api/wowee-npc-mesh?display_id=${encodeURIComponent(displayId)}&expansion=${encodeURIComponent(curExp || 'V3')}`)
+        .then(r => r.ok ? r.json() : null)
+        .then(m => {
+          if (!m || !m.ok || !Array.isArray(m.verts) || !m.tris || !m.tris.length) return;
+          const gl = st.gl;
+          const nV = m.verts.length;
+          const posArr = new Float32Array(nV * 3);
+          const normArr = new Float32Array(nV * 3);
+          const uvArr = new Float32Array(nV * 2);
+          const lb = String.fromCharCode(91), rb = String.fromCharCode(93);
+          for (let i = 0; i < nV; i++) {
+            const v = m.verts[i];
+            const n = m.normals[i] || Array.of(0, 0, 1);
+            const u = m.uvs[i] || Array.of(0, 0);
+            posArr[i * 3] = v[0]; posArr[i * 3 + 1] = v[1]; posArr[i * 3 + 2] = v[2];
+            normArr[i * 3] = n[0]; normArr[i * 3 + 1] = n[1]; normArr[i * 3 + 2] = n[2];
+            uvArr[i * 2] = u[0]; uvArr[i * 2 + 1] = u[1];
+          }
+          entry.vboPos = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, entry.vboPos); gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.STATIC_DRAW);
+          entry.vboNorm = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, entry.vboNorm); gl.bufferData(gl.ARRAY_BUFFER, normArr, gl.STATIC_DRAW);
+          entry.vboUv = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, entry.vboUv); gl.bufferData(gl.ARRAY_BUFFER, uvArr, gl.STATIC_DRAW);
+          const srcBatches = Array.isArray(m.batches) && m.batches.length ? m.batches : [{ tex: m.tex || '', blend: 0, tris: m.tris }];
+          entry.batches = srcBatches.map(b => {
+            const ibo = gl.createBuffer();
+            const idxArr = new Uint32Array(b.tris);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+            gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxArr, gl.STATIC_DRAW);
+            return { tex: b.tex || m.tex || '', blend: Number(b.blend || 0), ibo, count: idxArr.length };
+          });
+          entry.scale = Number(m.scale || 1.0);
+          entry.ready = true;
+          if (is3dOpen) requestAnimationFrame(drawEncounter3D);
+        })
+        .catch(() => {});
+      return entry;
+    }
+
+    function renderNpcsWebGL(cutoffT) {
+      const st = initWmoWebGL();
+      if (!st || (npcs3dChk && !npcs3dChk.checked)) return;
+      const gl = st.gl;
+      gl.useProgram(st.prog);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      for (const tr of curTracks3D) {
+        if ((tr.role !== 'boss' && tr.role !== 'add') || !tr.display_id) continue;
+        const vis = tr.pts.filter(p => p[0] <= cutoffT + 0.01);
+        if (!vis.length) continue;
+        const cur = vis[vis.length - 1];
+        const prev = vis.length >= 2 ? vis[vis.length - 2] : cur;
+        const dx = cur[1] - prev[1], dy = cur[2] - prev[2];
+        const facing = (Math.hypot(dx, dy) > 0.05) ? Math.atan2(dy, dx) : 0.0;
+        const mesh = getNpcGpuMesh(st, tr.display_id);
+        if (!mesh || !mesh.ready || !mesh.batches) continue;
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vboPos); gl.enableVertexAttribArray(st.aPos); gl.vertexAttribPointer(st.aPos, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vboNorm); gl.enableVertexAttribArray(st.aNorm); gl.vertexAttribPointer(st.aNorm, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vboUv); gl.enableVertexAttribArray(st.aUv); gl.vertexAttribPointer(st.aUv, 2, gl.FLOAT, false, 0, 0);
+        gl.uniform3f(st.uModelPos, cur[1], cur[2], cur[3]);
+        gl.uniform1f(st.uModelYaw, facing);
+        gl.uniform1f(st.uModelScale, mesh.scale);
+        // Pass 1: Solid / Alpha-key armor & bones; Pass 2: Additive cyan fire & glow
+        for (const passGlow of [false, true]) {
+          for (const b of mesh.batches) {
+            const isGlow = b.blend >= 2;
+            if (isGlow !== passGlow) continue;
+            if (isGlow) {
+              gl.enable(gl.BLEND);
+              gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+              gl.depthMask(false);
+            } else {
+              gl.disable(gl.BLEND);
+              gl.depthMask(true);
+            }
+            const tRec = st.getGlTex(b.tex);
+            if (tRec && tRec.ready) {
+              gl.activeTexture(gl.TEXTURE0);
+              gl.bindTexture(gl.TEXTURE_2D, tRec.tex);
+              gl.uniform1i(st.uHasTex, 1);
+            } else {
+              gl.uniform1i(st.uHasTex, 0);
+            }
+            gl.uniform1i(st.uAlphaTest, b.blend === 1 ? 1 : 0);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.ibo);
+            gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_INT, 0);
+          }
+        }
+      }
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
     }
 
     function drawEncounter3D() {
@@ -618,6 +730,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
       const frac = Number(slider3d.value || 100) / 100;
       const elapsed = durT * frac;
       const cutoffT = minT + elapsed;
+      renderNpcsWebGL(cutoffT);
       time3d.textContent = `${elapsed.toFixed(1)}s / ${durT.toFixed(1)}s`;
       const COLORS = { boss: '#ff7b72', add: '#e3b341', player: '#3fb950' };
       curTracks3D.forEach(tr => {
@@ -758,6 +871,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
     if (leftCatSel) leftCatSel.onchange = renderLeftCards;
     if (names3dChk) names3dChk.onchange = drawEncounter3D;
     if (wmo3dChk) wmo3dChk.onchange = drawEncounter3D;
+    if (npcs3dChk) npcs3dChk.onchange = drawEncounter3D;
     if (dbg3dChk) dbg3dChk.onchange = () => { update3dDebugPanel(); if (dbg3dChk.checked && !curWmoMesh) fetchWmoRoomIfNeeded(); };
     if (dbg3dCopy) dbg3dCopy.onclick = () => navigator.clipboard && navigator.clipboard.writeText(dbg3dPre.textContent || '');
     play3d.onclick = () => {

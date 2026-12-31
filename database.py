@@ -1,3 +1,4 @@
+﻿import sys
 from contextlib import closing
 from functools import lru_cache
 import sqlite3
@@ -12,13 +13,17 @@ DB_PATH = STATE_DIR / "sniffs.db"
 CONFIG_PATH = STATE_DIR / "config.json"
 DB_WRITE_LOCK = threading.Lock()
 _INDEX_MIGRATED = False
+_INDEX_RUNNING = False
 DB_OPTIMIZATION_STATE = {"running": False, "pct": 100, "step": 0, "total": 5, "label": "", "elapsed": 0.0}
 
 def _ensure_search_indexes(conn):
-    global _INDEX_MIGRATED
-    if _INDEX_MIGRATED:
+    global _INDEX_MIGRATED, _INDEX_RUNNING
+    if _INDEX_MIGRATED or _INDEX_RUNNING:
         return
-    with DB_WRITE_LOCK:
+    if not DB_WRITE_LOCK.acquire(blocking=False):
+        return
+    _INDEX_RUNNING = True
+    try:
         if _INDEX_MIGRATED:
             return
         try:
@@ -42,24 +47,30 @@ def _ensure_search_indexes(conn):
                 ]
                 total = len(steps)
                 DB_OPTIMIZATION_STATE.update({"running": True, "pct": 0, "step": 0, "total": total, "label": "Starting...", "elapsed": 0.0})
-                print("\n[DB] Optimizing database search indexes (one-time upgrade)...", flush=True)
+                sys.stderr.write("\n[DB] Optimizing database search indexes (one-time upgrade)...\n"); sys.stderr.flush()
                 for idx_i, (label, sql_stmt) in enumerate(steps, 1):
                     pct = int((idx_i - 1) * 100 / total)
                     DB_OPTIMIZATION_STATE.update({"running": True, "pct": pct, "step": idx_i, "total": total, "label": label, "elapsed": round(time.time() - t0, 1)})
                     bar = "#" * (pct // 5) + "-" * (20 - pct // 5)
-                    print(f"\r[DB] [{bar}] {pct:3d}% ({idx_i}/{total}) {label:<54}", end="", flush=True)
+                    sys.stderr.write(f"\r[DB] [{bar}] {pct:3d}% ({idx_i}/{total}) {label:<54}"); sys.stderr.flush()
                     conn.executescript(sql_stmt)
+                conn.execute("PRAGMA analysis_limit = 400;")
                 conn.execute("PRAGMA optimize;")
                 conn.commit()
                 elapsed = round(time.time() - t0, 1)
                 DB_OPTIMIZATION_STATE.update({"running": False, "pct": 100, "step": total, "total": total, "label": "Optimization complete!", "elapsed": elapsed})
-                print(f"\r[DB] [{'#' * 20}] 100% ({total}/{total}) Optimization complete in {elapsed:.1f}s!{' ' * 24}\n", flush=True)
+                sys.stderr.write(f"\r[DB] [{'#' * 20}] 100% ({total}/{total}) Optimization complete in {elapsed:.1f}s!{' ' * 24}\n"); sys.stderr.flush()
             else:
+                conn.execute("PRAGMA analysis_limit = 400;")
                 conn.execute("PRAGMA optimize;")
+                print("[DB] Search indexes verified - server ready at http://127.0.0.1:8000", file=sys.__stderr__, flush=True)
         except Exception as exc:
             DB_OPTIMIZATION_STATE.update({"running": False, "label": f"Warning: {exc}"})
-            print(f"\n[DB] Index optimization warning: {exc}", flush=True)
+            sys.stderr.write(f"\n[DB] Index optimization warning: {exc}\n"); sys.stderr.flush()
         _INDEX_MIGRATED = True
+    finally:
+        _INDEX_RUNNING = False
+        DB_WRITE_LOCK.release()
 
 def get_db():
     conn = sqlite3.connect(DB_PATH, timeout=60.0, check_same_thread=False)
