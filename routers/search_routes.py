@@ -576,6 +576,11 @@ def get_capture_summary(file_id: int):
         }
 
 
+def _in_travel_order(points):
+    # The decoder prints the endpoint before the intermediate waypoints.
+    return sorted(points, key=lambda m: "endpoint" in m.group(0).lower())
+
+
 @router.get("/api/capture-waypoints")
 def get_capture_waypoints(file_id: int = Query(..., gt=0)):
     import math
@@ -614,7 +619,7 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
             ordered_pts = []
             m_pos = pos_re.search(blk)
             if m_pos: ordered_pts.append(m_pos.groups())
-            spline_pts = pt_re.findall(blk)
+            spline_pts = [m.groups() for m in _in_travel_order(pt_re.finditer(blk))]
             if spline_pts: ordered_pts.extend(spline_pts)
             else:
                 m_dest = dest_re.search(blk)
@@ -1342,7 +1347,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             m_mover = mover_re.search(body)
             if m_mover and m_mover.group(1) not in target_guids:
                 continue
-            all_pts = list(dest_re.finditer(body)) or list(pos_re.finditer(body))
+            all_pts = _in_travel_order(dest_re.finditer(body)) or list(pos_re.finditer(body))
             if all_pts:
                 g_key = (m_mover.group(1) if m_mover else matched_guid) or f"entry_{target_e}"
                 for m_pt in all_pts:

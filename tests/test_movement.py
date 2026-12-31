@@ -71,3 +71,10 @@ class MovementTests(fixtures.IndexFixture):
         result = self.timeline()
         self.assertEqual(self.boss_points(result), [[0, 0], [10, 0]])
         self.assertEqual(len(result["events"]), 1)
+
+    def test_endpoint_comes_after_the_intermediate_waypoints(self):
+        self.move(pos(0), f"{pos(30)}\n[1] WayPoints: {pos(10, 5)}\n[2] WayPoints: {pos(20, 5)}")
+        route = [[0, 0], [10, 5], [20, 5], [30, 0]]
+        self.assertEqual(self.boss_points(self.timeline()), route)
+        [mover] = search_routes.get_capture_waypoints(self.files()["moves.txt"])["movers"]
+        self.assertEqual([[p["x"], p["y"]] for p in mover["points"]], route)
