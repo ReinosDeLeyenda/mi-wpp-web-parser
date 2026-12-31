@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException
 import re
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from static_files import CompressedText
 from pydantic import BaseModel, Field
 from functools import lru_cache
 from paths import within_root
@@ -78,7 +79,7 @@ app = FastAPI()
 os.makedirs("logos", exist_ok=True)
 os.makedirs("static", exist_ok=True)
 app.mount("/logos", StaticFiles(directory="logos"), name="logos")
-app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/static", CompressedText(StaticFiles(directory="static")), name="static")
 
 app.add_middleware(upload_routes.UploadLimits)
 app.middleware("http")(access_guard)
