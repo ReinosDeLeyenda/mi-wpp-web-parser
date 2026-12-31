@@ -207,7 +207,8 @@ def _index_packets(filename, version, packets):
             if version[0] == "all" and "Build:" in payload:
                 version = detect_expansion_and_patch(payload[:200])
             for kind, value in ENTITY_REGEX.findall(payload):
-                entities.add(f"{kind}:{value}")
+                # Searches look up identifiers without leading zeros.
+                entities.add(f"{kind}:{value.lstrip('0') or '0'}")
             if full_text:
                 conn.execute("INSERT INTO staged_packets VALUES (?, ?, ?, ?)", (*key, payload))
             total += 1
