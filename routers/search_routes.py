@@ -1074,6 +1074,9 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             npcs_list.sort(key=lambda x: (0 if x["name"] else 1, x["entry"]))
             return {"npcs": npcs_list[:250]}
 
+    hex_re = re.compile(r"0x[0-9A-Fa-f]+")
+
+    @lru_cache(maxsize=4096)
     def _parse_ts(ts_str: str):
         for fmt in ("%m/%d/%Y %H:%M:%S.%f", "%m/%d/%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
             try:
@@ -1198,7 +1201,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
                 continue
             if not is_update and "MOVE" not in op and "NAME_QUERY" not in op:
                 continue
-            if not any(g in body for g in guid_to_entry) and "Player" not in body:
+            if "Player" not in body and guid_to_entry.keys().isdisjoint(hex_re.findall(body)):
                 continue
 
         ts_sec = _parse_ts(pkt.get("timestamp") or "")
