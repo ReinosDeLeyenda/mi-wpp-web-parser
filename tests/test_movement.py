@@ -78,3 +78,9 @@ class MovementTests(fixtures.IndexFixture):
         self.assertEqual(self.boss_points(self.timeline()), route)
         [mover] = search_routes.get_capture_waypoints(self.files()["moves.txt"])["movers"]
         self.assertEqual([[p["x"], p["y"]] for p in mover["points"]], route)
+
+    def test_long_captures_keep_the_last_encounter(self):
+        for i in range(500):
+            self.move(pos(i % 2 * 10), pos(5), seconds=i)
+        self.move(pos(100), pos(110), seconds=3600)
+        self.assertEqual(self.boss_points(self.timeline()), [[100, 0], [110, 0]])

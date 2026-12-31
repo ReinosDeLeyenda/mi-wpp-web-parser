@@ -1123,8 +1123,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         pts = tr["pts"]
         if pts and abs(pts[-1][1] - x) < 0.25 and abs(pts[-1][2] - y) < 0.25 and abs(pts[-1][3] - z) < 0.25:
             return
-        if len(pts) < 450:
-            pts.append([t_sec, round(x, 2), round(y, 2), round(z, 2)])
+        pts.append([t_sec, round(x, 2), round(y, 2), round(z, 2)])
 
     def _add_related(other_eid: int, role: str):
         if other_eid <= 0 or other_eid == target_e or other_eid > 500000:
@@ -1437,6 +1436,8 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             scoped = [p for p in v["pts"] if start_t <= p[0] <= end_t + 15.0]
             if scoped:
                 v["pts"] = scoped
+    for v in tracks_3d.values():
+        v["pts"] = v["pts"][-450:]
     tracks_list = sorted(
         [v for v in tracks_3d.values() if len(v["pts"]) >= 1],
         key=lambda t: 0 if t["role"] == "boss" else (1 if t["role"] == "add" else 2)
