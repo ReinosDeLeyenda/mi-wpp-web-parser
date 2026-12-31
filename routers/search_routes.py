@@ -946,10 +946,53 @@ def _harvest_names_from_capture(file_id: int, exp: str, conn):
             )
             conn.commit()
 
+_UNKNOWN_NAMES = {}
+_UNKNOWN_NAME_TTL = 24 * 3600
+
+
+def _fetch_name(kind, entry, data_env):
+    """Return (name, quality), or None when the site has no such entry."""
+    import json
+    import urllib.error
+    import urllib.request
+    req = urllib.request.Request(
+        f"https://nether.wowhead.com/tooltip/{kind}/{entry}?dataEnv={data_env}&locale=0",
+        headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+    except urllib.error.HTTPError as err:
+        if err.code == 404:
+            return None
+        raise
+    name = (data.get("name") or "").strip()
+    quality = data.get("quality")
+    return (name, int(quality if quality is not None else 1)) if name else None
+
+
+def _fetch_names(exp, wanted, data_env):
+    """Look up (kind, entry) pairs in parallel, giving up early when the site is unreachable."""
+    from concurrent.futures import ThreadPoolExecutor
+    failures = []
+
+    def fetch(pair):
+        if len(failures) >= 3:
+            return None
+        try:
+            found = _fetch_name(*pair, data_env)
+        except Exception as err:
+            failures.append(err)
+            return None
+        if found is None:
+            _UNKNOWN_NAMES[(exp, *pair)] = monotonic() + _UNKNOWN_NAME_TTL
+        return found
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        return {pair: found for pair, found in zip(wanted, pool.map(fetch, wanted)) if found}
+
+
 @router.get("/api/resolve-names")
 def resolve_entity_names(items: str = Query(""), spells: str = Query(""), npcs: str = Query(""), quests: str = Query(""), file_id: int | None = Query(None)):
-    import urllib.request, json as _json
-    base_tip = "https://nether." + "wowhead" + ".com/tooltip/"
     env_map = {"V1": 4, "V2": 5, "V3": 8, "V4": 11, "V5": 15}
     raw_map = {"items": items.split(","), "spells": spells.split(","), "npcs": npcs.split(","), "quests": quests.split(",")}
     requests_map = {k: [int(x) for x in (raw_map.get(p) or []) if str(x).strip().isdigit() and int(x) > 0][:150] for k, p in (("item", "items"), ("spell", "spells"), ("npc", "npcs"), ("quest", "quests"))}
@@ -961,34 +1004,33 @@ def resolve_entity_names(items: str = Query(""), spells: str = Query(""), npcs: 
             r_exp = conn.execute("SELECT expansion FROM sniff_files WHERE id=?", (int(file_id),)).fetchone()
             if r_exp and r_exp["expansion"]:
                 exp = str(r_exp["expansion"]).upper()
-            try: _harvest_names_from_capture(int(file_id), exp, conn)
-            except Exception: pass
-        data_env = env_map.get(exp, 1)
-        missing = {"item": [], "spell": [], "npc": [], "quest": []}
-        for kind, ids in requests_map.items():
-            if not ids: continue
-            ph = ",".join("?" for _ in ids)
-            for r in conn.execute(f"SELECT entry, name, quality, source FROM entity_names WHERE expansion=? AND kind=? AND entry IN ({ph})", [exp, kind, *ids]).fetchall():
-                resolved[kind][str(r["entry"])] = {"name": r["name"], "quality": r["quality"], "source": r["source"]}
-            missing[kind] = [i for i in ids if str(i) not in resolved[kind]]
-        new_rows = []
-        for kind, ids in missing.items():
-            for eid in ids[:80]:
-                try:
-                    req = urllib.request.Request(f"{base_tip}{kind}/{eid}?dataEnv={data_env}&locale=0", headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
-                    with urllib.request.urlopen(req, timeout=4) as resp:
-                        data = _json.loads(resp.read().decode("utf-8", errors="ignore"))
-                    nm = (data.get("name") or "").strip()
-                    q = int(data.get("quality") if data.get("quality") is not None else 1)
-                    if nm:
-                        resolved[kind][str(eid)] = {"name": nm, "quality": q, "source": "wowhead"}
-                        new_rows.append((exp, kind, eid, nm, q))
-                except Exception:
-                    continue
-        if new_rows:
+
+        def read_known():
+            missing = []
+            for kind, ids in requests_map.items():
+                if not ids: continue
+                ph = ",".join("?" for _ in ids)
+                for r in conn.execute(f"SELECT entry, name, quality, source FROM entity_names WHERE expansion=? AND kind=? AND entry IN ({ph})", [exp, kind, *ids]).fetchall():
+                    resolved[kind][str(r["entry"])] = {"name": r["name"], "quality": r["quality"], "source": r["source"]}
+                missing.extend((kind, i) for i in dict.fromkeys(ids)
+                               if str(i) not in resolved[kind] and _UNKNOWN_NAMES.get((exp, kind, i), 0) < monotonic())
+            return missing
+
+        missing = read_known()
+        if missing and file_id:
+            try:
+                _harvest_names_from_capture(int(file_id), exp, conn)
+                missing = read_known()
+            except Exception:
+                pass
+        found = _fetch_names(exp, missing, env_map.get(exp, 1)) if missing else {}
+        for (kind, eid), (name, quality) in found.items():
+            resolved[kind][str(eid)] = {"name": name, "quality": quality, "source": "wowhead"}
+        if found:
             from database import DB_WRITE_LOCK
             with DB_WRITE_LOCK:
-                conn.executemany("INSERT OR IGNORE INTO entity_names (expansion, kind, entry, name, quality, source) VALUES (?, ?, ?, ?, ?, 'wowhead')", new_rows)
+                conn.executemany("INSERT OR IGNORE INTO entity_names (expansion, kind, entry, name, quality, source) VALUES (?, ?, ?, ?, ?, 'wowhead')",
+                                 [(exp, kind, eid, name, quality) for (kind, eid), (name, quality) in found.items()])
                 conn.commit()
     return {"expansion": exp, "names": resolved}
 
@@ -1378,56 +1420,14 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     missing_rel = [eid for eid, info in related_npcs.items() if not info.get("name")]
     if not npc_names.get(target_e) and target_e not in missing_rel:
         missing_rel.insert(0, target_e)
-    sp_map = {str(k): {"name": v} for k, v in cached_spells.items() if k in spell_ids}
-    np_map = {}
-    if missing_sp or missing_rel:
-        try:
-            res_ent = resolve_entity_names(
-                items="",
-                spells=",".join(str(x) for x in missing_sp[:120]),
-                npcs=",".join(str(x) for x in missing_rel[:40]),
-                quests="",
-                file_id=int(file_id)
-            )
-            sp_map.update((res_ent.get("names") or {}).get("spell") or {})
-            np_map.update((res_ent.get("names") or {}).get("npc") or {})
-        except Exception:
-            pass
-        still_missing_sp = [sid for sid in missing_sp if str(sid) not in sp_map or not sp_map[str(sid)].get("name")]
-        if still_missing_sp:
-            import urllib.request, json as _j
-            from concurrent.futures import ThreadPoolExecutor
-            def _fetch_wh_spell(sid):
-                for env in ("wotlk", "live"):
-                    try:
-                        req = urllib.request.Request(f"https://wowhead.com{sid}?dataEnv={env}&locale=0", headers={"User-Agent": "Mozilla/5.0"})
-                        with urllib.request.urlopen(req, timeout=3) as resp:
-                            nm = (_j.loads(resp.read().decode("utf-8", errors="ignore")).get("name") or "").strip()
-                            if nm:
-                                return sid, nm
-                    except Exception:
-                        continue
-                return sid, ""
-            with ThreadPoolExecutor(max_workers=10) as ex:
-                for sid, nm in ex.map(_fetch_wh_spell, still_missing_sp[:80]):
-                    if nm:
-                        sp_map[str(sid)] = {"name": nm}
-            for ev in events:
-                sid = str(ev.get("spell_id") or "")
-                if sid and sid in sp_map and sp_map[sid].get("name"):
-                    ev["title"] = ev["title"].replace(f"Spell #{sid}", f"{sp_map[sid]['name']} (#{sid})")
-                reid = str(ev.get("rel_entry") or "")
-                if reid and reid in np_map and np_map[reid].get("name"):
-                    ev["title"] = ev["title"].replace(f"NPC #{reid}", f"{np_map[reid]['name']} (#{reid})")
-            for eid_s, obj in np_map.items():
-                eid_i = int(eid_s)
-                if obj.get("name"):
-                    npc_names[eid_i] = obj["name"]
-                    if eid_i in related_npcs:
-                        related_npcs[eid_i]["name"] = obj["name"]
-                    for tr in tracks_3d.values():
-                        if tr["label"].startswith(f"[{eid_i}] "):
-                            tr["label"] = f"[{eid_i}] {obj['name']}"
+    # The page asks for the missing names afterwards, so a slow lookup never delays the timeline.
+    missing_names = {"spells": missing_sp[:150], "npcs": missing_rel[:40]}
+    for ev in events:
+        sid, reid = ev.get("spell_id"), ev.get("rel_entry")
+        if cached_spells.get(sid):
+            ev["title"] = ev["title"].replace(f"Spell #{sid}", f"{cached_spells[sid]} (#{sid})")
+        if npc_names.get(reid):
+            ev["title"] = ev["title"].replace(f"NPC #{reid}", f"{npc_names[reid]} (#{reid})")
 
     rel_list = sorted(related_npcs.values(), key=lambda x: (0 if x["role"] == "Summoned / Add" else 1, -x["count"]))
     boss_times = [ev["t"] for ev in events if ev.get("cat") in ("combat", "spell", "move")] or [p[0] for v in tracks_3d.values() if v["role"] == "boss" for p in v["pts"]]
@@ -1460,7 +1460,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         "boss_anchor": boss_anchor,
         "tracks_summary": [{"role": t["role"], "label": t["label"], "pts": len(t["pts"]), "p0": t["pts"][0] if t["pts"] else None} for t in tracks_list[:15]],
     }
-    res_obj = {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "map_id": eff_map, "related": rel_list, "events": _limit_per_category(events, 650), "tracks_3d": ([t for t in tracks_list if t["role"] == "boss"] + [t for t in tracks_list if t["role"] == "add"][:20] + [t for t in tracks_list if t["role"] == "player"][:25]), "debug": dbg_info}
+    res_obj = {"entry": target_e, "name": npc_names.get(target_e, ""), "expansion": exp, "map_id": eff_map, "missing_names": missing_names, "related": rel_list, "events": _limit_per_category(events, 650), "tracks_3d": ([t for t in tracks_list if t["role"] == "boss"] + [t for t in tracks_list if t["role"] == "add"][:20] + [t for t in tracks_list if t["role"] == "player"][:25]), "debug": dbg_info}
     if len(_CT_TIMELINE_CACHE) > 24:
         _CT_TIMELINE_CACHE.clear()
     _CT_TIMELINE_CACHE[cache_k] = res_obj

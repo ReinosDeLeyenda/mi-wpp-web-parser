@@ -1,5 +1,7 @@
+from contextlib import closing
 from unittest.mock import patch
 
+import database
 import parser_engine as engine
 from routers import search_routes
 import test_index_sources as fixtures
@@ -17,11 +19,8 @@ class MovementTests(fixtures.IndexFixture):
         super().setUp()
         search_routes._CT_TIMELINE_CACHE.clear()
         self.addCleanup(search_routes._CT_TIMELINE_CACHE.clear)
-        offline = patch.object(search_routes, "resolve_entity_names", return_value={"names": {}})
-        offline.start()
-        self.addCleanup(offline.stop)
-        network = patch("urllib.request.urlopen", side_effect=OSError("offline"))
-        network.start()
+        network = patch("urllib.request.urlopen")
+        self.network = network.start()
         self.addCleanup(network.stop)
         self.packets = []
         # A capture with nothing but movement is rejected on import.
@@ -91,3 +90,16 @@ class MovementTests(fixtures.IndexFixture):
         self.move(pos(0), pos(10))
         cats = [e["cat"] for e in self.timeline()["events"]]
         self.assertEqual((cats.count("spell"), cats.count("move")), (650, 1))
+
+    def test_unknown_names_are_reported_without_waiting_for_the_network(self):
+        self.add("SMSG_SPELL_GO", f"Caster GUID: {BOSS}\nSpell ID: 69076")
+        result = self.timeline()
+        self.assertEqual(result["missing_names"], {"spells": [69076], "npcs": [36612]})
+        self.network.assert_not_called()
+        with closing(database.get_db()) as conn:
+            conn.execute("INSERT INTO entity_names(expansion, kind, entry, name) VALUES ('V3', 'spell', 69076, 'Bone Storm')")
+            conn.commit()
+        search_routes._CT_TIMELINE_CACHE.clear()
+        result = search_routes.get_capture_creature_timeline(self.files()["moves.txt"], 36612)
+        self.assertEqual(result["missing_names"]["spells"], [])
+        self.assertIn("Bone Storm (#69076)", result["events"][0]["title"])

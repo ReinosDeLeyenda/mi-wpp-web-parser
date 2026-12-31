@@ -110,7 +110,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
     const npcSel = modal.querySelector('#ct-npc-sel'), filterInp = modal.querySelector('#ct-npc-filter'), goBtn = modal.querySelector('#ct-go-btn');
     const catSel = modal.querySelector('#ct-cat-sel'), leftCatSel = modal.querySelector('#ct-left-cat-sel'), leftListEl = modal.querySelector('#ct-left-list'), rightTlEl = modal.querySelector('#ct-right-timeline'), fightPosLbl = modal.querySelector('#ct-fight-pos-lbl'), fightProgFill = modal.querySelector('#ct-fight-prog-fill'), vertTrack = modal.querySelector('#ct-vert-track'), vertThumb = modal.querySelector('#ct-vert-thumb');
     const mainDbgBtn = modal.querySelector('#ct-main-dbg-btn'), mainDbgPanel = modal.querySelector('#ct-main-dbg-panel'), mainDbgPre = modal.querySelector('#ct-main-dbg-pre'), mainDbgCopy = modal.querySelector('#ct-main-dbg-copy'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), glCvs3d = modal.querySelector('#ct-3d-gl'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names'), reset3dBtn = modal.querySelector('#ct-3d-reset'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
-    let allNpcs = [], curEvents = [], curTracks3D = [], curMapId = null, curExp = 'V3', curWmoMesh = null, curTimelineDbg = null, curWmoDbg = null, curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.65, camPitch = 0.55, camZoom = 1.0, panX = 0, panY = 0, panZ = 0;
+    let allNpcs = [], curEvents = [], curTracks3D = [], curMapId = null, curExp = 'V3', curWmoMesh = null, curTimeline = null, curTimelineDbg = null, curWmoDbg = null, curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.65, camPitch = 0.55, camZoom = 1.0, panX = 0, panY = 0, panZ = 0;
 
     const CAT_STYLE = {
       spawn:   { icon: ' ', color: '#3fb950' },
@@ -177,8 +177,8 @@ async function openCreatureTimelineModal(presetEntry = null) {
         leftListEl.innerHTML = items.map(it => {
           const isBoss = it.role === 'Boss', isAdd = it.role === 'Summoned / Add';
           const col = isBoss ? '#ff7b72' : (isAdd ? '#e3b341' : '#79c0ff');
-          return `<div class="ct-left-card" data-actor="${it.label.replace(/"/g, '&quot;')}" style="background:#161b22;border:1px solid #30363d;border-radius:6px;padding:6px 8px;cursor:pointer;display:flex;flex-direction:column;gap:3px;">
-            <a href="${whBase}/npc=${encodeURIComponent(it.entry)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" style="color:${col};font-weight:bold;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">[${it.entry}] ${it.name} ↗</a>
+          return `<div class="ct-left-card" data-actor="${esc(it.label)}" style="background:#161b22;border:1px solid #30363d;border-radius:6px;padding:6px 8px;cursor:pointer;display:flex;flex-direction:column;gap:3px;">
+            <a href="${whBase}/npc=${encodeURIComponent(it.entry)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" style="color:${col};font-weight:bold;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">[${it.entry}] ${esc(it.name)} ↗</a>
             <div style="font-size:10px;color:#8b949e;">${it.role} · ${it.count} pkts</div>
           </div>`;
         }).join('');
@@ -199,12 +199,12 @@ async function openCreatureTimelineModal(presetEntry = null) {
         const list = Array.from(mapSp.values()).sort((a, b) => b.count - a.count);
         if (!list.length) { leftListEl.innerHTML = `<span>Sin ${wantPlayer ? 'hechizos de PJs' : 'hechizos de boss'} registrados.</span>`; return; }
         const accent = wantPlayer ? '#3fb950' : '#d2a8ff';
-        leftListEl.innerHTML = list.map(sp => `<div class="ct-left-card" data-actor="${String(sp.caster).replace(/"/g, '&quot;')}" data-t="${sp.firstT}" style="background:#161b22;border:1px solid #30363d;border-radius:6px;padding:6px 8px;cursor:pointer;display:flex;flex-direction:column;gap:3px;">
+        leftListEl.innerHTML = list.map(sp => `<div class="ct-left-card" data-actor="${esc(sp.caster)}" data-t="${sp.firstT}" style="background:#161b22;border:1px solid #30363d;border-radius:6px;padding:6px 8px;cursor:pointer;display:flex;flex-direction:column;gap:3px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
-            <a href="${whBase}/spell=${sp.id}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" style="color:${accent};font-weight:bold;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${sp.name} (#${sp.id}) ↗</a>
+            <a href="${whBase}/spell=${sp.id}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" style="color:${accent};font-weight:bold;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(sp.name)} (#${sp.id}) ↗</a>
             <span style="color:#8b949e;font-family:monospace;font-size:10.5px;">×${sp.count}</span>
           </div>
-          <div style="font-size:10px;color:#8b949e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Causante: ${sp.caster} · +${Number(sp.firstT).toFixed(1)}s</div>
+          <div style="font-size:10px;color:#8b949e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Causante: ${esc(sp.caster)} · +${Number(sp.firstT).toFixed(1)}s</div>
         </div>`).join('');
       }
       leftListEl.querySelectorAll('.ct-left-card').forEach(card => {
@@ -241,9 +241,9 @@ async function openCreatureTimelineModal(presetEntry = null) {
       rightTlEl.innerHTML = curEvents.slice(0, 250).map(ev => {
         const st = CAT_STYLE[ev.cat] || { color: '#c9d1d9' };
         const actor = ev.caster_label || '';
-        return `<div class="ct-rtl-row" data-t="${ev.t}" data-actor="${String(actor).replace(/"/g, '&quot;')}" style="padding:4px 6px;border-radius:4px;cursor:pointer;display:flex;gap:6px;align-items:baseline;font-family:monospace;">
+        return `<div class="ct-rtl-row" data-t="${ev.t}" data-actor="${esc(actor)}" style="padding:4px 6px;border-radius:4px;cursor:pointer;display:flex;gap:6px;align-items:baseline;font-family:monospace;">
           <span style="color:#8b949e;min-width:46px;text-align:right;flex-shrink:0;">+${Number(ev.t).toFixed(1)}s</span>
-          <span style="color:${st.color};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${ev.title}">${ev.title}</span>
+          <span style="color:${st.color};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(ev.title)}">${esc(ev.title)}</span>
         </div>`;
       }).join('');
       rightTlEl.querySelectorAll('.ct-rtl-row').forEach(row => {
@@ -272,7 +272,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
         return `<div style="display:flex;gap:10px;align-items:baseline;padding:5px 6px;border-bottom:1px solid #161b22;font-family:monospace;">
           <span style="color:#8b949e;min-width:64px;text-align:right;">+${Number(ev.t).toFixed(1)}s</span>
           <span>${st.icon}</span>
-          <span style="color:${st.color};flex:1;">${ev.title}</span>
+          <span style="color:${st.color};flex:1;">${esc(ev.title)}</span>
           <span style="color:#6e7681;font-size:11px;">Pkt #${ev.pkt}</span>
         </div>`;
       }).join('');
@@ -281,6 +281,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
     async function loadNpcTimeline(entryId, isAuto = false) {
       const cleanId = String(entryId || '').trim();
       if (!/^\d+$/.test(cleanId)) return;
+      curTimeline = null;
       selectedSpellId = null;
       if (playTimer) { clearInterval(playTimer); playTimer = null; play3d.textContent = 'Play'; }
       slider3d.value = '100';
@@ -312,12 +313,46 @@ async function openCreatureTimelineModal(presetEntry = null) {
       curTimelineDbg = d.debug || null;
       update3dDebugPanel();
       if (is3dOpen) { fetchWmoRoomIfNeeded(); requestAnimationFrame(drawEncounter3D); }
+      curTimeline = d;
+      renderPanels(d);
+      renderEvents();
+      fillMissingNames(d, fid);
+    }
+
+    function renderPanels(d) {
       curNpcTitle = `NPC ${d.entry}${d.name ? ` (${d.name})` : ''}`;
       curRelated = d.related || [];
       curMin3dT = Number(d.min_3d_t || 0);
       renderLeftCards();
       renderRightFightTimeline();
+    }
+
+    async function fillMissingNames(d, fid) {
+      const { spells = [], npcs = [] } = d.missing_names || {};
+      if (!spells.length && !npcs.length) return;
+      let names;
+      try {
+        const qs = new URLSearchParams({ file_id: String(fid), spells: spells.join(','), npcs: npcs.join(',') });
+        const r = await fetch(`/api/resolve-names?${qs}`);
+        if (!r.ok) return;
+        names = (await r.json()).names || {};
+      } catch (_) { return; }
+      if (curTimeline !== d) return;
+      const spellName = id => names.spell?.[id]?.name, npcName = id => names.npc?.[id]?.name;
+      curEvents.forEach(ev => {
+        const sn = spellName(ev.spell_id), nn = npcName(ev.rel_entry);
+        if (sn) ev.title = ev.title.replace(`Spell #${ev.spell_id}`, () => `${sn} (#${ev.spell_id})`);
+        if (nn) ev.title = ev.title.replace(`NPC #${ev.rel_entry}`, () => `${nn} (#${ev.rel_entry})`);
+      });
+      (d.related || []).forEach(rn => { rn.name = npcName(rn.entry) || rn.name; });
+      curTracks3D.forEach(tr => {
+        const nn = npcName(tr.label.match(/^\[(\d+)\] /)?.[1]);
+        if (nn) tr.label = tr.label.replace(/\] .*/, () => `] ${nn}`);
+      });
+      d.name = npcName(d.entry) || d.name;
+      renderPanels(d);
       renderEvents();
+      if (is3dOpen) requestAnimationFrame(drawEncounter3D);
     }
 
 
