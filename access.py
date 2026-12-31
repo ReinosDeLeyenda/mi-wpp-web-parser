@@ -43,7 +43,7 @@ def auth_retry_after(client):
 # Key by matched route template so a new action needs an explicit permission.
 POLICY = {
     GUEST: {
-        "GET": {"/", "/upload", "/favicon.ico", "/api/auth/status", "/api/auth/github/login", "/api/auth/github/callback"},
+        "GET": {"/", "/upload", "/favicon.ico", "/api/auth/status", "/api/auth/github/login", "/api/auth/github/callback", "/api/wowee-worldmap-img"},
         "POST": {
             "/api/release-capture","/api/auth/setup", "/api/auth/login", "/api/auth/logout", "/api/upload-sniffs"},
     },
@@ -51,7 +51,7 @@ POLICY = {
         "GET": {
             "/search", "/api/versions", "/api/packet-raw-hex", "/api/ai-guessed-catalog",
             "/api/export-opcode", "/api/opcode-suggestions", "/api/expansion-counts",
-            "/api/patch-counts", "/api/search-files", "/api/packets", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gossip", "/api/capture-creature-timeline", "/api/wmo-room", "/api/resolve-names", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gossip", "/api/resolve-names", "/api/stats",
+            "/api/patch-counts", "/api/search-files", "/api/packets", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gossip", "/api/capture-creature-timeline", "/api/wmo-room", "/api/wowee-worldmap-meta", "/api/wowee-worldmap-img", "/api/resolve-names", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gossip", "/api/resolve-names", "/api/stats",
             "/api/export-unparsed", "/api/download/{file_id}", "/api/programs",
             "/api/programs/{prog_id}/download",
         },

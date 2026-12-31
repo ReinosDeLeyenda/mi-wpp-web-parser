@@ -1415,3 +1415,22 @@ def get_wmo_room(map_id: int = Query(...), x: float = Query(...), y: float = Que
     if debug:
         print(f"[3D-DEBUG /api/wmo-room] {res['debug']}", flush=True)
     return res
+
+
+@router.get("/api/wowee-worldmap-meta")
+def api_wowee_worldmap_meta(map_id: int = Query(...), expansion: str = Query("V3")):
+    from wowee_worldmap_loader import get_wowee_worldmap_meta
+    exp_u = (expansion or "V3").upper()
+    hint = "classic" if exp_u == "V1" else ("tbc" if exp_u == "V2" else "wotlk")
+    return get_wowee_worldmap_meta(int(map_id), hint)
+
+@router.get("/api/wowee-worldmap-img")
+def api_wowee_worldmap_img(map_id: int = Query(...), expansion: str = Query("V3")):
+    from fastapi.responses import Response
+    from wowee_worldmap_loader import get_wowee_worldmap_png
+    exp_u = (expansion or "V3").upper()
+    hint = "classic" if exp_u == "V1" else ("tbc" if exp_u == "V2" else "wotlk")
+    png = get_wowee_worldmap_png(int(map_id), hint)
+    if not png:
+        raise HTTPException(404, "WorldMap BLP tiles not found in Wowee/Data")
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})

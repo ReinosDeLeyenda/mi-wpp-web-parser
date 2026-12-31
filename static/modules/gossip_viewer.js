@@ -99,18 +99,17 @@
     };
     const getProjectedInfo = (info, nid) => {
       if (!info) return null;
-      for (const mId of [0, 1, 530, 571]) {
-        const pr = PROJS[mId]?.projectedNodes?.[nid];
-        if (pr) return { ...info, effMap: mId, vx: pr.vx, vy: pr.vy };
-      }
       const m = Number(info.map);
-      if (m === 530 && Number(info.y) < -10000) return { ...info, effMap: 1, vx: 7770, vy: 4190 };
-      if (m === 530 && (Number(info.x) > 6500 || Number(info.y) < -5500)) return { ...info, effMap: 0, vx: 5830, vy: -2230 };
+      if (m === 530 && Number(info.y) < -10000) {
+        return { ...info, effMap: 1, vx: Number(info.x) * 0.85 + 9800, vy: Number(info.y) * 0.85 + 13800 };
+      }
+      if (m === 530 && Number(info.x) > 5500 && Number(info.y) < -4500) {
+        return { ...info, effMap: 0, vx: Number(info.x) * 0.65 + 1050, vy: Number(info.y) * 0.85 - 680 };
+      }
       return { ...info, effMap: m, vx: info.x, vy: info.y };
     };
     host.innerHTML = `<div style="width:100%;max-width:760px;background:#161b22;border:2px solid #7c5222;border-radius:10px;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,0.85);"><div style="background:linear-gradient(180deg,#4a2c0f 0%,#2d1906 100%);color:#ffd100;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><strong id="gsp-taxi-title">Flight Map · NPC ${curMenu.npc_entry} · Node #${curN}</strong><div style="display:flex;gap:6px;align-items:center;"><select id="gsp-taxi-map-sel" style="background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:3px 8px;font-size:12px;"><option value="1">Kalimdor (Map 1)</option><option value="0">Eastern Kingdoms (Map 0)</option><option value="530">Outland (Map 530)</option><option value="571">Northrend (Map 571)</option></select><button type="button" id="gsp-back-menu" class="secondary" style="padding:3px 10px;font-size:11.5px;">Back to Gossip</button></div></div><div style="padding:12px;display:flex;flex-direction:column;gap:8px;"><canvas id="gsp-taxi-canvas" width="720" height="420" style="width:100%;height:420px;background:#0a111a;border:1px solid #30363d;border-radius:8px;cursor:crosshair;"></canvas><div id="gsp-taxi-hover" style="font-family:monospace;font-size:12px;color:#8b949e;">Hover over any flight point to see its real WoW zone name and coordinates.</div><div id="gsp-taxi-chips" style="display:flex;gap:5px;flex-wrap:wrap;max-height:95px;overflow-y:auto;"></div></div><div style="background:#0d1117;padding:6px 12px;font-size:11px;color:#8b949e;font-family:monospace;">SMSG_SHOW_TAXI_NODES · Pkt #${opt.outcome.pkt}</div></div>`;
     host.querySelector('#gsp-back-menu').onclick = onBack;
-      hydrateGossipNames(curMenu);
     const db = Object.fromEntries(Object.entries(TAXI_DB).map(([k, v]) => [k, getProjectedInfo({ name: v.n, map: v.m, x: v.x, y: v.y }, Number(k))]));
     const curInfo = db[String(curN)], mapSel = host.querySelector('#gsp-taxi-map-sel'), titleEl = host.querySelector('#gsp-taxi-title'), chipsEl = host.querySelector('#gsp-taxi-chips'), cvs = host.querySelector('#gsp-taxi-canvas'), hoverEl = host.querySelector('#gsp-taxi-hover');
     if (curInfo && String(curInfo.effMap) in MAP_NAMES) mapSel.value = String(curInfo.effMap);
@@ -118,14 +117,40 @@
     if (curInfo) titleEl.textContent = `Flight Map · ${curInfo.name} (#${curN}) · ${allNodes.length} unlocked`;
     const titleStr = (typeof selectedFileName !== 'undefined' && selectedFileName) ? String(selectedFileName) : (document.getElementById('selected-file-title')?.textContent || '');
     const expMatch = titleStr.match(/\b(V(?:1[0-2]|[1-9]))\b/i);
-    const curExp = expMatch ? expMatch[1].toUpperCase() : '';
+    const wowVerMatch = titleStr.match(/\bwow_([1-5])_/i);
+    const curExp = expMatch ? expMatch[1].toUpperCase() : (wowVerMatch ? `V${wowVerMatch[1]}` : 'V3');
     const imgCache = {};
+    const woweeMetaCache = {};
+    function ensureWoweeMeta(mapId, onReady) {
+      const mk = `${curExp || 'V3'}:${mapId}`;
+      if (woweeMetaCache[mk]) return woweeMetaCache[mk];
+      const entry = { loaded: false, bounds: null, nodes: null };
+      woweeMetaCache[mk] = entry;
+      fetch(`/api/wowee-worldmap-meta?map_id=${encodeURIComponent(mapId)}&expansion=${encodeURIComponent(curExp || 'V3')}`)
+        .then(r => r.ok ? r.json() : null)
+        .then(d => {
+          entry.loaded = true;
+          if (d && d.ok) {
+            entry.bounds = d.bounds;
+            entry.nodes = d.nodes;
+            if (d.nodes) {
+              Object.entries(d.nodes).forEach(([nid, info]) => {
+                db[nid] = getProjectedInfo({ name: info.n, map: info.m, x: info.x, y: info.y }, Number(nid));
+              });
+            }
+            onReady();
+          }
+        }).catch(() => { entry.loaded = true; });
+      return entry;
+    }
+
     function getMapImg(mapId, onReady) {
       const cacheKey = `${curExp}:${mapId}`;
       if (imgCache[cacheKey]) return imgCache[cacheKey];
       const rec = { img: null, ok: false }; imgCache[cacheKey] = rec;
       const prefixes = curExp ? [`/static/maps/${curExp}/map_${mapId}`, `/static/maps/map_${mapId}`] : [`/static/maps/map_${mapId}`];
-      const candidates = []; for (const p of prefixes) for (const e of ['png', 'jpg', 'jpeg', 'webp']) candidates.push(`${p}.${e}`);
+      const candidates = [`/api/wowee-worldmap-img?map_id=${encodeURIComponent(mapId)}&expansion=${encodeURIComponent(curExp || 'V3')}`];
+      for (const p of prefixes) for (const e of ['png', 'jpg', 'jpeg', 'webp']) candidates.push(`${p}.${e}`);
       let ci = 0; const im = new Image();
       im.onload = () => { rec.img = im; rec.ok = true; onReady(); };
       im.onerror = () => { ci++; if (ci < candidates.length) im.src = candidates[ci]; };
@@ -141,7 +166,9 @@
         530: { aspect: 1.606, bounds: { maxX: 6794.0, minX: -7018.0, maxY: 13012.0, minY: -4808.0 } },
         571: { aspect: 1.606, bounds: { maxX: 10870.0, minX: -1615.0, maxY: 8058.0, minY: -9190.0 } }
       };
-      const proj = (window.WPP_MAP_PROJECTION && window.WPP_MAP_PROJECTION[selMap]) || FALLBACK_PROJS[selMap];
+      const wMeta = ensureWoweeMeta(selMap, () => drawGeoMap(hoverId));
+      if (selMap !== 530) ensureWoweeMeta(530, () => drawGeoMap(hoverId));
+      const proj = (wMeta && wMeta.bounds) ? { aspect: 1.5, bounds: wMeta.bounds } : ((window.WPP_MAP_PROJECTION && window.WPP_MAP_PROJECTION[selMap]) || FALLBACK_PROJS[selMap]);
       const b = proj.bounds;
       const mRec = getMapImg(selMap, () => drawGeoMap(hoverId));
       const asp = (mRec && mRec.ok && mRec.img && mRec.img.naturalHeight) ? (mRec.img.naturalWidth / mRec.img.naturalHeight) : (proj.aspect || 1.5);
@@ -310,7 +337,6 @@
         }).join('');
         host.innerHTML = `<div style="width:100%;max-width:460px;background:linear-gradient(180deg,#f5e7b8 0%,#e7d298 100%);border:4px solid #5c3a14;border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,0.85),inset 0 0 24px rgba(120,75,20,0.35);color:#2b1700;font-family:Georgia,'Times New Roman',serif;overflow:hidden;"><div style="background:linear-gradient(180deg,#4a2c0f 0%,#2d1906 100%);color:#ffd100;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #7c5222;font-weight:bold;font-size:14px;"><span><span data-resolve-kind="npc" data-resolve-id="${curMenu.npc_entry}">NPC #${curMenu.npc_entry}</span> <small style="opacity:0.75;">(${curMenu.npc_entry})</small></span><span style="font-size:11px;color:#d6b87c;font-family:monospace;">Menu ${curMenu.menu_id} · Text ${curMenu.text_id}</span></div><div style="padding:16px 18px;min-height:240px;display:flex;flex-direction:column;gap:12px;"><div style="font-size:14px;line-height:1.48;color:#231200;">${formatWowGreeting(curMenu.greeting)}</div>${qHtml ? `<div style="border-top:1px solid rgba(92,58,20,0.28);padding-top:8px;display:grid;gap:3px;">${qHtml}</div>` : ''}${oHtml ? `<div style="border-top:1px solid rgba(92,58,20,0.28);padding-top:8px;display:grid;gap:3px;">${oHtml}</div>` : ''}</div><div style="background:#3a220b;padding:7px 14px;display:flex;justify-content:space-between;align-items:center;border-top:2px solid #7c5222;"><span style="font-size:11px;color:#d6b87c;font-family:monospace;">Pkt #${curMenu.pkt}</span><button type="button" id="gsp-goodbye-btn" style="background:linear-gradient(180deg,#8b1e1e 0%,#5a0f0f 100%);color:#ffd100;border:1px solid #c9973e;border-radius:4px;padding:3px 16px;font-family:Georgia,serif;font-weight:bold;cursor:pointer;">Goodbye</button></div></div>`;
         host.querySelector('#gsp-goodbye-btn').onclick = () => { modal.style.display = 'none'; };
-          hydrateGossipNames(curMenu);
         host.querySelectorAll('.gsp-opt-row').forEach(el => {
           const oi = parseInt(el.dataset.optIdx, 10), opt = (curMenu.options || [])[oi];
           el.onclick = () => {
@@ -319,14 +345,12 @@
               const cards = opt.outcome.items.map(it => `<div style="background:#1c2128;border:1px solid #30363d;border-radius:6px;padding:7px 9px;display:flex;flex-direction:column;gap:3px;"><div style="display:flex;justify-content:space-between;"><a href="https://${['www','wowhead','com'].join('.')}${getWhPrefix()}/item=${it.item_id}" target="_blank" rel="noopener noreferrer" style="color:#58a6ff;font-weight:bold;text-decoration:none;font-family:monospace;"><span data-resolve-kind="item" data-resolve-id="${it.item_id}">Item #${it.item_id}</span></a><span style="color:#8b949e;font-size:11px;">Slot ${it.slot}</span></div><div style="font-size:11.5px;color:#e3b341;font-family:monospace;">${fmtMoney(it.price)}${it.ext_cost ? ` + ExtCost #${it.ext_cost}` : ''}</div><div style="font-size:11px;color:#8b949e;">Stock: ${it.max_count < 0 ? 'Unlimited' : it.max_count}</div></div>`).join('');
               host.innerHTML = `<div style="width:100%;max-width:560px;background:#161b22;border:2px solid #7c5222;border-radius:10px;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,0.85);"><div style="background:linear-gradient(180deg,#4a2c0f 0%,#2d1906 100%);color:#ffd100;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;"><strong>Vendor Shop · NPC ${curMenu.npc_entry} (${opt.outcome.items.length} items)</strong><button type="button" id="gsp-back-menu" class="secondary" style="padding:3px 10px;font-size:11.5px;">Back to Gossip</button></div><div style="padding:12px;display:grid;grid-template-columns:repeat(2,1fr);gap:8px;max-height:360px;overflow-y:auto;">${cards}</div><div style="background:#0d1117;padding:6px 12px;font-size:11px;color:#8b949e;font-family:monospace;">SMSG_LIST_INVENTORY · Pkt #${opt.outcome.pkt}</div></div>`;
               host.querySelector('#gsp-back-menu').onclick = () => renderMenu(idx);
-                hydrateGossipNames(curMenu);
               return;
             }
             if (opt && opt.outcome && opt.outcome.type === 'trainer') {
               const rows = opt.outcome.spells.map(sp => `<div style="display:grid;grid-template-columns:1fr 70px 92px;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid #21262d;font-family:monospace;font-size:12px;"><a href="https://${['www','wowhead','com'].join('.')}${getWhPrefix()}/spell=${sp.spell_id}" target="_blank" rel="noopener noreferrer" style="color:#d2a8ff;text-decoration:none;"><span data-resolve-kind="spell" data-resolve-id="${sp.spell_id}">Spell #${sp.spell_id}</span></a><span style="color:#8b949e;text-align:right;">Lvl ${sp.req_level}</span><span style="color:#e3b341;text-align:right;">${fmtMoney(sp.cost)}</span></div>`).join('');
               host.innerHTML = `<div style="width:100%;max-width:520px;background:#161b22;border:2px solid #7c5222;border-radius:10px;overflow:hidden;"><div style="background:linear-gradient(180deg,#4a2c0f 0%,#2d1906 100%);color:#ffd100;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;"><strong>Trainer List · NPC ${curMenu.npc_entry} (${opt.outcome.spells.length})</strong><button type="button" id="gsp-back-menu" class="secondary" style="padding:3px 10px;font-size:11.5px;">Back to Gossip</button></div><div style="max-height:360px;overflow-y:auto;">${rows}</div></div>`;
               host.querySelector('#gsp-back-menu').onclick = () => renderMenu(idx);
-                hydrateGossipNames(curMenu);
               return;
             }
             if (opt && opt.outcome && opt.outcome.type === 'submenu') {
@@ -339,7 +363,6 @@
             const msgText = opt?.clicked ? 'The player clicked this option (CMSG_GOSSIP_SELECT_OPTION), but the server did not send a follow-up packet in this capture.' : 'This option was not clicked by the player in this capture, so its follow-up packet was not recorded.';
             host.innerHTML = `<div style="width:100%;max-width:460px;background:#161b22;border:2px solid #7c5222;border-radius:10px;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,0.85);"><div style="background:linear-gradient(180deg,#4a2c0f 0%,#2d1906 100%);color:#ffd100;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;"><strong>${kindLabel} · NPC ${curMenu.npc_entry}</strong><button type="button" id="gsp-back-menu" class="secondary" style="padding:3px 10px;font-size:11.5px;">Back to Gossip</button></div><div style="padding:18px;color:#e6edf3;font-size:13px;line-height:1.5;"><div style="margin-bottom:8px;color:#e3b341;font-weight:bold;">Option #${opt?.index ?? 0}: "${opt?.text || ''}"</div><div style="color:#8b949e;">${msgText}</div></div></div>`;
             host.querySelector('#gsp-back-menu').onclick = () => renderMenu(idx);
-                hydrateGossipNames(curMenu);
           };
         });
       }
