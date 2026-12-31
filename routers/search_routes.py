@@ -1567,3 +1567,9 @@ def api_wmo_texture(path: str = Query(...), expansion: str = Query("V3")):
     if not png:
         raise HTTPException(404, "WMO texture not found in Wowee/Data")
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/api/db-status")
+def api_db_status():
+    from database import DB_OPTIMIZATION_STATE
+    return DB_OPTIMIZATION_STATE

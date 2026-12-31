@@ -382,5 +382,47 @@
   <script src="/static/modules/map_571.js?v=10"></script>
   <script src="/static/modules/gossip_viewer.js?v=20"></script>
   <script src="/static/modules/creature_timeline.js?v=39"></script>
+  <div id="wpp-db-opt-banner" style="display:none;position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:100020;background:#161b22;border:1px solid #3fb950;border-radius:10px;padding:10px 16px;box-shadow:0 10px 30px rgba(0,0,0,0.8);color:#e6edf3;min-width:360px;max-width:520px;font-size:12.5px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:12px;">
+      <strong style="color:#3fb950;">Optimizando indices de la base de datos...</strong>
+      <span id="wpp-db-opt-pct" style="font-family:monospace;color:#e3b341;font-weight:bold;">0%</span>
+    </div>
+    <div style="width:100%;height:7px;background:#0d1117;border-radius:4px;overflow:hidden;border:1px solid #30363d;margin-bottom:5px;">
+      <div id="wpp-db-opt-fill" style="width:0%;height:100%;background:linear-gradient(90deg,#2ea043,#58a6ff);transition:width 0.25s ease;"></div>
+    </div>
+    <div id="wpp-db-opt-lbl" style="font-size:11px;color:#8b949e;font-family:monospace;">Preparando...</div>
+  </div>
+  <script>
+    (function() {
+      const box = document.getElementById('wpp-db-opt-banner');
+      const pctEl = document.getElementById('wpp-db-opt-pct');
+      const fillEl = document.getElementById('wpp-db-opt-fill');
+      const lblEl = document.getElementById('wpp-db-opt-lbl');
+      let wasRunning = false;
+      async function pollDbStatus() {
+        try {
+          const r = await fetch('/api/db-status');
+          if (!r.ok) return;
+          const st = await r.json();
+          if (st.running) {
+            wasRunning = true;
+            box.style.display = 'block';
+            pctEl.textContent = `${st.pct}% (${st.step}/${st.total})`;
+            fillEl.style.width = `${st.pct}%`;
+            lblEl.textContent = `${st.label} (${st.elapsed || 0}s)`;
+            setTimeout(pollDbStatus, 800);
+          } else if (wasRunning) {
+            pctEl.textContent = '100%';
+            fillEl.style.width = '100%';
+            lblEl.textContent = st.label || 'Optimizacion completada!';
+            setTimeout(() => { box.style.display = 'none'; }, 1800);
+          }
+        } catch (_) {
+          setTimeout(pollDbStatus, 1500);
+        }
+      }
+      pollDbStatus();
+    })();
+  </script>
 </body>
 </html>

@@ -11,6 +11,55 @@ from paths import STATE_DIR
 DB_PATH = STATE_DIR / "sniffs.db"
 CONFIG_PATH = STATE_DIR / "config.json"
 DB_WRITE_LOCK = threading.Lock()
+_INDEX_MIGRATED = False
+DB_OPTIMIZATION_STATE = {"running": False, "pct": 100, "step": 0, "total": 5, "label": "", "elapsed": 0.0}
+
+def _ensure_search_indexes(conn):
+    global _INDEX_MIGRATED
+    if _INDEX_MIGRATED:
+        return
+    with DB_WRITE_LOCK:
+        if _INDEX_MIGRATED:
+            return
+        try:
+            existing_idx = {
+                r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()
+            }
+            has_stat = bool(
+                conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sqlite_stat1'").fetchone()
+            )
+            need_idx = not {"idx_fo_op_file_cnt", "idx_fe_ent", "idx_sf_exp_id"}.issubset(existing_idx)
+            need_drop = "idx_fo_op" in existing_idx
+            if need_idx or need_drop or not has_stat:
+                import time
+                t0 = time.time()
+                steps = [
+                    ("Indexing file_opcodes (opcode_id, file_id, pkt_count)...", "CREATE INDEX IF NOT EXISTS idx_fo_op_file_cnt ON file_opcodes(opcode_id, file_id, pkt_count);"),
+                    ("Indexing file_entities (entity)...", "CREATE INDEX IF NOT EXISTS idx_fe_ent ON file_entities(entity);"),
+                    ("Indexing sniff_files (expansion, id)...", "CREATE INDEX IF NOT EXISTS idx_sf_exp_id ON sniff_files(expansion, id);"),
+                    ("Removing redundant idx_fo_op...", "DROP INDEX IF EXISTS idx_fo_op;"),
+                    ("Updating query planner statistics (ANALYZE)...", "PRAGMA analysis_limit = 400; ANALYZE;"),
+                ]
+                total = len(steps)
+                DB_OPTIMIZATION_STATE.update({"running": True, "pct": 0, "step": 0, "total": total, "label": "Starting...", "elapsed": 0.0})
+                print("\n[DB] Optimizing database search indexes (one-time upgrade)...", flush=True)
+                for idx_i, (label, sql_stmt) in enumerate(steps, 1):
+                    pct = int((idx_i - 1) * 100 / total)
+                    DB_OPTIMIZATION_STATE.update({"running": True, "pct": pct, "step": idx_i, "total": total, "label": label, "elapsed": round(time.time() - t0, 1)})
+                    bar = "#" * (pct // 5) + "-" * (20 - pct // 5)
+                    print(f"\r[DB] [{bar}] {pct:3d}% ({idx_i}/{total}) {label:<54}", end="", flush=True)
+                    conn.executescript(sql_stmt)
+                conn.execute("PRAGMA optimize;")
+                conn.commit()
+                elapsed = round(time.time() - t0, 1)
+                DB_OPTIMIZATION_STATE.update({"running": False, "pct": 100, "step": total, "total": total, "label": "Optimization complete!", "elapsed": elapsed})
+                print(f"\r[DB] [{'#' * 20}] 100% ({total}/{total}) Optimization complete in {elapsed:.1f}s!{' ' * 24}\n", flush=True)
+            else:
+                conn.execute("PRAGMA optimize;")
+        except Exception as exc:
+            DB_OPTIMIZATION_STATE.update({"running": False, "label": f"Warning: {exc}"})
+            print(f"\n[DB] Index optimization warning: {exc}", flush=True)
+        _INDEX_MIGRATED = True
 
 def get_db():
     conn = sqlite3.connect(DB_PATH, timeout=60.0, check_same_thread=False)
@@ -20,6 +69,7 @@ def get_db():
     conn.execute("PRAGMA mmap_size=2147483648")
     conn.execute("PRAGMA temp_store=MEMORY")
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='remove_packet_payloads'").fetchone():
+        _ensure_search_indexes(conn)
         return conn
     conn.executescript('''
         PRAGMA journal_mode = WAL;
@@ -72,8 +122,10 @@ def get_db():
             entity TEXT,
             PRIMARY KEY (file_id, entity)
         ) WITHOUT ROWID;
-        CREATE INDEX IF NOT EXISTS idx_fo_op ON file_opcodes(opcode_id);
+        CREATE INDEX IF NOT EXISTS idx_fo_op_file_cnt ON file_opcodes(opcode_id, file_id, pkt_count);
         CREATE INDEX IF NOT EXISTS idx_fe_ent ON file_entities(entity);
+        CREATE INDEX IF NOT EXISTS idx_sf_exp_id ON sniff_files(expansion, id);
+        DROP INDEX IF EXISTS idx_fo_op;
         CREATE TABLE IF NOT EXISTS unsupported_builds (
             build TEXT PRIMARY KEY,
             wpp_mtime REAL DEFAULT 0,
@@ -92,6 +144,7 @@ def get_db():
         );
         COMMIT;
     ''')
+    _ensure_search_indexes(conn)
     return conn
 
 
@@ -251,3 +304,13 @@ def get_previously_failed_files() -> set:
         return set()
     finally:
         conn.close()
+
+
+def _bg_index_warmup():
+    try:
+        _w_conn = get_db()
+        _w_conn.close()
+    except Exception:
+        pass
+
+threading.Thread(target=_bg_index_warmup, daemon=True).start()
