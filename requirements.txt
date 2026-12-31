@@ -4,5 +4,6 @@ pydantic>=2.9.0
 py7zr>=1.1.5
 rarfile>=4.2
 psutil>=5.9
+Pillow>=10.0
 
 python-multipart
