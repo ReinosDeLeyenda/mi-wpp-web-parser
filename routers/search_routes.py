@@ -648,14 +648,18 @@ def get_capture_gossip(file_id: int = Query(..., gt=0)):
     npc_texts = {}
     npc_display_ids = {}
     initial_known_displays = {}
+    _dconn = None
     try:
-        with closing(get_db()) as _dconn:
-            _ensure_entity_displays_table(_dconn)
-            for _dr in _dconn.execute("SELECT entry, display_id FROM entity_displays").fetchall():
-                initial_known_displays[int(_dr["entry"])] = int(_dr["display_id"])
+        _dconn = get_db()
+        _ensure_entity_displays_table(_dconn)
+        for _dr in _dconn.execute("SELECT entry, display_id FROM entity_displays").fetchall():
+            initial_known_displays[int(_dr["entry"])] = int(_dr["display_id"])
         npc_display_ids.update(initial_known_displays)
     except Exception:
         pass
+    finally:
+        if _dconn:
+            _dconn.close()
     guid_to_npc_ent = {}
     disp_re = re.compile(r"UNIT_FIELD_DISPLAYID\s*:\s*(\d+)")
     ent_block_re = re.compile(r"\bEntry\s*:\s*(\d+)")
@@ -1009,7 +1013,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
 
     guid_entry_re = re.compile(r"(?:(?:Creature|Vehicle|Pet)/\d+[^\r\n]{0,45}|Type(?:Mask)?:\s*[^:\r\n]*?\b(?:Creature|Unit|Vehicle|Pet)\b[^:\r\n]*?)Entry:\s*(\d+)")
     guid_pair_re = re.compile(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)\s*(?:(?:Creature|Vehicle|Pet)/\d+[^\r\n]{0,45}|Type(?:Mask)?:\s*[^:\r\n]*?\b(?:Creature|Unit|Vehicle|Pet)\b[^:\r\n]*?)Entry:\s*(\d+)")
-    player_pair_re = re.compile(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)\s*(?:Player/\d+|Type:\s*Player)\b[^\r\n]*?(?:Name:\s*([A-Za-zÃ€-Ã¿]+))?")
+    player_pair_re = re.compile(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)\s*(?:Player/\d+|Type:\s*Player)\b[^\r\n]*?(?:Name:\s*([A-Za-z\u00C0-\u00FF]+))?")
     spell_re = re.compile(r"\bSpell(?:\s*ID)?\s*:\s*(\d+)\b")
     pos_re = re.compile(r"X:\s*(-?[\d\.]+)\s+Y:\s*(-?[\d\.]+)\s+Z:\s*(-?[\d\.]+)")
     dest_re = re.compile(r"(?:Destination|Waypoint\s*Endpoint|WayPoints?|Points?|Position)\s*(?:\[\d+\])?\s*:\s*X:\s*(-?[\d\.]+)\s+Y:\s*(-?[\d\.]+)\s+Z:\s*(-?[\d\.]+)")
@@ -1151,7 +1155,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         is_update = ("UPDATE_OBJECT" in op)
         if "NAME_QUERY" in op and "Name:" in body:
             m_nq_g = re.search(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)", body)
-            m_nq_n = re.search(r"^\s*(?:Player\s*)?Name:\s*([A-Za-zÃ€-Ã¿]+)", body, re.MULTILINE)
+            m_nq_n = re.search(r"^\s*(?:Player\s*)?Name:\s*([A-Za-z\u00C0-\u00FF]+)", body, re.MULTILINE)
             if m_nq_g and m_nq_n:
                 p_int = int(m_nq_g.group(1), 16)
                 p_nm = m_nq_n.group(1).strip()
@@ -1197,7 +1201,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
 
         if "NAME_QUERY" in op and "Name:" in body:
             m_nq_g = re.search(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)", body)
-            m_nq_n = re.search(r"^\s*Name:\s*([A-Za-zÃ€-Ã¿]+)", body, re.MULTILINE)
+            m_nq_n = re.search(r"^\s*Name:\s*([A-Za-z\u00C0-\u00FF]+)", body, re.MULTILINE)
             if m_nq_g and m_nq_n:
                 p_hex, p_nm = m_nq_g.group(1), m_nq_n.group(1).strip()
                 player_names[p_hex] = p_nm
@@ -1319,7 +1323,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         elif "ATTACK_STOP" in op:
             events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": "Sale de combate / Detiene ataque (SMSG_ATTACK_STOP)"})
         elif "AI_REACTION" in op:
-            events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": "ReacciÃ³n de IA / Aggro (SMSG_AI_REACTION)"})
+            events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": "Reaccion de IA / Aggro (SMSG_AI_REACTION)"})
         elif "SPELL_START" in op or "SPELL_GO" in op or "SPELL_CHANNEL_START" in op:
             m_sp = spell_re.search(body)
             sp_id = int(m_sp.group(1)) if m_sp else 0
@@ -1488,4 +1492,16 @@ def api_wowee_npc_portrait(display_id: int = Query(...), expansion: str = Query(
     png = render_npc_portrait_png(int(display_id), hint, size=320)
     if not png:
         raise HTTPException(404, "NPC portrait not found in Wowee/Data")
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/api/wmo-texture")
+def api_wmo_texture(path: str = Query(...), expansion: str = Query("V3")):
+    from fastapi.responses import Response
+    from wmo_room_loader import get_wmo_texture_png
+    exp_u = (expansion or "V3").upper()
+    hint = "classic" if exp_u == "V1" else ("tbc" if exp_u == "V2" else "wotlk")
+    png = get_wmo_texture_png(path, hint)
+    if not png:
+        raise HTTPException(404, "WMO texture not found in Wowee/Data")
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})

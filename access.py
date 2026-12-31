@@ -43,7 +43,7 @@ def auth_retry_after(client):
 # Key by matched route template so a new action needs an explicit permission.
 POLICY = {
     GUEST: {
-        "GET": {"/", "/upload", "/favicon.ico", "/api/auth/status", "/api/auth/github/login", "/api/auth/github/callback", "/api/wowee-worldmap-img", "/api/wowee-npc-portrait"},
+        "GET": {"/", "/upload", "/favicon.ico", "/api/auth/status", "/api/auth/github/login", "/api/auth/github/callback", "/api/wowee-worldmap-img", "/api/wowee-npc-portrait", "/api/wmo-texture"},
         "POST": {
             "/api/release-capture","/api/auth/setup", "/api/auth/login", "/api/auth/logout", "/api/upload-sniffs"},
     },

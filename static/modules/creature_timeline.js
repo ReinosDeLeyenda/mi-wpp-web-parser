@@ -70,7 +70,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
           <div id="ct-main-dbg-panel" style="display:none;background:#0d1117;border-bottom:1px solid #f0883e;padding:8px 10px;font-family:monospace;font-size:11px;color:#c9d1d9;max-height:190px;overflow:auto;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong style="color:#f0883e;">Timeline &amp; Capture Debug Log</strong><button type="button" id="ct-main-dbg-copy" class="secondary" style="padding:1px 8px;font-size:10.5px;">Debug</button></div><pre id="ct-main-dbg-pre" style="margin:0;white-space:pre-wrap;word-break:break-word;">Sin peticiones aun.</pre></div>
           <div id="ct-body" style="flex:1;overflow-y:auto;padding:10px;font-size:12.5px;">Selecciona un NPC de la lista o escribe su Entry ID y pulsa Analizar ID.</div>
           <div id="ct-3d-wrap" style="display:none;flex:1;flex-direction:column;background:#070b10;">
-            <div style="position:relative;flex:1;display:flex;overflow:hidden;"><canvas id="ct-3d-canvas" style="width:100%;height:100%;cursor:grab;display:block;"></canvas><div id="ct-3d-dbg-box" style="display:none;position:absolute;top:8px;left:8px;max-width:440px;max-height:78%;overflow:auto;background:rgba(13,17,23,0.92);border:1px solid #f0883e;border-radius:6px;padding:8px;font-family:monospace;font-size:11px;color:#c9d1d9;z-index:5;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong style="color:#f0883e;">3D / WMO Debug Log</strong><button type="button" id="ct-3d-dbg-copy" class="secondary" style="padding:1px 6px;font-size:10px;">Copiar Log</button></div><pre id="ct-3d-dbg-pre" style="margin:0;white-space:pre-wrap;word-break:break-word;"></pre></div></div>
+            <div style="position:relative;flex:1;display:flex;overflow:hidden;"><canvas id="ct-3d-gl" style="position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;"></canvas><canvas id="ct-3d-canvas" style="position:relative;width:100%;height:100%;cursor:grab;display:block;background:transparent;"></canvas><div id="ct-3d-dbg-box" style="display:none;position:absolute;top:8px;left:8px;max-width:440px;max-height:78%;overflow:auto;background:rgba(13,17,23,0.92);border:1px solid #f0883e;border-radius:6px;padding:8px;font-family:monospace;font-size:11px;color:#c9d1d9;z-index:5;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong style="color:#f0883e;">3D / WMO Debug Log</strong><button type="button" id="ct-3d-dbg-copy" class="secondary" style="padding:1px 6px;font-size:10px;">Copiar Log</button></div><pre id="ct-3d-dbg-pre" style="margin:0;white-space:pre-wrap;word-break:break-word;"></pre></div></div>
             <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:#161b22;border-top:1px solid #21262d;font-size:11.5px;">
               <button type="button" id="ct-3d-play" class="secondary" style="padding:2px 8px;font-size:11px;">Play</button>
               <input type="range" id="ct-3d-slider" min="0" max="100" value="100" style="flex:1;">
@@ -98,7 +98,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
     modal.querySelector('#ct-close-btn').onclick = () => { modal.style.display = 'none'; };
     const npcSel = modal.querySelector('#ct-npc-sel'), filterInp = modal.querySelector('#ct-npc-filter'), goBtn = modal.querySelector('#ct-go-btn');
     const catSel = modal.querySelector('#ct-cat-sel'), relCol = modal.querySelector('#ct-related-col'), spellsCol = modal.querySelector('#ct-spells-col');
-    const mainDbgBtn = modal.querySelector('#ct-main-dbg-btn'), mainDbgPanel = modal.querySelector('#ct-main-dbg-panel'), mainDbgPre = modal.querySelector('#ct-main-dbg-pre'), mainDbgCopy = modal.querySelector('#ct-main-dbg-copy'), spellClearBtn = modal.querySelector('#ct-spell-clear'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names'), reset3dBtn = modal.querySelector('#ct-3d-reset'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
+    const mainDbgBtn = modal.querySelector('#ct-main-dbg-btn'), mainDbgPanel = modal.querySelector('#ct-main-dbg-panel'), mainDbgPre = modal.querySelector('#ct-main-dbg-pre'), mainDbgCopy = modal.querySelector('#ct-main-dbg-copy'), spellClearBtn = modal.querySelector('#ct-spell-clear'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), glCvs3d = modal.querySelector('#ct-3d-gl'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names'), reset3dBtn = modal.querySelector('#ct-3d-reset'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
     let allNpcs = [], curEvents = [], curTracks3D = [], curMapId = null, curExp = 'V3', curWmoMesh = null, curTimelineDbg = null, curWmoDbg = null, curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.65, camPitch = 0.55, camZoom = 1.0, panX = 0, panY = 0, panZ = 0;
 
     const CAT_STYLE = {
@@ -225,6 +225,172 @@ async function openCreatureTimelineModal(presetEntry = null) {
     }
 
 
+
+    let glState = null;
+    function initWmoWebGL() {
+      if (glState || !glCvs3d) return glState;
+      const gl = glCvs3d.getContext('webgl', { antialias: true, alpha: false });
+      if (!gl) return null;
+      const vsSrc = `
+        attribute vec3 aPos;
+        attribute vec3 aNorm;
+        attribute vec2 aUv;
+        uniform vec3 uCenter;
+        uniform float uYaw;
+        uniform float uPitch;
+        uniform float uScale;
+        uniform vec2 uAspect;
+        varying vec2 vUv;
+        varying float vShade;
+        void main() {
+          vec3 d = aPos - uCenter;
+          float cy = cos(uYaw), sy = sin(uYaw);
+          float cp = cos(uPitch), sp = sin(uPitch);
+          float rx = d.x * cy - d.y * sy;
+          float ry = d.x * sy + d.y * cy;
+          float rz = d.z * cp - ry * sp;
+          float depth = d.z * sp + ry * cp;
+          float sx = rx * uScale * uAspect.x;
+          float sy2 = rz * uScale * uAspect.y;
+          float zNdc = clamp(-depth / 380.0, -0.98, 0.98);
+          gl_Position = vec4(sx, sy2, zNdc, 1.0);
+          vUv = aUv;
+          vec3 lightDir = normalize(vec3(0.45, 0.35, 0.82));
+          vShade = clamp(0.48 + 0.52 * max(dot(normalize(aNorm), lightDir), 0.15), 0.35, 1.15);
+        }
+      `;
+      const fsSrc = `
+        precision mediump float;
+        uniform sampler2D uTex;
+        uniform int uHasTex;
+        uniform int uAlphaTest;
+        varying vec2 vUv;
+        varying float vShade;
+        void main() {
+          vec4 base = uHasTex == 1 ? texture2D(uTex, vUv) : vec4(0.32, 0.42, 0.56, 1.0);
+          if (uAlphaTest == 1 && base.a < 0.35) discard;
+          gl_FragColor = vec4(base.rgb * vShade, 1.0);
+        }
+      `;
+      const compile = (type, src) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        return s;
+      };
+      const prog = gl.createProgram();
+      gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+      gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+      gl.linkProgram(prog);
+      gl.useProgram(prog);
+      const texCache = {};
+      const getGlTex = (texPath) => {
+        if (!texPath) return null;
+        if (texCache[texPath]) return texCache[texPath];
+        const tex = gl.createTexture();
+        const rec = { tex, ready: false };
+        texCache[texPath] = rec;
+        const img = new Image();
+        img.onload = () => {
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          rec.ready = true;
+          if (is3dOpen) requestAnimationFrame(drawEncounter3D);
+        };
+        img.src = `/api/wmo-texture?path=${encodeURIComponent(texPath)}&expansion=${encodeURIComponent(curExp || 'V3')}`;
+        return rec;
+      };
+      glState = {
+        gl, prog,
+        aPos: gl.getAttribLocation(prog, 'aPos'),
+        aNorm: gl.getAttribLocation(prog, 'aNorm'),
+        aUv: gl.getAttribLocation(prog, 'aUv'),
+        uCenter: gl.getUniformLocation(prog, 'uCenter'),
+        uYaw: gl.getUniformLocation(prog, 'uYaw'),
+        uPitch: gl.getUniformLocation(prog, 'uPitch'),
+        uScale: gl.getUniformLocation(prog, 'uScale'),
+        uAspect: gl.getUniformLocation(prog, 'uAspect'),
+        uTex: gl.getUniformLocation(prog, 'uTex'),
+        uHasTex: gl.getUniformLocation(prog, 'uHasTex'),
+        uAlphaTest: gl.getUniformLocation(prog, 'uAlphaTest'),
+        getGlTex,
+        meshKey: null,
+        vboPos: null, vboNorm: null, vboUv: null,
+        gpuBatches: []
+      };
+      return glState;
+    }
+
+    function renderWmoWebGL(W, H, cx, cy, cz, scale) {
+      const st = initWmoWebGL();
+      if (!st || !glCvs3d) return false;
+      glCvs3d.width = W;
+      glCvs3d.height = H;
+      const gl = st.gl;
+      gl.viewport(0, 0, W, H);
+      gl.clearColor(0.03, 0.045, 0.065, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      if (!curWmoMesh || !curWmoMesh.ok || (wmo3dChk && !wmo3dChk.checked) || !Array.isArray(curWmoMesh.batches) || !curWmoMesh.batches.length) {
+        return false;
+      }
+      if (st.meshKey !== curWmoMesh) {
+        st.meshKey = curWmoMesh;
+        const nV = curWmoMesh.verts.length;
+        const posArr = new Float32Array(nV * 3);
+        const normArr = new Float32Array(nV * 3);
+        const uvArr = new Float32Array(nV * 2);
+        for (let i = 0; i < nV; i++) {
+          const v = curWmoMesh.verts[i];
+          const n = (curWmoMesh.normals && curWmoMesh.normals[i]) || [0, 0, 1];
+          const u = (curWmoMesh.uvs && curWmoMesh.uvs[i]) || [0, 0];
+          posArr[i * 3] = v[0]; posArr[i * 3 + 1] = v[1]; posArr[i * 3 + 2] = v[2];
+          normArr[i * 3] = n[0]; normArr[i * 3 + 1] = n[1]; normArr[i * 3 + 2] = n[2];
+          uvArr[i * 2] = u[0]; uvArr[i * 2 + 1] = u[1];
+        }
+        st.vboPos = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, st.vboPos); gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.STATIC_DRAW);
+        st.vboNorm = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, st.vboNorm); gl.bufferData(gl.ARRAY_BUFFER, normArr, gl.STATIC_DRAW);
+        st.vboUv = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, st.vboUv); gl.bufferData(gl.ARRAY_BUFFER, uvArr, gl.STATIC_DRAW);
+        st.gpuBatches = curWmoMesh.batches.map(b => {
+          const ibo = gl.createBuffer();
+          const idxArr = new Uint32Array(b.tris);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxArr, gl.STATIC_DRAW);
+          return { tex: b.tex, blend: b.blend, ibo, count: idxArr.length };
+        });
+        gl.getExtension('OES_element_index_uint');
+      }
+      gl.useProgram(st.prog);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.bindBuffer(gl.ARRAY_BUFFER, st.vboPos); gl.enableVertexAttribArray(st.aPos); gl.vertexAttribPointer(st.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, st.vboNorm); gl.enableVertexAttribArray(st.aNorm); gl.vertexAttribPointer(st.aNorm, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, st.vboUv); gl.enableVertexAttribArray(st.aUv); gl.vertexAttribPointer(st.aUv, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform3f(st.uCenter, cx + panX, cy + panY, cz + panZ);
+      gl.uniform1f(st.uYaw, camYaw);
+      gl.uniform1f(st.uPitch, camPitch);
+      gl.uniform1f(st.uScale, scale);
+      gl.uniform2f(st.uAspect, 2.0 / Math.max(1, W), 2.0 / Math.max(1, H));
+      gl.uniform1i(st.uTex, 0);
+      for (const gb of st.gpuBatches) {
+        const tRec = st.getGlTex(gb.tex);
+        if (tRec && tRec.ready) {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, tRec.tex);
+          gl.uniform1i(st.uHasTex, 1);
+        } else {
+          gl.uniform1i(st.uHasTex, 0);
+        }
+        gl.uniform1i(st.uAlphaTest, gb.blend === 1 ? 1 : 0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gb.ibo);
+        gl.drawElements(gl.TRIANGLES, gb.count, gl.UNSIGNED_INT, 0);
+      }
+      return true;
+    }
+
     function drawEncounter3D() {
       if (!cvs3d || !is3dOpen) return;
       const rect = cvs3d.getBoundingClientRect();
@@ -265,7 +431,9 @@ async function openCreatureTimelineModal(presetEntry = null) {
         window._ctFetchingWmo = true;
         fetchWmoRoomIfNeeded().finally(() => { window._ctFetchingWmo = false; });
       }
-      // Draw WMO room architecture within 85m of the encounter center
+      const didWebgl = renderWmoWebGL(W, H, cx, cy, cz, scale);
+      // Fallback wireframe only if WebGL batches are unavailable
+      if (!didWebgl)
       if (curWmoMesh && curWmoMesh.ok && (!wmo3dChk || wmo3dChk.checked) && Array.isArray(curWmoMesh.verts) && Array.isArray(curWmoMesh.edges)) {
         ctx.strokeStyle = 'rgba(88, 166, 255, 0.36)';
         ctx.lineWidth = 1;

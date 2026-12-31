@@ -224,8 +224,22 @@ def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: s
 
     root_buf = open(root_wmo_path, "rb").read()
     group_bboxes = []
+    motx_buf = b""
+    materials = []
     for cc, data in _iter_chunks(root_buf):
-        if cc == "MOGI":
+        if cc == "MOTX":
+            motx_buf = data
+        elif cc == "MOMT":
+            # SMOMaterial (64 bytes): flags(0), shader(4), blendMode(8), texture_1(12)
+            for off in range(0, len(data) - 63, 64):
+                _, _, blend_mode, tex1_off = struct.unpack_from("<4I", data, off)
+                tex_name = ""
+                if 0 <= tex1_off < len(motx_buf):
+                    nul = motx_buf.find(b"\x00", tex1_off)
+                    if nul != -1:
+                        tex_name = motx_buf[tex1_off:nul].decode("utf-8", errors="ignore").replace("\\", "/")
+                materials.append({"tex": tex_name, "blend": int(blend_mode)})
+        elif cc == "MOGI":
             for off in range(0, len(data) - 31, 32):
                 flags = struct.unpack_from("<I", data, off)[0]
                 bmin = struct.unpack_from("<3f", data, off + 4)
@@ -234,7 +248,10 @@ def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: s
 
     base_no_ext = root_wmo_path[:-4]
     verts_world = []
+    normals_world = []
+    uvs_world = []
     edges = []
+    batches_by_tex = {}
     matched_groups = []
     R2 = 95.0 * 95.0
 
@@ -244,7 +261,10 @@ def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: s
             continue
         g_buf = open(grp_file, "rb").read()
         g_verts = []
-        g_tris = []
+        g_norms = []
+        g_uvs = []
+        g_indices = []
+        g_batches = []
         for cc, data in _iter_chunks(g_buf):
             if cc == "MOGP" and len(data) > 68:
                 for sub_cc, sub_data in _iter_chunks(data[68:]):
@@ -252,13 +272,25 @@ def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: s
                         for off in range(0, len(sub_data) - 11, 12):
                             vx, vy, vz = struct.unpack_from("<3f", sub_data, off)
                             g_verts.append(_wmo_local_to_world(vx, vy, vz, xform))
+                    elif sub_cc == "MONR":
+                        for off in range(0, len(sub_data) - 11, 12):
+                            nx, ny, nz = struct.unpack_from("<3f", sub_data, off)
+                            g_norms.append([round(nx, 3), round(ny, 3), round(nz, 3)])
+                    elif sub_cc == "MOTV" and not g_uvs:
+                        for off in range(0, len(sub_data) - 7, 8):
+                            u, v = struct.unpack_from("<2f", sub_data, off)
+                            g_uvs.append([round(u, 4), round(v, 4)])
                     elif sub_cc == "MOVI":
-                        for off in range(0, len(sub_data) - 5, 6):
-                            i0, i1, i2 = struct.unpack_from("<3H", sub_data, off)
-                            g_tris.append((i0, i1, i2))
+                        g_indices = list(struct.unpack_from(f"<{len(sub_data)//2}H", sub_data, 0))
+                    elif sub_cc == "MOBA":
+                        # SMOBatch (24 bytes): first_index at +12 (uint32), num_indices at +16 (uint16), material_id at +23 (uint8)
+                        for off in range(0, len(sub_data) - 23, 24):
+                            first_idx = struct.unpack_from("<I", sub_data, off + 12)[0]
+                            num_idx = struct.unpack_from("<H", sub_data, off + 16)[0]
+                            mat_id = sub_data[off + 23]
+                            g_batches.append((first_idx, num_idx, mat_id))
         if not g_verts:
             continue
-        # Keep only vertices within 95m of the boss room world position
         in_room = [((v[0] - wx) ** 2 + (v[1] - wy) ** 2 <= R2 and abs(v[2] - wz) <= 45.0) for v in g_verts]
         if not any(in_room):
             continue
@@ -268,17 +300,63 @@ def load_wmo_room_mesh(map_id: int, wx: float, wy: float, wz: float, exp_hint: s
             if inside:
                 remap[vi] = len(verts_world)
                 verts_world.append(g_verts[vi])
-        seen_e = set()
-        for i0, i1, i2 in g_tris:
-            for a, b in ((i0, i1), (i1, i2), (i2, i0)):
-                if a in remap and b in remap:
-                    ra, rb = remap[a], remap[b]
-                    ek = (ra, rb) if ra < rb else (rb, ra)
-                    if ek not in seen_e:
-                        seen_e.add(ek)
-                        edges.append([ra, rb])
+                normals_world.append(g_norms[vi] if vi < len(g_norms) else [0.0, 0.0, 1.0])
+                uvs_world.append(g_uvs[vi] if vi < len(g_uvs) else [0.0, 0.0])
 
+        if not g_batches and g_indices:
+            g_batches = [(0, len(g_indices), 0)]
+
+        seen_e = set()
+        for first_idx, num_idx, mat_id in g_batches:
+            mat = materials[mat_id] if mat_id < len(materials) else {"tex": "", "blend": 0}
+            if mat["blend"] >= 2:
+                continue
+            b_key = (mat["tex"], mat["blend"])
+            tri_list = batches_by_tex.setdefault(b_key, [])
+            end_idx = min(first_idx + num_idx, len(g_indices))
+            for k in range(first_idx, end_idx - 2, 3):
+                i0, i1, i2 = g_indices[k], g_indices[k + 1], g_indices[k + 2]
+                if i0 in remap and i1 in remap and i2 in remap:
+                    r0, r1, r2 = remap[i0], remap[i1], remap[i2]
+                    tri_list.extend((r0, r1, r2))
+                    for a, b in ((r0, r1), (r1, r2), (r2, r0)):
+                        ek = (a, b) if a < b else (b, a)
+                        if ek not in seen_e:
+                            seen_e.add(ek)
+                            edges.append([a, b])
+
+    batches_out = [{"tex": k[0], "blend": k[1], "tris": v} for k, v in batches_by_tex.items() if v]
     step_e = max(1, len(edges) // 18000)
-    res = {"ok": True, "wmo": os.path.basename(root_wmo_path), "groups": matched_groups, "verts": verts_world, "edges": edges[::step_e]}
+    res = {
+        "ok": True,
+        "wmo": os.path.basename(root_wmo_path),
+        "groups": matched_groups,
+        "verts": verts_world,
+        "normals": normals_world,
+        "uvs": uvs_world,
+        "batches": batches_out,
+        "edges": edges[::step_e],
+    }
     _ROOM_CACHE[key] = res
     return res
+
+_WMO_TEX_CACHE = {}
+
+def get_wmo_texture_png(tex_rel: str, exp_hint: str = "wotlk") -> bytes | None:
+    import io
+    from PIL import Image
+    clean_rel = (tex_rel or "").replace("\\", "/").lstrip("/")
+    if not clean_rel or ".." in clean_rel:
+        return None
+    ck = (clean_rel.lower(), exp_hint)
+    if ck in _WMO_TEX_CACHE:
+        return _WMO_TEX_CACHE[ck]
+    p = _resolve_asset_path(clean_rel, exp_hint)
+    if not p or not os.path.isfile(p):
+        return None
+    im = Image.open(p).convert("RGBA")
+    out = io.BytesIO()
+    im.save(out, format="PNG", optimize=True)
+    png = out.getvalue()
+    _WMO_TEX_CACHE[ck] = png
+    return png
