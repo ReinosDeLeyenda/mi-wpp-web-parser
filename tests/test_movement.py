@@ -1,0 +1,58 @@
+from unittest.mock import patch
+
+import parser_engine as engine
+from routers import search_routes
+import test_index_sources as fixtures
+
+BOSS = "Full: 0xF130008F0401729A Type: Creature Entry: 36612 Low: 94874"
+PET = "Full: 0xF130008F0501729B Type: Creature Entry: 36613 Low: 94875"
+
+
+def pos(x, y=0):
+    return f"X: {x} Y: {y} Z: 42"
+
+
+class MovementTests(fixtures.IndexFixture):
+    def setUp(self):
+        super().setUp()
+        search_routes._CT_TIMELINE_CACHE.clear()
+        self.addCleanup(search_routes._CT_TIMELINE_CACHE.clear)
+        offline = patch.object(search_routes, "resolve_entity_names", return_value={"names": {}})
+        offline.start()
+        self.addCleanup(offline.stop)
+        network = patch("urllib.request.urlopen", side_effect=OSError("offline"))
+        network.start()
+        self.addCleanup(network.stop)
+        self.packets = []
+
+    def add(self, opcode, body, seconds=0):
+        number = len(self.packets) + 1
+        stamp = f"01/01/2020 {seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}.000"
+        self.packets.append(f"ServerToClient: {opcode} (0x10) Time: {stamp} Number: {number}\n{body}\n\n")
+
+    def move(self, start, end, seconds=0, mover=BOSS, extra=""):
+        self.add("SMSG_ON_MONSTER_MOVE",
+                 f"MoverGUID: {mover}\nPosition: {start}\n{extra}Waypoint Endpoint: {end}", seconds)
+
+    def load(self):
+        (self.root / "moves.txt").write_text("".join(self.packets), encoding="utf8")
+        self.parse("moves.txt")
+        return self.files()["moves.txt"]
+
+    def timeline(self):
+        return search_routes.get_capture_creature_timeline(self.load(), 36612)
+
+    def boss_points(self, result):
+        [track] = [t for t in result["tracks_3d"] if t["role"] == "boss"]
+        return [p[1:3] for p in track["pts"]]
+
+    def test_movement_reaches_the_timeline_but_not_the_index_or_search(self):
+        self.add("SMSG_TEST", "SpellID: 1")
+        self.move(pos(0), pos(10))
+        result = self.timeline()
+        self.assertEqual(self.boss_points(result), [[0, 0], [10, 0]])
+        self.assertEqual([e["cat"] for e in result["events"]], ["move"])
+        fid = self.files()["moves.txt"]
+        self.assertEqual(len(engine.load_packets_list_on_demand(fid)), 1)
+        self.assertEqual(search_routes.search_packets(fid, "", "", "", 10, 0)["total_in_file"], 1)
+        self.assertEqual(len(list(engine.iter_packets_on_demand(fid, include_movement=True))), 2)

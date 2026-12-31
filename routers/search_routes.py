@@ -587,7 +587,7 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
     entry_re = re.compile(r"\bEntry:\s*(\d+)\b")
     block_split_re = re.compile(r"(?=^\s*\[\d+\]\s*(?:UpdateType|ObjectGuid):)", re.MULTILINE)
 
-    for pkt in iter_packets_on_demand(int(file_id)):
+    for pkt in iter_packets_on_demand(int(file_id), include_movement=True):
         pkts_scanned += 1
         op = pkt.get("opcode") or ""
         body = pkt.get("payload") or ""
@@ -1128,7 +1128,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             related_npcs[other_eid]["role"] = role
         related_npcs[other_eid]["count"] += 1
 
-    for pkt in iter_packets_on_demand(int(file_id)):
+    for pkt in iter_packets_on_demand(int(file_id), include_movement=True):
         pkts_scanned += 1
         op = pkt.get("opcode") or ""
         body = pkt.get("payload") or ""

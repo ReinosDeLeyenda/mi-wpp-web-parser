@@ -17,7 +17,7 @@ from parsers.versions import detect_expansion_and_patch, detect_expansion_from_h
 from parsers.archives import MAX_EXPANDED, SQLITE_EXTS, RAW_SNIFF_EXTS, SNIFF_EXTS, ARCHIVE_EXTS, inspect_archive_contents, extract_all_nested
 from parsers.sqlite_handler import is_valid_sqlite_sniff, is_raw_binary_sqlite, convert_raw_sqlite_to_pkt, iter_sqlite_sniff_rows, sqlite_build_hint
 from parsers.sqlite_handler import has_sqlite_sidecars as _has_sidecars, require_closed_sqlite
-from parsers.txt_pkt_handler import IGNORED_OPCODES, ENTITY_REGEX, is_valid_wpp_txt, run_wpp_decodifier, iter_packets_from_txt
+from parsers.txt_pkt_handler import IGNORED_OPCODES, MOVEMENT_OPCODES, ENTITY_REGEX, is_valid_wpp_txt, run_wpp_decodifier, iter_packets_from_txt
 
 ON_DEMAND_CACHE = {}
 _CACHE_LOCK = threading.Lock()
@@ -169,9 +169,9 @@ def index_sqlite_to_db(sqlite_path: str, db_filename: str) -> int:
     return _index_packets(db_filename, version, _sqlite_packets(sqlite_path))
 
 
-def _sqlite_packets(path):
+def _sqlite_packets(path, ignored=IGNORED_OPCODES):
     for number, direction, opcode, ophex, timestamp, payload in iter_sqlite_sniff_rows(path):
-        if opcode not in IGNORED_OPCODES:
+        if opcode not in ignored:
             yield {"id": number, "packet_number": number, "direction": direction, "opcode": opcode,
                    "opcode_hex": ophex, "timestamp": timestamp, "payload": payload}
 
@@ -335,8 +335,9 @@ def _raw_process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, tem
         shutil.rmtree(work_dir, ignore_errors=True)
 
 def _iter_source(src_path, inner_name, db_filename, cfg):
+    ignored = IGNORED_OPCODES - MOVEMENT_OPCODES
     if src_path.lower().endswith(".txt"):
-        yield from iter_packets_from_txt(src_path)
+        yield from iter_packets_from_txt(src_path, ignored)
         return
     os.makedirs(cfg["temp_dir"], exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="view_", dir=cfg["temp_dir"]) as work:
@@ -344,21 +345,29 @@ def _iter_source(src_path, inner_name, db_filename, cfg):
             files = extract_sniffs_from_archive(src_path, work)
             src_path = choose_archive_member(files, work, inner_name)
         if src_path.lower().endswith(".txt"):
-            yield from iter_packets_from_txt(src_path)
+            yield from iter_packets_from_txt(src_path, ignored)
             return
         if src_path.lower().endswith(SQLITE_EXTS):
             if not is_raw_binary_sqlite(src_path):
-                yield from _sqlite_packets(src_path)
+                yield from _sqlite_packets(src_path, ignored)
                 return
             temp_pkt = os.path.join(work, "input.pkt")
             convert_raw_sqlite_to_pkt(src_path, temp_pkt)
             txt = run_wpp_decodifier(temp_pkt, db_filename, cfg["wpp_path"])
         else:
             txt = _decode_binary(src_path, db_filename, cfg["wpp_path"], work)
-        yield from iter_packets_from_txt(txt)
+        yield from iter_packets_from_txt(txt, ignored)
 
 
-def iter_packets_on_demand(file_id: int):
+def iter_packets_on_demand(file_id: int, include_movement: bool = False):
+    """Yield the packets of a capture, leaving out creature movement unless requested."""
+    with closing(_iter_all_on_demand(file_id)) as packets:
+        for packet in packets:
+            if include_movement or packet["opcode"] not in MOVEMENT_OPCODES:
+                yield packet
+
+
+def _iter_all_on_demand(file_id: int):
     with closing(get_db()) as conn:
         row = conn.execute("""
             SELECT filename, revision FROM sniff_files f

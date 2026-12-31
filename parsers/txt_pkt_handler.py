@@ -14,6 +14,9 @@ IGNORED_OPCODES = {
     "SMSG_TIME_SYNC_REQUEST", "CMSG_TIME_SYNC_RESPONSE", "SMSG_WARDEN_DATA", "CMSG_WARDEN_DATA"
 }
 
+# Left out of the index because of their volume, but needed by the movement viewers.
+MOVEMENT_OPCODES = frozenset({"SMSG_ON_MONSTER_MOVE"})
+
 HEADER_REGEX = re.compile(
     r"^(ServerToClient|ClientToServer):\s+(\S+)\s+\((0x[0-9A-Fa-f]+)\).*?Time:\s+(\d[\d/:.\s]{0,63})\s+Number:\s+(\d{1,20})\b"
 )
@@ -131,7 +134,7 @@ def run_wpp_decodifier(pkt_path: str, db_filename: str, wpp_path: str, force_no_
     record_wpp_stat(db_filename, "ok", "", out_log)
     return expected_txt
 
-def iter_packets_from_txt(txt_path: str):
+def iter_packets_from_txt(txt_path: str, ignored=IGNORED_OPCODES):
     cur, lines, length = None, [], 0
     max_chars = 32 * 1024 ** 2
     with open(txt_path, "r", encoding="utf-8-sig", errors="replace") as f:
@@ -144,7 +147,7 @@ def iter_packets_from_txt(txt_path: str):
                 if cur:
                     yield {**cur, "payload": "\n".join(lines).strip()}
                 pdir, pop, phex, pts, pnum = m.groups()
-                if pop in IGNORED_OPCODES:
+                if pop in ignored:
                     cur, lines = None, []
                 else:
                     cur, lines = {"id": int(pnum), "packet_number": int(pnum), "direction": pdir, "opcode": pop, "opcode_hex": phex, "timestamp": pts.strip()}, []
