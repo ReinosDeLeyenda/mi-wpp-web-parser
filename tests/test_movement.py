@@ -24,6 +24,8 @@ class MovementTests(fixtures.IndexFixture):
         network.start()
         self.addCleanup(network.stop)
         self.packets = []
+        # A capture with nothing but movement is rejected on import.
+        self.add("SMSG_TEST", "SpellID: 1")
 
     def add(self, opcode, body, seconds=0):
         number = len(self.packets) + 1
@@ -47,7 +49,6 @@ class MovementTests(fixtures.IndexFixture):
         return [p[1:3] for p in track["pts"]]
 
     def test_movement_reaches_the_timeline_but_not_the_index_or_search(self):
-        self.add("SMSG_TEST", "SpellID: 1")
         self.move(pos(0), pos(10))
         result = self.timeline()
         self.assertEqual(self.boss_points(result), [[0, 0], [10, 0]])
@@ -56,3 +57,10 @@ class MovementTests(fixtures.IndexFixture):
         self.assertEqual(len(engine.load_packets_list_on_demand(fid)), 1)
         self.assertEqual(search_routes.search_packets(fid, "", "", "", 10, 0)["total_in_file"], 1)
         self.assertEqual(len(list(engine.iter_packets_on_demand(fid, include_movement=True))), 2)
+
+    def test_waypoints_viewer_lists_creature_routes(self):
+        self.move(pos(0), pos(10))
+        result = search_routes.get_capture_waypoints(self.load())
+        self.assertEqual(result["pkts_scanned"], 2)
+        [route] = result["movers"]
+        self.assertEqual((route["entry"], route["count"]), ("36612", 2))

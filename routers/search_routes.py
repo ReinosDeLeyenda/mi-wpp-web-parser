@@ -580,6 +580,7 @@ def get_capture_summary(file_id: int):
 def get_capture_waypoints(file_id: int = Query(..., gt=0)):
     import math
     movers = {}
+    pkts_scanned = 0
     pos_re = re.compile(r"\bPosition:\s*X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
     pt_re = re.compile(r"(?:\[\d+\]\s*)?(?:Points|Waypoints?|Spline):?[^\r\n]*?X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
     dest_re = re.compile(r"\bDestination:\s*X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
@@ -641,7 +642,7 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
         dist = sum(math.sqrt((pts[i]["x"]-pts[i-1]["x"])**2 + (pts[i]["y"]-pts[i-1]["y"])**2 + (pts[i]["z"]-pts[i-1]["z"])**2) for i in range(1, len(pts)))
         result.append({"key": rec["key"], "entry": rec["entry"], "guid": rec["guid"], "count": len(pts), "distance": round(dist, 2), "points": pts[:1000]})
     result.sort(key=lambda r: r["count"], reverse=True)
-    return {"file_id": file_id, "movers": result[:100]}
+    return {"file_id": file_id, "pkts_scanned": pkts_scanned, "movers": result[:100]}
 
 @router.get("/api/capture-gossip")
 def get_capture_gossip(file_id: int = Query(..., gt=0)):
