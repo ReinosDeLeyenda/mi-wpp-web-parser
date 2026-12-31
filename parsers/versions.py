@@ -9,6 +9,16 @@ def load_wow_versions():
 _VER_DATA = load_wow_versions()
 BUILD_PATCH_RANGES = _VER_DATA["build_patch_ranges"]
 EXP_PREFIX_MAP = _VER_DATA["exp_prefix_map"]
+_EXP_CODES = {name: f"V{number}" for number, name in EXP_PREFIX_MAP.items()}
+
+
+def expansion_code(expansion: str, filename: str = "") -> str:
+    """Translate an indexed expansion such as wotlk to V3. Unknown captures count as V3."""
+    code = _EXP_CODES.get((expansion or "").lower())
+    if code:
+        return code
+    m = re.search(r"\b(V(?:1[0-2]|[1-9]))\b", f"{expansion} {filename}", re.IGNORECASE)
+    return m.group(1).upper() if m else "V3"
 
 def map_build_info(build: int) -> tuple[str, str]:
     for max_b, exp, patch in BUILD_PATCH_RANGES:

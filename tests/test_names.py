@@ -3,6 +3,7 @@ import json
 import urllib.error
 from unittest.mock import patch
 
+from parsers.versions import expansion_code
 from routers import search_routes
 import test_index_sources as fixtures
 
@@ -33,3 +34,13 @@ class NameTests(fixtures.IndexFixture):
         self.assertEqual(names, {})
         self.assertLess(calls, 20)
         self.assertGreater(self.resolve(OSError("offline"), [1])[1], 0)
+
+    def test_names_come_from_the_expansion_of_the_capture(self):
+        name = "wow_3_12340_test.txt"
+        (self.root / name).write_text(fixtures.packet_text("test"), encoding="utf8")
+        self.parse(name)
+        self.assertEqual(expansion_code("wotlk"), "V3")
+        self.assertEqual(expansion_code("cata"), "V4")
+        with patch("urllib.request.urlopen", side_effect=OSError("offline")) as network:
+            search_routes.resolve_entity_names("", "53338", "", "", self.files()[name])
+        self.assertIn("dataEnv=8&", network.call_args.args[0].full_url)

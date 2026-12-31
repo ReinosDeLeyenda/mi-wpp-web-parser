@@ -8,6 +8,7 @@ from time import monotonic
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from parsers.archives import SNIFF_EXTS, ARCHIVE_EXTS
+from parsers.versions import expansion_code
 from paths import within_root
 from fastapi.responses import PlainTextResponse
 import re
@@ -1001,9 +1002,9 @@ def resolve_entity_names(items: str = Query(""), spells: str = Query(""), npcs: 
         _ensure_entity_names_table(conn)
         exp = "V3"
         if file_id:
-            r_exp = conn.execute("SELECT expansion FROM sniff_files WHERE id=?", (int(file_id),)).fetchone()
-            if r_exp and r_exp["expansion"]:
-                exp = str(r_exp["expansion"]).upper()
+            r_exp = conn.execute("SELECT expansion, filename FROM sniff_files WHERE id=?", (int(file_id),)).fetchone()
+            if r_exp:
+                exp = expansion_code(r_exp["expansion"], r_exp["filename"])
 
         def read_known():
             missing = []
@@ -1080,12 +1081,9 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     with closing(get_db()) as conn:
         _ensure_entity_names_table(conn)
         r_exp = conn.execute("SELECT expansion, filename FROM sniff_files WHERE id=?", (int(file_id),)).fetchone()
-        raw_exp = str(r_exp["expansion"] or "") if r_exp else ""
-        raw_fn = str(r_exp["filename"] or "") if r_exp else ""
-        m_v = re.search(r"\b(V(?:1[0-2]|[1-9]))\b", f"{raw_exp} {raw_fn}", re.IGNORECASE)
-        exp = m_v.group(1).upper() if m_v else "V3"
-        npc_names = {int(r["entry"]): r["name"] for r in conn.execute("SELECT entry, name FROM entity_names WHERE kind='npc'").fetchall()}
-        cached_spells = {int(r["entry"]): r["name"] for r in conn.execute("SELECT entry, name FROM entity_names WHERE kind='spell'").fetchall()}
+        exp = expansion_code(r_exp["expansion"], r_exp["filename"]) if r_exp else "V3"
+        npc_names = {int(r["entry"]): r["name"] for r in conn.execute("SELECT entry, name FROM entity_names WHERE kind='npc' AND expansion=?", (exp,)).fetchall()}
+        cached_spells = {int(r["entry"]): r["name"] for r in conn.execute("SELECT entry, name FROM entity_names WHERE kind='spell' AND expansion=?", (exp,)).fetchall()}
 
         if entry is None:
             npcs_list = []
@@ -1421,7 +1419,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     if not npc_names.get(target_e) and target_e not in missing_rel:
         missing_rel.insert(0, target_e)
     # The page asks for the missing names afterwards, so a slow lookup never delays the timeline.
-    missing_names = {"spells": missing_sp[:150], "npcs": missing_rel[:40]}
+    missing_names = {"spells": missing_sp[:150], "npcs": missing_rel[:150]}
     for ev in events:
         sid, reid = ev.get("spell_id"), ev.get("rel_entry")
         if cached_spells.get(sid):
