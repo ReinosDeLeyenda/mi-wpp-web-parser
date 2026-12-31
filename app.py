@@ -309,6 +309,8 @@ async def _configure_win_loop():
         loop.set_exception_handler(_silence_win_sock_err)
 app.include_router(parse_routes.router)
 app.include_router(search_routes.router)
+from routers import gameobjects_routes
+app.include_router(gameobjects_routes.router)
 app.include_router(upload_routes.upload_router)
 app.include_router(auth_routes.auth_router)
 app.include_router(programs_router)

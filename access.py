@@ -51,7 +51,7 @@ POLICY = {
         "GET": {
             "/search", "/api/versions", "/api/packet-raw-hex", "/api/ai-guessed-catalog",
             "/api/export-opcode", "/api/opcode-suggestions", "/api/expansion-counts",
-            "/api/patch-counts", "/api/search-files", "/api/packets", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gossip", "/api/capture-creature-timeline", "/api/wmo-room", "/api/wowee-worldmap-meta", "/api/wowee-worldmap-img", "/api/resolve-names", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gossip", "/api/resolve-names", "/api/stats",
+            "/api/patch-counts", "/api/search-files", "/api/packets", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gameobjects", "/api/indexed-captures", "/api/capture-gossip", "/api/capture-creature-timeline", "/api/wmo-room", "/api/wowee-worldmap-meta", "/api/wowee-worldmap-img", "/api/resolve-names", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gameobjects", "/api/indexed-captures", "/api/capture-gossip", "/api/resolve-names", "/api/stats",
             "/api/export-unparsed", "/api/download/{file_id}", "/api/programs",
             "/api/programs/{prog_id}/download",
         },
@@ -60,7 +60,7 @@ POLICY = {
     ADMIN: {
         "GET": {
             "/api/auth/users", "/api/settings", "/api/progress", "/api/local-sniffs",
-            "/api/junk-files", "/api/quarantine", "/api/duplicates", "/api/corrupt-sniffs", "/api/system-stats", "/api/small-sniffs", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gossip", "/api/resolve-names",
+            "/api/junk-files", "/api/quarantine", "/api/duplicates", "/api/corrupt-sniffs", "/api/system-stats", "/api/small-sniffs", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gameobjects", "/api/indexed-captures", "/api/capture-gossip", "/api/resolve-names",
             "/api/build-stats", "/api/compare-builds", "/api/small-sniffs", "/api/unknown-build-sniffs", "/api/timeout-sniffs", "/api/export-stats-html", "/api/error-breakdown",
             "/api/build-opcodes-progress/{build}", "/api/build-opcodes/{build}",
             "/api/build-opcode-example", "/api/compare-builds", "/api/export-build-examples/{build}",
