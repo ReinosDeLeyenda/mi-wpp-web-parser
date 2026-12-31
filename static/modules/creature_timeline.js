@@ -78,7 +78,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
             <div style="position:relative;flex:1;display:flex;overflow:hidden;"><canvas id="ct-3d-gl" style="position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;"></canvas><canvas id="ct-3d-canvas" style="position:relative;width:100%;height:100%;cursor:grab;display:block;background:transparent;"></canvas><div id="ct-3d-dbg-box" style="display:none;position:absolute;top:8px;left:8px;max-width:440px;max-height:78%;overflow:auto;background:rgba(13,17,23,0.92);border:1px solid #f0883e;border-radius:6px;padding:8px;font-family:monospace;font-size:11px;color:#c9d1d9;z-index:5;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong style="color:#f0883e;">3D / WMO Debug Log</strong><button type="button" id="ct-3d-dbg-copy" class="secondary" style="padding:1px 6px;font-size:10px;">Copiar Log</button></div><pre id="ct-3d-dbg-pre" style="margin:0;white-space:pre-wrap;word-break:break-word;"></pre></div></div>
             <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:#161b22;border-top:1px solid #21262d;font-size:11.5px;">
               <button type="button" id="ct-3d-play" class="secondary" style="padding:2px 8px;font-size:11px;">Play</button>
-              <input type="range" id="ct-3d-slider" min="0" max="100" value="100" style="flex:1;">
+              <input type="range" id="ct-3d-slider" min="0" max="100" step="any" value="100" style="flex:1;">
               <span id="ct-3d-time" style="font-family:monospace;color:#8b949e;min-width:65px;text-align:right;">100%</span>
               <span style="color:#ff7b72;">  Boss</span>
               <span style="color:#e3b341;">  Adds</span>
@@ -131,6 +131,13 @@ async function openCreatureTimelineModal(presetEntry = null) {
       return 'https://wowhead.com';
     }
 
+    // Tracks and events share one clock. curMin3dT is the time of the tracks when an event is at 0.
+    function getTrackTimes() {
+      let minT = Infinity, maxT = -Infinity;
+      curTracks3D.forEach(tr => tr.pts.forEach(([t]) => { if (t < minT) minT = t; if (t > maxT) maxT = t; }));
+      return [minT, maxT];
+    }
+
     function focusCameraOnActor(actorLabelOrEntry, targetRelSec = null) {
       if (!is3dOpen) {
         is3dOpen = true;
@@ -151,8 +158,8 @@ async function openCreatureTimelineModal(presetEntry = null) {
       const tr = curTracks3D.find(t => t.label.toLowerCase().includes(needle)) || curTracks3D.find(t => t.role === 'boss') || curTracks3D[0];
       if (!tr || !tr.pts.length) return;
       if (targetRelSec !== null && Number.isFinite(targetRelSec) && maxT > minT) {
-        const absT = (curMin3dT || minT) + Number(targetRelSec);
-        const pct = Math.max(0, Math.min(100, Math.round(((absT - minT) / (maxT - minT)) * 100)));
+        const absT = curMin3dT + Number(targetRelSec);
+        const pct = Math.max(0, Math.min(100, ((absT - minT) / (maxT - minT)) * 100));
         slider3d.value = String(pct);
       }
       const frac = Number(slider3d.value || 100) / 100;
@@ -214,11 +221,12 @@ async function openCreatureTimelineModal(presetEntry = null) {
         function updateRightTimelineHighlight() {
       if (!rightTlEl) return;
       const pct = Number(slider3d.value || 100);
-      if (fightPosLbl) fightPosLbl.textContent = `${pct}%`;
+      if (fightPosLbl) fightPosLbl.textContent = `${Math.round(pct)}%`;
       if (fightProgFill) fightProgFill.style.height = `${pct}%`;
       if (vertThumb) vertThumb.style.top = `calc(${pct}% - ${pct === 100 ? 8 : 4}px)`;
       const maxEvT = curEvents.length ? Math.max(...curEvents.map(e => Number(e.t || 0))) : 0;
-      const curSec = (maxEvT * pct) / 100;
+      const [minT, maxT] = getTrackTimes();
+      const curSec = maxT > minT ? minT + ((maxT - minT) * pct) / 100 - curMin3dT : (maxEvT * pct) / 100;
       let activeRow = null;
       rightTlEl.querySelectorAll('.ct-rtl-row').forEach(row => {
         const rt = Number(row.dataset.t || 0);
@@ -738,9 +746,10 @@ async function openCreatureTimelineModal(presetEntry = null) {
       if (Number(slider3d.value) >= 100) slider3d.value = '0';
       play3d.textContent = 'Pause';
       playTimer = setInterval(() => {
-        const nxt = Number(slider3d.value) + 1;
-        if (nxt > 100) { clearInterval(playTimer); playTimer = null; play3d.textContent = 'Play'; return; }
-        slider3d.value = String(nxt);
+        const cur = Number(slider3d.value);
+        if (cur >= 100) { clearInterval(playTimer); playTimer = null; play3d.textContent = 'Play'; return; }
+        slider3d.value = String(Math.min(100, cur + 1));
+        updateRightTimelineHighlight();
         drawEncounter3D();
       }, 60);
     };
