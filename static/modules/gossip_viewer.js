@@ -104,7 +104,7 @@
         return { ...info, effMap: 1, vx: Number(info.x) * 0.85 + 9800, vy: Number(info.y) * 0.85 + 13800 };
       }
       if (m === 530 && Number(info.x) > 5500 && Number(info.y) < -4500) {
-        return { ...info, effMap: 0, vx: Number(info.x) * 0.65 + 1050, vy: Number(info.y) * 0.85 - 680 };
+        return { ...info, effMap: 0, vx: Number(info.x) * 0.65 + 1200, vy: Number(info.y) * 0.85 + 1380 };
       }
       return { ...info, effMap: m, vx: info.x, vy: info.y };
     };
