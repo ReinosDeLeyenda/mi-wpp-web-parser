@@ -1,4 +1,4 @@
-from collections import Counter, defaultdict
+﻿from collections import Counter, defaultdict
 from functools import lru_cache
 from contextlib import closing
 import hashlib
@@ -646,6 +646,19 @@ def get_capture_waypoints(file_id: int = Query(..., gt=0)):
 @router.get("/api/capture-gossip")
 def get_capture_gossip(file_id: int = Query(..., gt=0)):
     npc_texts = {}
+    npc_display_ids = {}
+    initial_known_displays = {}
+    try:
+        with closing(get_db()) as _dconn:
+            _ensure_entity_displays_table(_dconn)
+            for _dr in _dconn.execute("SELECT entry, display_id FROM entity_displays").fetchall():
+                initial_known_displays[int(_dr["entry"])] = int(_dr["display_id"])
+        npc_display_ids.update(initial_known_displays)
+    except Exception:
+        pass
+    guid_to_npc_ent = {}
+    disp_re = re.compile(r"UNIT_FIELD_DISPLAYID\s*:\s*(\d+)")
+    ent_block_re = re.compile(r"\bEntry\s*:\s*(\d+)")
     menus = []
     selected_opts = set()
     active_menu_by_npc = {}
@@ -681,6 +694,29 @@ def get_capture_gossip(file_id: int = Query(..., gt=0)):
         op = pkt.get("opcode") or ""
         body = pkt.get("payload") or ""
         pkt_num = pkt.get("packet_number")
+        if "UPDATE_OBJECT" in op:
+            for blk in re.split(r"(?=^\[\d+\]\s*(?:UpdateType|GUID):)", body, flags=re.MULTILINE):
+                me = ent_block_re.search(blk)
+                md = disp_re.search(blk)
+                mg = re.search(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)", blk)
+                eid_val = int(me.group(1)) if me else (guid_to_npc_ent.get(mg.group(1).upper(), 0) if mg else 0)
+                if mg and eid_val:
+                    guid_to_npc_ent[mg.group(1).upper()] = eid_val
+                if md and eid_val:
+                    did_val = int(md.group(1))
+                    npc_display_ids[eid_val] = did_val
+                    for _m in menus:
+                        if int(_m.get("npc_entry") or 0) == eid_val:
+                            _m["display_id"] = did_val
+        elif "CREATURE_QUERY_RESPONSE" in op:
+            me = ent_block_re.search(body)
+            md = re.search(r"\bDisplay\s*(?:ID)?\s*:\s*(\d+)", body, re.IGNORECASE)
+            if me and md and int(md.group(1)) > 0:
+                eid_val, did_val = int(me.group(1)), int(md.group(1))
+                npc_display_ids[eid_val] = did_val
+                for _m in menus:
+                    if int(_m.get("npc_entry") or 0) == eid_val:
+                        _m["display_id"] = did_val
         if "NPC_TEXT_UPDATE" in op or "BROADCAST_TEXT" in op:
             m_tid = entry_re.search(body) or text_id_re.search(body)
             tid = m_tid.group(1) if m_tid else ""
@@ -719,12 +755,13 @@ def get_capture_gossip(file_id: int = Query(..., gt=0)):
                     if me: cur_it["ext_cost"] = int(me.group(1))
             if cur_it: items.append(cur_it)
             items = [x for x in items if x["item_id"] > 0]
-            vendor_obj = {"type": "vendor", "pkt": pkt_num, "npc_entry": npc_e, "items": items[:120]}
+            vendor_obj = {"type": "vendor", "pkt": pkt_num, "npc_entry": npc_e, "display_id": npc_display_ids.get(int(npc_e or 0), 0), "items": items[:120]}
             if items: _attach_outcome(npc_e, vendor_obj)
             if npc_e not in active_menu_by_npc:
                 menus.append({
                     "pkt": pkt_num,
                     "npc_entry": npc_e,
+                    "display_id": npc_display_ids.get(int(npc_e or 0), 0),
                     "menu_id": "0",
                     "text_id": "0",
                     "greeting": f"Vendor Inventory ({len(items)} items)",
@@ -756,6 +793,7 @@ def get_capture_gossip(file_id: int = Query(..., gt=0)):
                 menus.append({
                     "pkt": pkt_num,
                     "npc_entry": npc_e,
+                    "display_id": npc_display_ids.get(int(npc_e or 0), 0),
                     "menu_id": "0",
                     "text_id": "0",
                     "greeting": f"Class / Profession Trainer ({len(spells)} spells)",
@@ -787,9 +825,10 @@ def get_capture_gossip(file_id: int = Query(..., gt=0)):
                 menus.append({
                     "pkt": pkt_num,
                     "npc_entry": npc_e,
+                    "display_id": npc_display_ids.get(int(npc_e or 0), 0),
                     "menu_id": "0",
                     "text_id": "0",
-                    "greeting": f"Flight Master (Current Taxi Node #{cur_node} · {len(unlocked)} unlocked nodes)",
+                    "greeting": f"Flight Master (Current Taxi Node #{cur_node} Â· {len(unlocked)} unlocked nodes)",
                     "options": [{"index": 0, "icon": "2", "text": "Show me where I can fly.", "box_text": "", "box_money": 0, "clicked": True, "outcome": taxi_obj}],
                     "quests": [],
                 })
@@ -856,6 +895,10 @@ def release_capture_cache(file_id: int | None = Query(None)):
     from parser_engine import release_on_demand_cache
     release_on_demand_cache(file_id)
     return {"ok": True, "released": file_id}
+
+
+def _ensure_entity_displays_table(conn):
+    conn.execute("CREATE TABLE IF NOT EXISTS entity_displays (entry INTEGER PRIMARY KEY, display_id INTEGER NOT NULL)")
 
 def _ensure_entity_names_table(conn):
     cols = [r[1] for r in conn.execute("PRAGMA table_info(entity_names)").fetchall()]
@@ -966,7 +1009,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
 
     guid_entry_re = re.compile(r"(?:(?:Creature|Vehicle|Pet)/\d+[^\r\n]{0,45}|Type(?:Mask)?:\s*[^:\r\n]*?\b(?:Creature|Unit|Vehicle|Pet)\b[^:\r\n]*?)Entry:\s*(\d+)")
     guid_pair_re = re.compile(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)\s*(?:(?:Creature|Vehicle|Pet)/\d+[^\r\n]{0,45}|Type(?:Mask)?:\s*[^:\r\n]*?\b(?:Creature|Unit|Vehicle|Pet)\b[^:\r\n]*?)Entry:\s*(\d+)")
-    player_pair_re = re.compile(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)\s*(?:Player/\d+|Type:\s*Player)\b[^\r\n]*?(?:Name:\s*([A-Za-zÀ-ÿ]+))?")
+    player_pair_re = re.compile(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)\s*(?:Player/\d+|Type:\s*Player)\b[^\r\n]*?(?:Name:\s*([A-Za-zÃ€-Ã¿]+))?")
     spell_re = re.compile(r"\bSpell(?:\s*ID)?\s*:\s*(\d+)\b")
     pos_re = re.compile(r"X:\s*(-?[\d\.]+)\s+Y:\s*(-?[\d\.]+)\s+Z:\s*(-?[\d\.]+)")
     dest_re = re.compile(r"(?:Destination|Waypoint\s*Endpoint|WayPoints?|Points?|Position)\s*(?:\[\d+\])?\s*:\s*X:\s*(-?[\d\.]+)\s+Y:\s*(-?[\d\.]+)\s+Z:\s*(-?[\d\.]+)")
@@ -1108,7 +1151,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         is_update = ("UPDATE_OBJECT" in op)
         if "NAME_QUERY" in op and "Name:" in body:
             m_nq_g = re.search(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)", body)
-            m_nq_n = re.search(r"^\s*(?:Player\s*)?Name:\s*([A-Za-zÀ-ÿ]+)", body, re.MULTILINE)
+            m_nq_n = re.search(r"^\s*(?:Player\s*)?Name:\s*([A-Za-zÃ€-Ã¿]+)", body, re.MULTILINE)
             if m_nq_g and m_nq_n:
                 p_int = int(m_nq_g.group(1), 16)
                 p_nm = m_nq_n.group(1).strip()
@@ -1154,7 +1197,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
 
         if "NAME_QUERY" in op and "Name:" in body:
             m_nq_g = re.search(r"(?:Full:\s*)?(0x[0-9A-Fa-f]+)", body)
-            m_nq_n = re.search(r"^\s*Name:\s*([A-Za-zÀ-ÿ]+)", body, re.MULTILINE)
+            m_nq_n = re.search(r"^\s*Name:\s*([A-Za-zÃ€-Ã¿]+)", body, re.MULTILINE)
             if m_nq_g and m_nq_n:
                 p_hex, p_nm = m_nq_g.group(1), m_nq_n.group(1).strip()
                 player_names[p_hex] = p_nm
@@ -1276,7 +1319,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
         elif "ATTACK_STOP" in op:
             events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": "Sale de combate / Detiene ataque (SMSG_ATTACK_STOP)"})
         elif "AI_REACTION" in op:
-            events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": "Reacción de IA / Aggro (SMSG_AI_REACTION)"})
+            events.append({"pkt": pnum, "t": rel_sec, "cat": "combat", "title": "ReacciÃ³n de IA / Aggro (SMSG_AI_REACTION)"})
         elif "SPELL_START" in op or "SPELL_GO" in op or "SPELL_CHANNEL_START" in op:
             m_sp = spell_re.search(body)
             sp_id = int(m_sp.group(1)) if m_sp else 0
@@ -1433,4 +1476,16 @@ def api_wowee_worldmap_img(map_id: int = Query(...), expansion: str = Query("V3"
     png = get_wowee_worldmap_png(int(map_id), hint)
     if not png:
         raise HTTPException(404, "WorldMap BLP tiles not found in Wowee/Data")
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/api/wowee-npc-portrait")
+def api_wowee_npc_portrait(display_id: int = Query(...), expansion: str = Query("V3")):
+    from fastapi.responses import Response
+    from wowee_npc_portrait import render_npc_portrait_png
+    exp_u = (expansion or "V3").upper()
+    hint = "classic" if exp_u == "V1" else ("tbc" if exp_u == "V2" else "wotlk")
+    png = render_npc_portrait_png(int(display_id), hint, size=320)
+    if not png:
+        raise HTTPException(404, "NPC portrait not found in Wowee/Data")
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
