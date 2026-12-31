@@ -100,6 +100,19 @@ async function openCreatureTimelineModal(presetEntry = null) {
                   <label style="display:flex;align-items:center;gap:6px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-wmo" checked> Sala WMO</label>
                   <label style="display:flex;align-items:center;gap:6px;color:#c9d1d9;cursor:pointer;"><input type="checkbox" id="ct-3d-npcs" checked> NPCs 3D</label>
                   <label style="display:flex;align-items:center;gap:6px;color:#f0883e;cursor:pointer;"><input type="checkbox" id="ct-3d-dbg"> Debug</label>
+                  <div style="height:1px;background:#21262d;margin:2px 0;"></div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;color:#c9d1d9;font-size:11.5px;">
+                    <span>Velocidad</span>
+                    <select id="ct-3d-speed" style="background:#0d1117;color:#58a6ff;border:1px solid #30363d;border-radius:4px;padding:1px 4px;font-size:11px;cursor:pointer;">
+                      <option value="1" selected>1x</option>
+                      <option value="2">2x</option>
+                      <option value="3">3x</option>
+                      <option value="5">5x</option>
+                      <option value="10">10x</option>
+                      <option value="25">25x</option>
+                      <option value="50">50x</option>
+                    </select>
+                  </div>
                 </div>
               </div>
               <button type="button" id="ct-3d-reset" class="secondary" style="padding:2px 8px;font-size:11px;" title="WASD: Mover | Q/E: Bajar/Subir | Click Izq: Rotar | Click Der: Desplazar | Rueda: Zoom">Centrar (WASD/QE)</button>
@@ -125,7 +138,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
     modal.querySelector('#ct-close-btn').onclick = () => { modal.style.display = 'none'; };
     const npcSel = modal.querySelector('#ct-npc-sel'), filterInp = modal.querySelector('#ct-npc-filter'), goBtn = modal.querySelector('#ct-go-btn');
     const catSel = modal.querySelector('#ct-cat-sel'), leftCatSel = modal.querySelector('#ct-left-cat-sel'), leftListEl = modal.querySelector('#ct-left-list'), rightTlEl = modal.querySelector('#ct-right-timeline'), fightPosLbl = modal.querySelector('#ct-fight-pos-lbl'), fightProgFill = modal.querySelector('#ct-fight-prog-fill'), vertTrack = modal.querySelector('#ct-vert-track'), vertThumb = modal.querySelector('#ct-vert-thumb');
-    const mainDbgBtn = modal.querySelector('#ct-main-dbg-btn'), mainDbgPanel = modal.querySelector('#ct-main-dbg-panel'), mainDbgPre = modal.querySelector('#ct-main-dbg-pre'), mainDbgCopy = modal.querySelector('#ct-main-dbg-copy'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), glCvs3d = modal.querySelector('#ct-3d-gl'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), layers3dBtn = modal.querySelector('#ct-3d-layers-btn'), layers3dMenu = modal.querySelector('#ct-3d-layers-menu'), boss3dChk = modal.querySelector('#ct-3d-boss'), adds3dChk = modal.querySelector('#ct-3d-adds'), players3dChk = modal.querySelector('#ct-3d-players'), bossTrailChk = modal.querySelector('#ct-3d-boss-trail'), addsTrailChk = modal.querySelector('#ct-3d-adds-trail'), playersTrailChk = modal.querySelector('#ct-3d-players-trail'), names3dChk = modal.querySelector('#ct-3d-names'), reset3dBtn = modal.querySelector('#ct-3d-reset'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), npcs3dChk = modal.querySelector('#ct-3d-npcs'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
+    const mainDbgBtn = modal.querySelector('#ct-main-dbg-btn'), mainDbgPanel = modal.querySelector('#ct-main-dbg-panel'), mainDbgPre = modal.querySelector('#ct-main-dbg-pre'), mainDbgCopy = modal.querySelector('#ct-main-dbg-copy'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), glCvs3d = modal.querySelector('#ct-3d-gl'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), layers3dBtn = modal.querySelector('#ct-3d-layers-btn'), layers3dMenu = modal.querySelector('#ct-3d-layers-menu'), boss3dChk = modal.querySelector('#ct-3d-boss'), adds3dChk = modal.querySelector('#ct-3d-adds'), players3dChk = modal.querySelector('#ct-3d-players'), bossTrailChk = modal.querySelector('#ct-3d-boss-trail'), addsTrailChk = modal.querySelector('#ct-3d-adds-trail'), playersTrailChk = modal.querySelector('#ct-3d-players-trail'), names3dChk = modal.querySelector('#ct-3d-names'), reset3dBtn = modal.querySelector('#ct-3d-reset'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), npcs3dChk = modal.querySelector('#ct-3d-npcs'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), speed3dSel = modal.querySelector('#ct-3d-speed'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
     let allNpcs = [], curEvents = [], curTracks3D = [], curMapId = null, curExp = 'V3', curWmoMesh = null, curTimeline = null, curTimelineDbg = null, curWmoDbg = null, curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.78, camPitch = 0.42, camZoom = 1.0, panX = 0, panY = 0, panZ = 0, camX = 0, camY = 0, camZ = 0, camInitKey = '';
 
     const CAT_STYLE = {
@@ -917,7 +930,11 @@ async function openCreatureTimelineModal(presetEntry = null) {
       playTimer = setInterval(() => {
         const cur = Number(slider3d.value);
         if (cur >= 100) { clearInterval(playTimer); playTimer = null; play3d.textContent = 'Play'; return; }
-        slider3d.value = String(Math.min(100, cur + 1));
+        const spd = Number(speed3dSel ? speed3dSel.value : 1) || 1;
+        const ptsAll = curTracks3D.flatMap(t => t.pts);
+        const spanT = ptsAll.length ? Math.max(1, Math.max(...ptsAll.map(p => p[0])) - Math.min(...ptsAll.map(p => p[0]))) : 60;
+        const deltaPct = Math.max(0.02, (0.06 * spd / spanT) * 100);
+        slider3d.value = String(Math.min(100, cur + deltaPct));
         updateRightTimelineHighlight();
         drawEncounter3D();
       }, 60);
