@@ -1518,7 +1518,14 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
                 _tr_v["display_id"] = ct_display_ids.get(target_e, 0)
         if not _tr_v.get("display_id") and _tr_v.get("role") in ("boss", "add"):
             try:
-                from wowee_npc_portrait import find_display_id_by_name
+                from wowee_npc_portrait import find_display_id_from_wcrt, find_display_id_by_name
+                _hint_e = "classic" if exp == "V1" else ("tbc" if exp == "V2" else "wotlk")
+                _m_eid3 = re.match(r"^\[(\d+)\]", _tr_v.get("label") or "")
+                _ent_lookup = int(_m_eid3.group(1)) if _m_eid3 else (target_e if _tr_v.get("role") == "boss" else 0)
+                _by_wcrt = find_display_id_from_wcrt(_ent_lookup, _hint_e) if _ent_lookup > 0 else 0
+                if _by_wcrt > 0:
+                    _tr_v["display_id"] = _by_wcrt
+                    continue
                 _clean_nm = re.sub(r"^\[\d+\]\s*", "", _tr_v.get("label") or "")
                 _hint_e = "classic" if exp == "V1" else ("tbc" if exp == "V2" else "wotlk")
                 _by_nm = find_display_id_by_name(_clean_nm, _hint_e)
