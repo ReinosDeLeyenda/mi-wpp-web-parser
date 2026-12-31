@@ -64,3 +64,10 @@ class MovementTests(fixtures.IndexFixture):
         self.assertEqual(result["pkts_scanned"], 2)
         [route] = result["movers"]
         self.assertEqual((route["entry"], route["count"]), ("36612", 2))
+
+    def test_movement_of_others_facing_the_creature_is_not_its_own(self):
+        self.move(pos(0), pos(10))
+        self.move(pos(50), pos(60), mover=PET, extra=f"FacingGUID: {BOSS}\n")
+        result = self.timeline()
+        self.assertEqual(self.boss_points(result), [[0, 0], [10, 0]])
+        self.assertEqual(len(result["events"]), 1)

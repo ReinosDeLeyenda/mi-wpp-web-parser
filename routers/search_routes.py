@@ -1018,6 +1018,7 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
     spell_re = re.compile(r"\bSpell(?:\s*ID)?\s*:\s*(\d+)\b")
     pos_re = re.compile(r"X:\s*(-?[\d\.]+)\s+Y:\s*(-?[\d\.]+)\s+Z:\s*(-?[\d\.]+)")
     dest_re = re.compile(r"(?:Destination|Waypoint\s*Endpoint|WayPoints?|Points?|Position)\s*(?:\[\d+\])?\s*:\s*X:\s*(-?[\d\.]+)\s+Y:\s*(-?[\d\.]+)\s+Z:\s*(-?[\d\.]+)")
+    mover_re = re.compile(r"^\s*(?:Mover|Unit|Object)?\s*GUID:\s*(?:Full:\s*)?(0x[0-9A-Fa-f]+)", re.MULTILINE | re.IGNORECASE)
     text_re = re.compile(r"^\s*(?:Text|Message)\s*:\s*(.+)$", re.MULTILINE)
     emote_re = re.compile(r"^\s*(?:Emote(?:\s*ID)?|Sound(?:\s*ID)?)\s*:\s*(\d+)", re.MULTILINE)
     hp_re = re.compile(r"UNIT_FIELD_HEALTH\s*:\s*(\d+)")
@@ -1337,9 +1338,13 @@ def get_capture_creature_timeline(file_id: int = Query(...), entry: int | None =
             if sp_id > 0:
                 events.append({"pkt": pnum, "t": rel_sec, "cat": "spell", "spell_id": sp_id, "title": f"Aura: Spell #{sp_id}"})
         elif "MONSTER_MOVE" in op or "SPLINE_MOVE" in op or "MOVE" in op:
+            # The creature can also appear as the facing target of someone else's movement.
+            m_mover = mover_re.search(body)
+            if m_mover and m_mover.group(1) not in target_guids:
+                continue
             all_pts = list(dest_re.finditer(body)) or list(pos_re.finditer(body))
             if all_pts:
-                g_key = matched_guid or f"entry_{target_e}"
+                g_key = (m_mover.group(1) if m_mover else matched_guid) or f"entry_{target_e}"
                 for m_pt in all_pts:
                     px_m, py_m, pz_m = float(m_pt.group(1)), float(m_pt.group(2)), float(m_pt.group(3))
                     _add_3d_pt(f"boss:{g_key}", f"[{target_e}] {npc_names.get(target_e) or 'Boss'}", "boss", rel_sec, px_m, py_m, pz_m)
