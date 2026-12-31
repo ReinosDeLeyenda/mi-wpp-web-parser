@@ -62,9 +62,14 @@ async function openCreatureTimelineModal(presetEntry = null) {
         </div>
       </div>
       <div style="display:grid;grid-template-columns:220px 1fr 245px;gap:10px;height:68vh;">
-        <div style="background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:10px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">
-          <div style="font-size:11.5px;font-weight:bold;color:#8b949e;border-bottom:1px solid #21262d;padding-bottom:5px;">Criaturas Relacionadas</div>
-          <div id="ct-related-col" style="display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:#6e7681;">Sin criaturas relacionadas.</div>
+        <div style="background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:10px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;">
+          <select id="ct-left-cat-sel" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12px;font-weight:bold;">
+            <option value="creatures">Criaturas</option>
+            <option value="boss_spells">Hechizos de Boss</option>
+            <option value="player_spells">Hechizos de PJs</option>
+          </select>
+          <div style="font-size:10.5px;color:#8b949e;line-height:1.35;">Pulsa el <strong style="color:#58a6ff;">titulo</strong> para abrir Wowhead o la <strong style="color:#3fb950;">ficha</strong> para centrar la camara 3D.</div>
+          <div id="ct-left-list" style="display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:#6e7681;">Sin datos cargados.</div>
         </div>
         <div style="position:relative;display:flex;flex-direction:column;background:#0d1117;border:1px solid #21262d;border-radius:8px;overflow:hidden;">
           <div id="ct-main-dbg-panel" style="display:none;background:#0d1117;border-bottom:1px solid #f0883e;padding:8px 10px;font-family:monospace;font-size:11px;color:#c9d1d9;max-height:190px;overflow:auto;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong style="color:#f0883e;">Timeline &amp; Capture Debug Log</strong><button type="button" id="ct-main-dbg-copy" class="secondary" style="padding:1px 8px;font-size:10.5px;">Debug</button></div><pre id="ct-main-dbg-pre" style="margin:0;white-space:pre-wrap;word-break:break-word;">Sin peticiones aun.</pre></div>
@@ -85,20 +90,26 @@ async function openCreatureTimelineModal(presetEntry = null) {
             </div>
           </div>
         </div>
-        <div style="background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:10px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #21262d;padding-bottom:5px;">
-            <span style="font-size:11.5px;font-weight:bold;color:#d2a8ff;">Hechizos Usados</span>
-            <button type="button" id="ct-spell-clear" style="display:none;background:none;border:none;color:#58a6ff;font-size:11px;cursor:pointer;padding:0;">Ver todos</button>
+        <div style="background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:10px;overflow:hidden;display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #21262d;padding-bottom:5px;flex-shrink:0;">
+            <span style="font-size:11.5px;font-weight:bold;color:#3fb950;">Progreso de la Lucha</span>
+            <span id="ct-fight-pos-lbl" style="font-family:monospace;font-size:11px;color:#e3b341;">100%</span>
           </div>
-          <div id="ct-spells-col" style="display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:#6e7681;">Sin hechizos registrados.</div>
+          <div style="display:flex;gap:8px;flex:1;min-height:0;overflow:hidden;">
+            <div id="ct-vert-track" title="Pulsa o arrastra para moverte por la lucha" style="width:14px;height:100%;background:#161b22;border:1px solid #30363d;border-radius:7px;position:relative;cursor:ns-resize;flex-shrink:0;overflow:hidden;">
+              <div id="ct-fight-prog-fill" style="position:absolute;top:0;left:0;right:0;height:100%;background:linear-gradient(180deg,#2ea043 0%,#58a6ff 100%);pointer-events:none;"></div>
+              <div id="ct-vert-thumb" style="position:absolute;left:1px;right:1px;top:calc(100% - 8px);height:8px;background:#ffd100;border-radius:4px;box-shadow:0 0 4px #000;pointer-events:none;"></div>
+            </div>
+            <div id="ct-right-timeline" style="display:flex;flex-direction:column;gap:3px;font-size:11px;color:#8b949e;overflow-y:auto;flex:1;padding-right:2px;">Sin eventos de lucha.</div>
+          </div>
         </div>
       </div>
     </div>`;
 
     modal.querySelector('#ct-close-btn').onclick = () => { modal.style.display = 'none'; };
     const npcSel = modal.querySelector('#ct-npc-sel'), filterInp = modal.querySelector('#ct-npc-filter'), goBtn = modal.querySelector('#ct-go-btn');
-    const catSel = modal.querySelector('#ct-cat-sel'), relCol = modal.querySelector('#ct-related-col'), spellsCol = modal.querySelector('#ct-spells-col');
-    const mainDbgBtn = modal.querySelector('#ct-main-dbg-btn'), mainDbgPanel = modal.querySelector('#ct-main-dbg-panel'), mainDbgPre = modal.querySelector('#ct-main-dbg-pre'), mainDbgCopy = modal.querySelector('#ct-main-dbg-copy'), spellClearBtn = modal.querySelector('#ct-spell-clear'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), glCvs3d = modal.querySelector('#ct-3d-gl'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names'), reset3dBtn = modal.querySelector('#ct-3d-reset'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
+    const catSel = modal.querySelector('#ct-cat-sel'), leftCatSel = modal.querySelector('#ct-left-cat-sel'), leftListEl = modal.querySelector('#ct-left-list'), rightTlEl = modal.querySelector('#ct-right-timeline'), fightPosLbl = modal.querySelector('#ct-fight-pos-lbl'), fightProgFill = modal.querySelector('#ct-fight-prog-fill'), vertTrack = modal.querySelector('#ct-vert-track'), vertThumb = modal.querySelector('#ct-vert-thumb');
+    const mainDbgBtn = modal.querySelector('#ct-main-dbg-btn'), mainDbgPanel = modal.querySelector('#ct-main-dbg-panel'), mainDbgPre = modal.querySelector('#ct-main-dbg-pre'), mainDbgCopy = modal.querySelector('#ct-main-dbg-copy'), bodyEl = modal.querySelector('#ct-body'), copyBtn = modal.querySelector('#ct-copy-btn'), btn3d = modal.querySelector('#ct-3d-btn'), wrap3d = modal.querySelector('#ct-3d-wrap'), glCvs3d = modal.querySelector('#ct-3d-gl'), cvs3d = modal.querySelector('#ct-3d-canvas'), slider3d = modal.querySelector('#ct-3d-slider'), time3d = modal.querySelector('#ct-3d-time'), play3d = modal.querySelector('#ct-3d-play'), names3dChk = modal.querySelector('#ct-3d-names'), reset3dBtn = modal.querySelector('#ct-3d-reset'), wmo3dChk = modal.querySelector('#ct-3d-wmo'), dbg3dChk = modal.querySelector('#ct-3d-dbg'), dbg3dBox = modal.querySelector('#ct-3d-dbg-box'), dbg3dPre = modal.querySelector('#ct-3d-dbg-pre'), dbg3dCopy = modal.querySelector('#ct-3d-dbg-copy');
     let allNpcs = [], curEvents = [], curTracks3D = [], curMapId = null, curExp = 'V3', curWmoMesh = null, curTimelineDbg = null, curWmoDbg = null, curNpcTitle = '', selectedSpellId = null, is3dOpen = false, playTimer = null, camYaw = 0.65, camPitch = 0.55, camZoom = 1.0, panX = 0, panY = 0, panZ = 0;
 
     const CAT_STYLE = {
@@ -111,39 +122,135 @@ async function openCreatureTimelineModal(presetEntry = null) {
       death:   { icon: ' ', color: '#8b949e' }
     };
 
-    function renderSpellsSidebar() {
-      const counts = new Map();
-      curEvents.forEach(ev => {
-        const sid = Number(ev.spell_id || 0);
-        if (!sid) return;
-        const mName = (ev.title || '').match(/(?:castear|Canaliza|\(GO\)|Aura:)\s+(.+?)\s*\(#\d+\)/);
-        const sName = mName ? mName[1] : `Spell #${sid}`;
-        if (!counts.has(sid)) counts.set(sid, { id: sid, name: sName, count: 0 });
-        counts.get(sid).count++;
-      });
-      const list = Array.from(counts.values()).sort((a, b) => b.count - a.count);
-      spellClearBtn.style.display = selectedSpellId ? 'inline' : 'none';
-      if (!list.length) {
-        spellsCol.innerHTML = '<span style="color:#6e7681;">Sin hechizos registrados.</span>';
-        return;
-      }
-      spellsCol.innerHTML = list.map(sp => {
-        const active = selectedSpellId === sp.id;
-        return `<button type="button" class="secondary ct-sp-btn" data-sid="${sp.id}" style="text-align:left;padding:5px 7px;font-size:11px;border-color:${active ? '#d2a8ff' : '#30363d'};background:${active ? '#1f1a2e' : '#161b22'};color:#e6edf3;display:flex;justify-content:space-between;align-items:center;gap:6px;">
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${sp.name} (#${sp.id})"><strong style="color:#d2a8ff;">${sp.id}</strong>   ${sp.name}</span>
-          <span style="color:#8b949e;font-family:monospace;flex-shrink:0;"> ${sp.count}</span>
-        </button>`;
-      }).join('');
-      spellsCol.querySelectorAll('.ct-sp-btn').forEach(b => {
-        b.onclick = () => {
-          const sid = Number(b.dataset.sid);
-          selectedSpellId = (selectedSpellId === sid) ? null : sid;
-          renderSpellsSidebar();
-          renderEvents();
-        };
-      });
+    let curRelated = [], curMin3dT = 0;
+
+    function getWowheadBase() {
+      const e = (curExp || 'V3').toUpperCase();
+      if (e === 'V1') return 'https://wowhead.com';
+      if (e === 'V2') return 'https://wowhead.com';
+      return 'https://wowhead.com';
     }
 
+    function focusCameraOnActor(actorLabelOrEntry, targetRelSec = null) {
+      if (!is3dOpen) {
+        is3dOpen = true;
+        bodyEl.style.display = 'none';
+        wrap3d.style.display = 'flex';
+        btn3d.textContent = 'Ver Timeline';
+      }
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity, minT = Infinity, maxT = -Infinity;
+      curTracks3D.forEach(tr => tr.pts.forEach(([t, x, y, z]) => {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+        if (t < minT) minT = t; if (t > maxT) maxT = t;
+      }));
+      if (!Number.isFinite(minX)) return;
+      const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, cz = (minZ + maxZ) / 2;
+      const needle = String(actorLabelOrEntry || '').toLowerCase();
+      const tr = curTracks3D.find(t => t.label.toLowerCase().includes(needle)) || curTracks3D.find(t => t.role === 'boss') || curTracks3D[0];
+      if (!tr || !tr.pts.length) return;
+      if (targetRelSec !== null && Number.isFinite(targetRelSec) && maxT > minT) {
+        const absT = (curMin3dT || minT) + Number(targetRelSec);
+        const pct = Math.max(0, Math.min(100, Math.round(((absT - minT) / (maxT - minT)) * 100)));
+        slider3d.value = String(pct);
+      }
+      const frac = Number(slider3d.value || 100) / 100;
+      const cutoffT = minT + (maxT - minT) * frac;
+      let pt = tr.pts[0];
+      for (const p of tr.pts) { if (p[0] <= cutoffT + 0.05) pt = p; else break; }
+      panX = pt[1] - cx; panY = pt[2] - cy; panZ = pt[3] - cz;
+      camZoom = Math.max(camZoom, 2.2);
+      updateRightTimelineHighlight();
+      requestAnimationFrame(drawEncounter3D);
+    }
+
+    function renderLeftCards() {
+      const mode = leftCatSel ? leftCatSel.value : 'creatures';
+      const whBase = getWowheadBase();
+      if (mode === 'creatures') {
+        const items = [];
+        const bossTr = curTracks3D.find(t => t.role === 'boss');
+        if (bossTr) items.push({ entry: filterInp.value.trim(), name: bossTr.label.replace(/^\[\d+\]\s*/, ''), role: 'Boss', count: bossTr.pts.length, label: bossTr.label });
+        curRelated.forEach(rn => items.push({ entry: rn.entry, name: rn.name || `NPC #${rn.entry}`, role: rn.role || 'Creature', count: rn.count, label: `[${rn.entry}]` }));
+        if (!items.length) { leftListEl.innerHTML = '<span>Sin criaturas registradas.</span>'; return; }
+        leftListEl.innerHTML = items.map(it => {
+          const isBoss = it.role === 'Boss', isAdd = it.role === 'Summoned / Add';
+          const col = isBoss ? '#ff7b72' : (isAdd ? '#e3b341' : '#79c0ff');
+          return `<div class="ct-left-card" data-actor="${it.label.replace(/"/g, '&quot;')}" style="background:#161b22;border:1px solid #30363d;border-radius:6px;padding:6px 8px;cursor:pointer;display:flex;flex-direction:column;gap:3px;">
+            <a href="${whBase}/npc=${encodeURIComponent(it.entry)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" style="color:${col};font-weight:bold;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">[${it.entry}] ${it.name} ↗</a>
+            <div style="font-size:10px;color:#8b949e;">${it.role} · ${it.count} pkts</div>
+          </div>`;
+        }).join('');
+      } else {
+        const wantPlayer = (mode === 'player_spells');
+        const mapSp = new Map();
+        curEvents.forEach(ev => {
+          const sid = Number(ev.spell_id || 0);
+          if (!sid) return;
+          const isPlr = (ev.caster_type === 'player') || /Player\s+[0-9a-fA-F]+/.test(ev.title || '');
+          if (wantPlayer !== isPlr) return;
+          const mName = (ev.title || '').match(/(?:castear|Canaliza|\(GO\)|Aura:)\s+(.+?)\s*\(#\d+\)/);
+          const sName = mName ? mName[1] : `Spell #${sid}`;
+          const caster = ev.caster_label || (wantPlayer ? 'Player' : 'Boss');
+          if (!mapSp.has(sid)) mapSp.set(sid, { id: sid, name: sName, count: 0, caster, firstT: ev.t });
+          mapSp.get(sid).count++;
+        });
+        const list = Array.from(mapSp.values()).sort((a, b) => b.count - a.count);
+        if (!list.length) { leftListEl.innerHTML = `<span>Sin ${wantPlayer ? 'hechizos de PJs' : 'hechizos de boss'} registrados.</span>`; return; }
+        const accent = wantPlayer ? '#3fb950' : '#d2a8ff';
+        leftListEl.innerHTML = list.map(sp => `<div class="ct-left-card" data-actor="${String(sp.caster).replace(/"/g, '&quot;')}" data-t="${sp.firstT}" style="background:#161b22;border:1px solid #30363d;border-radius:6px;padding:6px 8px;cursor:pointer;display:flex;flex-direction:column;gap:3px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+            <a href="${whBase}/spell=${sp.id}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" style="color:${accent};font-weight:bold;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${sp.name} (#${sp.id}) ↗</a>
+            <span style="color:#8b949e;font-family:monospace;font-size:10.5px;">×${sp.count}</span>
+          </div>
+          <div style="font-size:10px;color:#8b949e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Causante: ${sp.caster} · +${Number(sp.firstT).toFixed(1)}s</div>
+        </div>`).join('');
+      }
+      leftListEl.querySelectorAll('.ct-left-card').forEach(card => {
+        card.onclick = () => focusCameraOnActor(card.dataset.actor, card.dataset.t !== undefined ? Number(card.dataset.t) : null);
+      });
+    }
+        function updateRightTimelineHighlight() {
+      if (!rightTlEl) return;
+      const pct = Number(slider3d.value || 100);
+      if (fightPosLbl) fightPosLbl.textContent = `${pct}%`;
+      if (fightProgFill) fightProgFill.style.height = `${pct}%`;
+      if (vertThumb) vertThumb.style.top = `calc(${pct}% - ${pct === 100 ? 8 : 4}px)`;
+      const maxEvT = curEvents.length ? Math.max(...curEvents.map(e => Number(e.t || 0))) : 0;
+      const curSec = (maxEvT * pct) / 100;
+      let activeRow = null;
+      rightTlEl.querySelectorAll('.ct-rtl-row').forEach(row => {
+        const rt = Number(row.dataset.t || 0);
+        const passed = rt <= curSec + 0.05;
+        row.style.opacity = passed ? '1' : '0.45';
+        row.style.borderLeft = '2px solid transparent';
+        row.style.background = 'transparent';
+        if (passed) activeRow = row;
+      });
+      if (activeRow) {
+        activeRow.style.borderLeft = '2px solid #3fb950';
+        activeRow.style.background = 'rgba(63, 185, 80, 0.14)';
+        activeRow.scrollIntoView({ block: 'nearest' });
+      }
+    }
+
+    function renderRightFightTimeline() {
+      if (!rightTlEl) return;
+      if (!curEvents.length) { rightTlEl.innerHTML = 'Sin eventos de lucha.'; return; }
+      rightTlEl.innerHTML = curEvents.slice(0, 250).map(ev => {
+        const st = CAT_STYLE[ev.cat] || { color: '#c9d1d9' };
+        const actor = ev.caster_label || '';
+        return `<div class="ct-rtl-row" data-t="${ev.t}" data-actor="${String(actor).replace(/"/g, '&quot;')}" style="padding:4px 6px;border-radius:4px;cursor:pointer;display:flex;gap:6px;align-items:baseline;font-family:monospace;">
+          <span style="color:#8b949e;min-width:46px;text-align:right;flex-shrink:0;">+${Number(ev.t).toFixed(1)}s</span>
+          <span style="color:${st.color};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${ev.title}">${ev.title}</span>
+        </div>`;
+      }).join('');
+      rightTlEl.querySelectorAll('.ct-rtl-row').forEach(row => {
+        row.onclick = () => focusCameraOnActor(row.dataset.actor || '', Number(row.dataset.t || 0));
+      });
+      updateRightTimelineHighlight();
+    }
     const ctLogs = [];
     function logCtDebug(tag, payload) {
       const ts = new Date().toLocaleTimeString();
@@ -206,21 +313,10 @@ async function openCreatureTimelineModal(presetEntry = null) {
       update3dDebugPanel();
       if (is3dOpen) { fetchWmoRoomIfNeeded(); requestAnimationFrame(drawEncounter3D); }
       curNpcTitle = `NPC ${d.entry}${d.name ? ` (${d.name})` : ''}`;
-      const rels = d.related || [];
-      if (rels.length) {
-        relCol.innerHTML = rels.map(rn =>
-          `<button type="button" class="secondary ct-rel-chip" data-entry="${rn.entry}" style="text-align:left;padding:5px 7px;font-size:11px;border-color:${rn.role === 'Summoned / Add' ? '#d29922' : '#30363d'};color:${rn.role === 'Summoned / Add' ? '#e3b341' : '#79c0ff'};display:flex;flex-direction:column;gap:2px;">
-            <span style="font-weight:bold;">[${rn.entry}] ${rn.name || 'NPC'}</span>
-            <span style="font-size:10px;color:#8b949e;">${rn.role}   ${rn.count} pkts</span>
-          </button>`
-        ).join('');
-        relCol.querySelectorAll('.ct-rel-chip').forEach(b => {
-          b.onclick = () => { filterInp.value = b.dataset.entry; loadNpcTimeline(b.dataset.entry); };
-        });
-      } else {
-        relCol.innerHTML = 'Sin criaturas relacionadas.';
-      }
-      renderSpellsSidebar();
+      curRelated = d.related || [];
+      curMin3dT = Number(d.min_3d_t || 0);
+      renderLeftCards();
+      renderRightFightTimeline();
       renderEvents();
     }
 
@@ -573,7 +669,28 @@ async function openCreatureTimelineModal(presetEntry = null) {
     });
     if (reset3dBtn) reset3dBtn.onclick = () => { panX = 0; panY = 0; panZ = 0; camZoom = 1.0; drawEncounter3D(); };
     cvs3d.onwheel = (e) => { e.preventDefault(); camZoom = Math.max(0.25, Math.min(30, camZoom * (e.deltaY < 0 ? 1.12 : 0.88))); drawEncounter3D(); };
-    slider3d.oninput = drawEncounter3D;
+    slider3d.oninput = () => { updateRightTimelineHighlight(); drawEncounter3D(); };
+        if (vertTrack) {
+      let scrubbingVert = false;
+      const scrubToClientY = (clientY) => {
+        const rect = vertTrack.getBoundingClientRect();
+        if (rect.height <= 0) return;
+        const pct = Math.max(0, Math.min(100, Math.round(((clientY - rect.top) / rect.height) * 100)));
+        slider3d.value = String(pct);
+        updateRightTimelineHighlight();
+        if (!is3dOpen) {
+          is3dOpen = true;
+          bodyEl.style.display = 'none';
+          wrap3d.style.display = 'flex';
+          btn3d.textContent = 'Ver Timeline';
+        }
+        requestAnimationFrame(drawEncounter3D);
+      };
+      vertTrack.onmousedown = (e) => { scrubbingVert = true; scrubToClientY(e.clientY); };
+      window.addEventListener('mouseup', () => { scrubbingVert = false; });
+      window.addEventListener('mousemove', (e) => { if (scrubbingVert) scrubToClientY(e.clientY); });
+    }
+    if (leftCatSel) leftCatSel.onchange = renderLeftCards;
     if (names3dChk) names3dChk.onchange = drawEncounter3D;
     if (wmo3dChk) wmo3dChk.onchange = drawEncounter3D;
     if (dbg3dChk) dbg3dChk.onchange = () => { update3dDebugPanel(); if (dbg3dChk.checked && !curWmoMesh) fetchWmoRoomIfNeeded(); };
@@ -599,7 +716,7 @@ async function openCreatureTimelineModal(presetEntry = null) {
 
     if (mainDbgBtn) mainDbgBtn.onclick = () => { mainDbgPanel.style.display = mainDbgPanel.style.display === 'none' ? 'block' : 'none'; };
     if (mainDbgCopy) mainDbgCopy.onclick = () => navigator.clipboard && navigator.clipboard.writeText(mainDbgPre.textContent || '');
-    spellClearBtn.onclick = () => { selectedSpellId = null; renderSpellsSidebar(); renderEvents(); };
+    
     goBtn.onclick = () => loadNpcTimeline(filterInp.value);
     filterInp.onkeydown = (e) => { if (e.key === 'Enter') loadNpcTimeline(filterInp.value); };
     npcSel.onchange = () => { if (npcSel.value) { filterInp.value = npcSel.value; loadNpcTimeline(npcSel.value); } };
