@@ -17,11 +17,13 @@ IGNORED_OPCODES = {
 # Left out of the index because of their volume, but needed by the movement viewers.
 MOVEMENT_OPCODES = frozenset({"SMSG_ON_MONSTER_MOVE"})
 
+HEADER_PREFIXES = ("ServerToClient:", "ClientToServer:")
 HEADER_REGEX = re.compile(
     r"^(ServerToClient|ClientToServer):\s+(\S+)\s+\((0x[0-9A-Fa-f]+)\).*?Time:\s+(\d[\d/:.\s]{0,63})\s+Number:\s+(\d{1,20})\b"
 )
+# The lookahead rejects most words before trying every alternative.
 ENTITY_REGEX = re.compile(
-    r"\b(Spell|Entry|Quest|Item|Map|Area|Creature|GameObject|LFGDungeon|Battleground|"
+    r"\b(?=[SEQIMACGLBPNZ])(Spell|Entry|Quest|Item|Map|Area|Creature|GameObject|LFGDungeon|Battleground|"
     r"PageText|NpcText|Gossip|Zone|Phase|Player|Achievement)(?:ID)?\b[:\s=]+(\d{1,20})\b",
     re.IGNORECASE
 )
@@ -141,7 +143,8 @@ def iter_packets_from_txt(txt_path: str, ignored=IGNORED_OPCODES):
         while line := f.readline(max_chars + 1):
             if len(line) > max_chars:
                 raise HTTPException(413, "Decoded line exceeds the packet limit.")
-            m = HEADER_REGEX.match(line) if len(line) <= HEADER_CHARS else None
+            is_header = line.startswith(HEADER_PREFIXES) and len(line) <= HEADER_CHARS
+            m = HEADER_REGEX.match(line) if is_header else None
             if m:
                 length = 0
                 if cur:
