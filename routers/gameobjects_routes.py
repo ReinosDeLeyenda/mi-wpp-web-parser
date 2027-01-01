@@ -195,19 +195,29 @@ def _extract_file_gameobjects(file_id: int, limit_packets: int = 180000):
     return exp, items
 
 @router.get("/api/indexed-captures")
-def api_indexed_captures(q: str = Query(""), limit: int = Query(150)):
+def get_indexed_captures(limit: int = Query(1000, le=5000), expansion: str = Query(""), q: str = Query("")):
     conn = get_db()
     try:
-        ql = (q or "").strip()
-        if ql and ql.isdigit():
-            rows = conn.execute("SELECT f.id, f.filename, f.expansion, f.patch FROM sniff_files f LEFT JOIN file_entities fe ON fe.file_id = f.id WHERE f.id = ? OR fe.entity = ? OR f.filename LIKE ? GROUP BY f.id ORDER BY f.id DESC LIMIT ?", (int(ql), int(ql), f"%{ql}%", int(limit))).fetchall()
-        elif ql:
-            rows = conn.execute("SELECT id, filename, expansion, patch FROM sniff_files WHERE filename LIKE ? ORDER BY id DESC LIMIT ?", (f"%{ql}%", int(limit))).fetchall()
-        else:
-            rows = conn.execute("SELECT id, filename, expansion, patch FROM sniff_files ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
-        return {"captures": [{"id": r["id"], "filename": r["filename"], "expansion": r["expansion"], "patch": r["patch"]} for r in rows]}
+        rows = conn.execute("SELECT id, filename, expansion, patch FROM sniff_files ORDER BY id DESC").fetchall()
+        exp_u = (expansion or "").strip().upper()
+        q_l = (q or "").strip().lower()
+        out = []
+        for r in rows:
+            d = dict(r)
+            fn = d.get("filename") or ""
+            code = _norm_exp(d.get("expansion") or "", fn, d.get("patch") or "")
+            d["norm_exp"] = code
+            if exp_u and code != exp_u:
+                continue
+            if q_l and q_l not in f"#{d['id']} {fn}".lower():
+                continue
+            out.append(d)
+            if len(out) >= int(limit):
+                break
+        return {"captures": out}
     finally:
         conn.close()
+
 
 @router.get("/api/gameobject-expansions")
 def get_gameobject_expansions():

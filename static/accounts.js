@@ -80,7 +80,7 @@ portalReady.then(auth => {
   if (auth.needs_setup) {
     byId('setup-token-label').hidden = !auth.setup_token_required;
     byId('setup-token').required = !!auth.setup_token_required;
-    bindForm('setup', 'setup', () => location.replace('/search?view=config'));
+    bindForm('setup', 'setup', () => location.replace('/config'));
     return;
   }
 

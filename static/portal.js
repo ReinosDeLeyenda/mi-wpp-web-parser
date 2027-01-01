@@ -54,9 +54,9 @@
     <nav aria-label="Main navigation">
       <a href="/search" data-require="user">Search</a>
       <a href="/upload">Upload</a>
-      <a href="/search?view=import" data-require="admin">Import</a>
-      <a href="/search?view=stats" data-require="user">Tools</a>
-      <a href="/search?view=programs" data-require="user">Programs</a>
+      <a href="/import" data-require="admin">Import</a>
+      <a href="/stats" data-require="user">Tools</a>
+      <a href="/programs" data-require="user">Programs</a>
     </nav>
     <select id="wpp-lang-switcher" aria-label="Language">
       <option value="en" lang="en">EN</option><option value="es" lang="es">ES</option><option value="fr" lang="fr">FR</option>
@@ -68,7 +68,7 @@
         <span class="identity" data-raw></span>
         <a href="/?view=profile">My account</a>
         <a href="/?view=users" data-require="admin">Manage users</a>
-        <a href="/search?view=config" data-require="owner">Settings</a>
+        <a href="/config" data-require="owner">Settings</a>
         <button id="btn-unified-logout" type="button">Sign out</button>
       </div>
     </details>`;

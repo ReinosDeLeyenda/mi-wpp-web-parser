@@ -49,18 +49,18 @@ POLICY = {
     },
     USER: {
         "GET": {
-            "/search", "/api/versions", "/api/packet-raw-hex", "/api/ai-guessed-catalog",
+            "/search", "/stats", "/tools", "/duplicates", "/junk", "/analyze", "/audit", "/import", "/programs", "/config", "/notifications", "/github", "/map", "/world-db", "/timeline", "/waypoints", "/api/versions", "/api/packet-raw-hex", "/api/ai-guessed-catalog",
             "/api/export-opcode", "/api/opcode-suggestions", "/api/expansion-counts",
-            "/api/patch-counts", "/api/search-files", "/api/packets", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gameobjects", "/api/gameobject-expansions", "/api/global-gameobjects", "/api/gameobjects/index-status", "/api/indexed-captures", "/api/capture-gossip", "/api/capture-creature-timeline", "/api/wmo-room", "/api/wowee-worldmap-meta", "/api/wowee-worldmap-img", "/api/resolve-names", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gameobjects", "/api/gameobject-expansions", "/api/global-gameobjects", "/api/gameobjects/index-status", "/api/indexed-captures", "/api/capture-gossip", "/api/resolve-names", "/api/stats",
+            "/api/patch-counts", "/api/search-files", "/api/packets", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gameobjects", "/api/gameobject-expansions", "/api/global-gameobjects", "/api/gameobjects/index-status", "/api/world-db/sources", "/api/world-db/browse-sql", "/api/world-db/compare-spawns", "/api/world-db/compare-waypoints", "/api/world-db/compare-gossips", "/api/world-db/import-status/{job_id}", "/api/indexed-captures", "/api/capture-gossip", "/api/capture-creature-timeline", "/api/wmo-room", "/api/wowee-worldmap-meta", "/api/wowee-worldmap-img", "/api/resolve-names", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gameobjects", "/api/gameobject-expansions", "/api/global-gameobjects", "/api/gameobjects/index-status", "/api/world-db/sources", "/api/world-db/browse-sql", "/api/world-db/compare-spawns", "/api/world-db/compare-waypoints", "/api/world-db/compare-gossips", "/api/world-db/import-status/{job_id}", "/api/indexed-captures", "/api/capture-gossip", "/api/resolve-names", "/api/stats",
             "/api/export-unparsed", "/api/download/{file_id}", "/api/programs",
             "/api/programs/{prog_id}/download",
         },
-        "POST": {"/api/auth/update-profile", "/api/programs/{prog_id}/track-download", "/api/gameobjects/index-bg"},
+        "POST": {"/api/auth/update-profile", "/api/programs/{prog_id}/track-download", "/api/gameobjects/index-bg", "/api/world-db/sources", "/api/world-db/browse-sql", "/api/world-db/test"},
     },
     ADMIN: {
         "GET": {
             "/api/auth/users", "/api/settings", "/api/progress", "/api/local-sniffs",
-            "/api/junk-files", "/api/quarantine", "/api/duplicates", "/api/corrupt-sniffs", "/api/system-stats", "/api/small-sniffs", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gameobjects", "/api/gameobject-expansions", "/api/global-gameobjects", "/api/gameobjects/index-status", "/api/indexed-captures", "/api/capture-gossip", "/api/resolve-names",
+            "/api/junk-files", "/api/quarantine", "/api/duplicates", "/api/corrupt-sniffs", "/api/system-stats", "/api/small-sniffs", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gameobjects", "/api/gameobject-expansions", "/api/global-gameobjects", "/api/gameobjects/index-status", "/api/world-db/sources", "/api/world-db/browse-sql", "/api/world-db/compare-spawns", "/api/world-db/compare-waypoints", "/api/world-db/compare-gossips", "/api/world-db/import-status/{job_id}", "/api/indexed-captures", "/api/capture-gossip", "/api/resolve-names",
             "/api/build-stats", "/api/compare-builds", "/api/small-sniffs", "/api/unknown-build-sniffs", "/api/timeout-sniffs", "/api/export-stats-html", "/api/error-breakdown",
             "/api/build-opcodes-progress/{build}", "/api/build-opcodes/{build}",
             "/api/build-opcode-example", "/api/compare-builds", "/api/export-build-examples/{build}",
@@ -70,11 +70,11 @@ POLICY = {
             "/api/auth/users", "/api/parse", "/api/parse-selected", "/api/parse-all",
             "/api/cancel-parse", "/api/repair-corrupt", "/api/delete-files-batch",
             "/api/delete-junk-files", "/api/restore-file", "/api/delete-error-sniff", "/api/auto-sort-unparsed", "/api/delete-small-sniffs-batch",
-            "/api/reset-ram-stats", "/api/force-parse-timeout", "/api/reparse-build/{build}", "/api/move-sniff-file", "/api/auto-sort-unparsed", "/api/compare-builds", "/api/diagnose-sniff", "/api/gameobjects/index-bg",
+            "/api/reset-ram-stats", "/api/force-parse-timeout", "/api/reparse-build/{build}", "/api/move-sniff-file", "/api/auto-sort-unparsed", "/api/compare-builds", "/api/diagnose-sniff", "/api/gameobjects/index-bg", "/api/world-db/sources", "/api/world-db/browse-sql", "/api/world-db/test",
             "/api/export-guessed-examples", "/api/audit-bans", "/api/programs", "/api/programs/batch", "/api/program-dirs",
         },
         "PUT": {"/api/programs/{prog_id}", "/api/program-dirs/{dir_id}"},
-        "DELETE": {
+        "DELETE": {"/api/world-db/sources/{source_id}", 
             "/api/auth/users/{user_id}", "/api/files/{file_id}", "/api/audit-bans/{ban_id}",
             "/api/programs/{prog_id}", "/api/program-dirs/{dir_id}",
         },
@@ -196,7 +196,7 @@ async def access_guard(request: Request, call_next):
     if required:
         user = await run_in_threadpool(get_current_user, request)
         if not user:
-            if path == "/search":
+            if path in {"/search", "/stats", "/tools", "/duplicates", "/junk", "/analyze", "/audit", "/import", "/programs", "/config", "/notifications", "/github", "/map", "/world-db", "/timeline", "/waypoints"}:
                 return RedirectResponse("/?login=1", status_code=302)
             return deny(401, "Sign in to continue.")
         if ROLES.get(user["role"], GUEST) < required:

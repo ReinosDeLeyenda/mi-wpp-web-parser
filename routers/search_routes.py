@@ -1703,3 +1703,23 @@ def api_wowee_npc_mesh(display_id: int = Query(...), expansion: str = Query("V3"
     exp_u = (expansion or "V3").upper()
     hint = "classic" if exp_u == "V1" else ("tbc" if exp_u == "V2" else "wotlk")
     return get_npc_m2_mesh(int(display_id), hint)
+
+
+@router.get("/stats")
+@router.get("/tools")
+@router.get("/duplicates")
+@router.get("/junk")
+@router.get("/analyze")
+@router.get("/audit")
+@router.get("/import")
+@router.get("/programs")
+@router.get("/config")
+@router.get("/notifications")
+@router.get("/github")
+@router.get("/map")
+@router.get("/world-db")
+@router.get("/timeline")
+@router.get("/waypoints")
+def clean_tool_pages():
+    from fastapi.responses import FileResponse
+    return FileResponse("search.html")

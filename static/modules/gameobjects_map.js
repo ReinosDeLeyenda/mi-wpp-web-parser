@@ -18,7 +18,7 @@
           const zSel = document.getElementById('go-zone-sel');
           if (zSel) {
             const curZ = window._wppLockedZone ? String(window._wppLockedZone.area_id) : '';
-            zSel.innerHTML = '<option value="">Continente completo</option>' + rec.zones.map(z => '<option value="' + z.area_id + '"' + (String(z.area_id) === curZ ? ' selected' : '') + '>' + z.area_name + '</option>').join('');
+            zSel.innerHTML = '<option value="">' + _t('Continente completo') + '</option>' + rec.zones.map(z => '<option value="' + z.area_id + '"' + (String(z.area_id) === curZ ? ' selected' : '') + '>' + z.area_name + '</option>').join('');
           }
           cb();
         }
@@ -47,8 +47,9 @@
   function injectButton() {
     const tabsBar = document.getElementById('tools-quick-tabs');
     if (tabsBar && !document.getElementById('tab-tools-go-map')) {
-      const a = document.createElement('a'); a.id = 'tab-tools-go-map'; a.href = '#go-map'; a.textContent = _t('GameObjects 2D Map');
-      a.onclick = (e) => { e.preventDefault(); openModal(); }; tabsBar.appendChild(a);
+      const a = document.createElement('a'); a.id = 'tab-tools-go-map'; a.href = '/map'; a.textContent = _t('GameObjects 2D Map');
+      if (window.location.pathname === '/map') a.setAttribute('aria-current', 'page');
+      a.onclick = (e) => { e.preventDefault(); history.pushState(null, '', '/map'); openModal(); }; tabsBar.appendChild(a);
     }
     const card = document.getElementById('wpp-capture-summary-card');
     if (card && !document.getElementById('btn-open-go-map')) {
@@ -68,7 +69,7 @@
       document.body.appendChild(modal);
     }
     modal.style.display = 'flex';
-    modal.innerHTML = '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;width:96vw;max-width:1380px;height:90vh;display:flex;flex-direction:column;gap:10px;padding:14px;color:#e6edf3;"><div style="display:flex;justify-content:space-between;align-items:center;"><h3 style="margin:0;color:#e3b341;">Mapa 2D de GameObjects Spawneados</h3><button type="button" id="go-close-top" class="secondary">Close</button></div><div style="color:#8b949e;">Cargando capturas y expansiones...</div></div>';
+    modal.innerHTML = '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;width:96vw;max-width:1380px;height:90vh;display:flex;flex-direction:column;gap:10px;padding:14px;color:#e6edf3;"><div style="display:flex;justify-content:space-between;align-items:center;"><h3 style="margin:0;color:#e3b341;">' + _t('Mapa 2D de GameObjects Spawneados') + '</h3><button type="button" id="go-close-top" class="secondary">Close</button></div><div style="color:#8b949e;">' + _t('Cargando capturas y expansiones...') + '</div></div>';
     modal.querySelector('#go-close-top').onclick = () => { modal.style.display = 'none'; };
 
     const [capRes, expRes] = await Promise.all([
@@ -104,8 +105,8 @@
       return base;
     }
 
-    const capOptsHtml = '<option value="**GLOBAL**"' + (mode === 'global' ? ' selected' : '') + '>\uD83C\uDF10 Todos los sniffs (por expansi\u00F3n)</option>' + caps.map(c => '<option value="' + c.id + '"' + (mode === 'single' && String(c.id) === String(fid) ? ' selected' : '') + '>#' + c.id + ' \u00B7 ' + c.filename + '</option>').join('');
-    modal.firstElementChild.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;"><h3 style="margin:0;font-size:17px;color:#e3b341;">Mapa 2D de GameObjects Spawneados <span id="go-count-badge" style="font-size:12px;color:#8b949e;font-weight:normal;"></span></h3><button type="button" id="go-close-btn" class="secondary" style="padding:4px 12px;">Close</button></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#0d1117;padding:8px 12px;border-radius:8px;border:1px solid #21262d;"><select id="go-cap-sel" style="max-width:250px;background:#161b22;color:#58a6ff;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12px;">' + capOptsHtml + '</select><div id="go-exp-dd-wrap" style="position:relative;display:' + (mode === 'global' ? 'inline-block' : 'none') + ';"><button type="button" id="go-exp-dd-btn" class="secondary" style="padding:5px 10px;font-size:12px;border-color:#e3b341;color:#e3b341;display:flex;align-items:center;gap:6px;"><span id="go-exp-dd-lbl">Expansiones (' + selectedExps.size + ')</span><span>&#9662;</span></button><div id="go-exp-dd-menu" style="display:none;position:absolute;top:112%;left:0;min-width:265px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 10px;z-index:99999;box-shadow:0 10px 28px rgba(0,0,0,0.85);"><div style="display:flex;justify-content:space-between;padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid #21262d;font-size:11.5px;"><a href="#" id="go-exp-all" style="color:#58a6ff;text-decoration:none;">Marcar todas</a><a href="#" id="go-exp-none" style="color:#f85149;text-decoration:none;">Limpiar</a></div><div id="go-exp-dd-list" style="display:flex;flex-direction:column;gap:4px;max-height:260px;overflow-y:auto;"></div></div></div><select id="go-map-sel" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12.5px;"></select><select id="go-zone-sel" style="max-width:180px;background:#161b22;color:#e3b341;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12px;"><option value="">Continente completo</option></select><select id="go-subzone-sel" style="display:none;max-width:170px;background:#161b22;color:#58a6ff;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12px;"><option value="">Toda la zona</option></select><input type="text" id="go-filter-inp" placeholder="Filtrar Entry o Nombre..." style="flex:1;min-width:170px;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12.5px;" /><select id="go-filter-mode" style="background:#161b22;color:#8b949e;border:1px solid #30363d;border-radius:6px;padding:5px 6px;font-size:12px;"><option value="any">Contiene</option><option value="starts">Empieza por</option></select><button type="button" id="go-reset-view" class="secondary" style="padding:5px 10px;font-size:12px;">Centrar Mapa</button><button type="button" id="go-copy-sql" class="secondary" style="padding:5px 10px;font-size:12px;border-color:#58a6ff;color:#58a6ff;">Copy SQL</button></div><div style="display:grid;grid-template-columns:1.6fr 1fr;gap:12px;flex:1;min-height:0;overflow:hidden;"><div style="display:flex;flex-direction:column;gap:6px;min-height:0;"><canvas id="go-2d-canvas" style="width:100%;height:100%;background:#090d14;border:1px solid #21262d;border-radius:8px;cursor:grab;"></canvas><div id="go-hover-bar" style="font-family:monospace;font-size:11.5px;color:#8b949e;">Rueda: Zoom - Arrastrar: Mover - Clic en zona: Ampliar</div></div><div id="go-list" style="overflow-y:auto;border:1px solid #21262d;border-radius:8px;background:#0d1117;padding:6px;font-family:monospace;font-size:11.5px;"></div></div>';
+    const capOptsHtml = '<option value="**GLOBAL**"' + (mode === 'global' ? ' selected' : '') + '>\uD83C\uDF10 ' + _t('Todos los sniffs (por expansi?n)') + '</option>' + caps.map(c => '<option value="' + c.id + '"' + (mode === 'single' && String(c.id) === String(fid) ? ' selected' : '') + '>#' + c.id + ' \u00B7 ' + c.filename + '</option>').join('');
+    modal.firstElementChild.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;"><h3 style="margin:0;font-size:17px;color:#e3b341;">' + _t('Mapa 2D de GameObjects Spawneados') + ' <span id="go-count-badge" style="font-size:12px;color:#8b949e;font-weight:normal;"></span></h3><button type="button" id="go-close-btn" class="secondary" style="padding:4px 12px;">Close</button></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#0d1117;padding:8px 12px;border-radius:8px;border:1px solid #21262d;"><select id="go-cap-sel" style="max-width:250px;background:#161b22;color:#58a6ff;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12px;">' + capOptsHtml + '</select><div id="go-exp-dd-wrap" style="position:relative;display:' + (mode === 'global' ? 'inline-block' : 'none') + ';"><button type="button" id="go-exp-dd-btn" class="secondary" style="padding:5px 10px;font-size:12px;border-color:#e3b341;color:#e3b341;display:flex;align-items:center;gap:6px;"><span id="go-exp-dd-lbl">Expansiones (' + selectedExps.size + ')</span><span>&#9662;</span></button><div id="go-exp-dd-menu" style="display:none;position:absolute;top:112%;left:0;min-width:265px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 10px;z-index:99999;box-shadow:0 10px 28px rgba(0,0,0,0.85);"><div style="display:flex;justify-content:space-between;padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid #21262d;font-size:11.5px;"><a href="#" id="go-exp-all" style="color:#58a6ff;text-decoration:none;">' + _t('Marcar todas') + '</a><a href="#" id="go-exp-none" style="color:#f85149;text-decoration:none;">' + _t('Limpiar') + '</a></div><div id="go-exp-dd-list" style="display:flex;flex-direction:column;gap:4px;max-height:260px;overflow-y:auto;"></div></div></div><select id="go-map-sel" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12.5px;"></select><select id="go-zone-sel" style="max-width:180px;background:#161b22;color:#e3b341;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12px;"><option value="">' + _t('Continente completo') + '</option></select><select id="go-subzone-sel" style="display:none;max-width:170px;background:#161b22;color:#58a6ff;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12px;"><option value="">Toda la zona</option></select><input type="text" id="go-filter-inp" placeholder="' + _t('Filtrar Entry o Nombre...') + '" style="flex:1;min-width:170px;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12.5px;" /><select id="go-filter-mode" style="background:#161b22;color:#8b949e;border:1px solid #30363d;border-radius:6px;padding:5px 6px;font-size:12px;"><option value="any">' + _t('Contiene') + '</option><option value="starts">' + _t('Empieza por') + '</option></select><button type="button" id="go-reset-view" class="secondary" style="padding:5px 10px;font-size:12px;">' + _t('Centrar Mapa') + '</button><button type="button" id="go-copy-sql" class="secondary" style="padding:5px 10px;font-size:12px;border-color:#58a6ff;color:#58a6ff;">Copy SQL</button></div><div style="display:grid;grid-template-columns:1.6fr 1fr;gap:12px;flex:1;min-height:0;overflow:hidden;"><div style="display:flex;flex-direction:column;gap:6px;min-height:0;"><canvas id="go-2d-canvas" style="width:100%;height:100%;background:#090d14;border:1px solid #21262d;border-radius:8px;cursor:grab;"></canvas><div id="go-hover-bar" style="font-family:monospace;font-size:11.5px;color:#8b949e;">' + _t(_t('Rueda: Zoom - Arrastrar: Mover - Clic en zona: Ampliar')) + '</div></div><div id="go-list" style="overflow-y:auto;border:1px solid #21262d;border-radius:8px;background:#0d1117;padding:6px;font-family:monospace;font-size:11.5px;"></div></div>';
     const cv = modal.querySelector('#go-2d-canvas'), ctx = cv.getContext('2d'), listEl = modal.querySelector('#go-list'), hoverBar = modal.querySelector('#go-hover-bar');
     const badgeEl = modal.querySelector('#go-count-badge'), mapSel = modal.querySelector('#go-map-sel'), zoneSel = modal.querySelector('#go-zone-sel'), subZoneSel = modal.querySelector('#go-subzone-sel');
     const capSel = modal.querySelector('#go-cap-sel'), expWrap = modal.querySelector('#go-exp-dd-wrap'), expBtn = modal.querySelector('#go-exp-dd-btn');
@@ -114,10 +115,10 @@
 
     function refreshCapSelect() {
       const curVal = capSel.value, visibleCaps = caps.filter(c => selectedExps.size === 0 || selectedExps.has(detectCapExp(c)));
-      capSel.innerHTML = '<option value="**GLOBAL**"' + (mode === 'global' ? ' selected' : '') + '>\uD83C\uDF10 Todos los sniffs (por expansi\u00F3n)</option>' + visibleCaps.map(c => '<option value="' + c.id + '"' + (String(c.id) === String(curVal) ? ' selected' : '') + '>#' + c.id + ' \u00B7 ' + c.filename + '</option>').join('');
+      capSel.innerHTML = '<option value="**GLOBAL**"' + (mode === 'global' ? ' selected' : '') + '>\uD83C\uDF10 ' + _t('Todos los sniffs (por expansi?n)') + '</option>' + visibleCaps.map(c => '<option value="' + c.id + '"' + (String(c.id) === String(curVal) ? ' selected' : '') + '>#' + c.id + ' \u00B7 ' + c.filename + '</option>').join('');
     }
     function updateExpLabel() {
-      expLbl.textContent = selectedExps.size === 0 ? 'Expansiones (0 sel.)' : (selectedExps.size === availExps.length ? 'Todas las expansiones (' + availExps.length + ')' : 'Expansiones (' + selectedExps.size + '/' + availExps.length + ')');
+      expLbl.textContent = selectedExps.size === 0 ? _t('Expansiones (0 sel.)') : (selectedExps.size === availExps.length ? _t('Todas las expansiones (' + availExps.length + ')') : _t('Expansiones (' + selectedExps.size + '/' + availExps.length + ')'));
       refreshCapSelect();
     }
     availExps.forEach(item => {
@@ -227,12 +228,12 @@
         const eStr = String(g.entry), nStr = (g.name || '').toLowerCase();
         return starts ? (eStr.startsWith(term) || nStr.startsWith(term)) : (eStr.includes(term) || nStr.includes(term));
       });
-      badgeEl.textContent = '(' + filtered.length + ' GameObjects en Map ' + selMap + ')';
+      badgeEl.textContent = _t('(' + filtered.length + ' GameObjects en Map ' + selMap + ')');
       listEl.innerHTML = filtered.slice(0, 600).map(g => {
         const col = EXP_COLORS[g.expansion] || '#e3b341', isSel = g.guid === selectedGuid;
         const srcTag = mode === 'global' ? ('[' + (g.expansion || 'V3') + '] Sniff #' + g.file_id + ' \u00B7 ') : '';
         return '<div class="go-row" data-guid="' + g.guid + '" style="padding:6px 8px;border-bottom:1px solid #21262d;cursor:pointer;background:' + (isSel ? '#1c2433' : 'transparent') + ';"><div style="display:flex;justify-content:space-between;gap:6px;"><span style="color:' + col + ';font-weight:bold;">[' + g.entry + '] ' + (g.name || 'GameObject') + '</span><span style="color:#8b949e;">' + srcTag + 'pkt #' + (g.pkt || 0) + '</span></div><div style="color:#8b949e;margin-top:2px;">X:' + g.x + ' Y:' + g.y + ' Z:' + g.z + ' O:' + g.o + '</div></div>';
-      }).join('') || 'Sin GameObjects para este filtro.';
+      }).join('') || _t('Sin GameObjects para este filtro.');
       listEl.querySelectorAll('.go-row').forEach(row => { row.onclick = () => { selectedGuid = row.dataset.guid; applyFilter(); }; row.ondblclick = () => { const gObj = filtered.find(x => x.guid === row.dataset.guid); if (!gObj) return; const r = cv.getBoundingClientRect(), { bounds } = getBounds(); const baseSc = Math.min((r.width - 40) / Math.max(1, bounds.maxY - bounds.minY), (r.height - 40) / Math.max(1, bounds.maxX - bounds.minX)); zoom = Math.max(zoom, 18); const sc = baseSc * zoom; panX = (gObj.y - (bounds.minY + bounds.maxY) / 2) * sc; panY = (gObj.x - (bounds.minX + bounds.maxX) / 2) * sc; draw(); }; row.onmouseenter = () => { hoverGuid = row.dataset.guid; draw(); }; });
       draw();
     }
@@ -252,7 +253,7 @@
     }
 
     async function loadData(preferredMap) {
-      listEl.innerHTML = 'Consultando GameObjects...';
+      listEl.innerHTML = _t('Consultando GameObjects...');
       let res = null;
       if (mode === 'global') {
         const expsParam = Array.from(selectedExps).join(',');
@@ -263,7 +264,7 @@
       } else {
         res = await fetch('/api/capture-gameobjects?file_id=' + encodeURIComponent(capSel.value)).then(r => r.json()).catch(() => null);
       }
-      if (!res) { listEl.innerHTML = 'Error cargando datos.'; return; }
+      if (!res) { listEl.innerHTML = _t('Error cargando datos.'); return; }
       allGOs = res.gameobjects || []; maps = res.maps || [];
       const _selArr = Array.from(selectedExps);
       exp = res.expansion || (_selArr.length ? _selArr[_selArr.length - 1] : 'V3');
@@ -311,7 +312,7 @@
     inpFilter.oninput = applyFilter; selMode.onchange = applyFilter;
     modal.querySelector('#go-reset-view').onclick = () => { window._wppLockedZone = null; zoneSel.value = ''; subZoneSel.style.display = 'none'; zoom = 1; panX = 0; panY = 0; draw(); };
     modal.querySelector('#go-close-btn').onclick = () => { if (bgTimer) clearInterval(bgTimer); modal.style.display = 'none'; };
-    modal.querySelector('#go-copy-sql').onclick = () => { const target = filtered.filter(g => !selectedGuid || g.guid === selectedGuid).slice(0, 200); navigator.clipboard.writeText(target.map(g => 'INSERT INTO gameobject (id, map, position_x, position_y, position_z, orientation) VALUES (' + g.entry + ', ' + g.map_id + ', ' + g.x + ', ' + g.y + ', ' + g.z + ', ' + g.o + '); -- ' + (g.name || 'GO') + ' (' + (g.expansion || exp) + ')').join('\n')); hoverBar.textContent = 'SQL copiado (' + target.length + ' filas)'; };
+    modal.querySelector('#go-copy-sql').onclick = () => { const target = filtered.filter(g => !selectedGuid || g.guid === selectedGuid).slice(0, 200); navigator.clipboard.writeText(target.map(g => 'INSERT INTO gameobject (id, map, position_x, position_y, position_z, orientation) VALUES (' + g.entry + ', ' + g.map_id + ', ' + g.x + ', ' + g.y + ', ' + g.z + ', ' + g.o + '); -- ' + (g.name || 'GO') + ' (' + (g.expansion || exp) + ')').join('\n')); hoverBar.textContent = _t('SQL copiado (' + target.length + ' filas)'); };
 
     cv.onwheel = (e) => {
       e.preventDefault();
@@ -356,7 +357,7 @@
       cv.style.cursor = (best || hovZone) ? 'pointer' : 'grab';
       hoverBar.textContent = best
         ? ('[' + (best.expansion || exp) + '] [' + best.entry + '] ' + (best.name || 'GameObject') + ' | X:' + best.x + ' Y:' + best.y + ' Z:' + best.z + (hovZone ? ' (' + hovZone.area_name + ')' : ''))
-        : (hovZone ? ('Zona: ' + hovZone.area_name + ' - Haz clic para ampliar esta zona') : (window._wppLockedZone ? ('Zona: ' + window._wppLockedZone.area_name + ' - Rueda: Zoom - Clic en "Centrar Mapa" para volver') : 'Rueda: Zoom - Arrastrar: Mover - Clic en zona: Ampliar'));
+        : (hovZone ? ('Zona: ' + hovZone.area_name + ' - Haz clic para ampliar esta zona') : (window._wppLockedZone ? ('Zona: ' + window._wppLockedZone.area_name + ' - Rueda: Zoom - Clic en "Centrar Mapa" para volver') : _t('Rueda: Zoom - Arrastrar: Mover - Clic en zona: Ampliar')));
       draw();
     };
 

@@ -1,11 +1,43 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script>
+(function(){
+  const p = window.location.pathname.replace(/\/+$/, '');
+  const map = {'/stats':'stats','/tools':'tools','/duplicates':'duplicates','/junk':'junk','/analyze':'analyze','/audit':'audit','/import':'import','/programs':'programs','/config':'config','/notifications':'notifications','/github':'github','/map':'tools','/world-db':'tools','/timeline':'tools','/waypoints':'tools'};
+  if (map[p] && !new URLSearchParams(window.location.search).has('view')) {
+    const u = new URL(window.location.href);
+    u.searchParams.set('view', map[p] === 'tools' ? 'stats' : map[p]);
+    window.__WPP_CLEAN_PATH = p;
+    history.replaceState(null, '', p + (u.search ? '' : ''));
+    const origGet = URLSearchParams.prototype.get;
+    URLSearchParams.prototype.get = function(k) {
+      if (k === 'view' && !this.has('view')) return map[p] === 'tools' ? 'stats' : map[p];
+      return origGet.apply(this, arguments);
+    };
+  }
+})();
+</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Explore Â· WoW Packet Parser</title>
   <link rel="stylesheet" href="/static/portal.css?v=3">
   <link rel="stylesheet" href="/static/styles.css?v=13">
+
+<style id="wpp-inline-spin-style">
+@keyframes wppSpin { to { transform: rotate(360deg); } }
+.wpp-spinner {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  border: 2.5px solid rgba(88, 166, 255, 0.25);
+  border-top-color: #58a6ff;
+  border-radius: 50%;
+  animation: wppSpin 0.75s linear infinite;
+  vertical-align: middle;
+  margin-right: 8px;
+}
+</style>
 </head>
 <body>
   <header id="site-header"></header>
@@ -19,16 +51,16 @@
       <a class="button" id="btn-back-home" hidden href="/search">All expansions</a>
     </div>
     <nav id="tools-quick-tabs" class="tabs hidden" aria-label="Tools">
-      <a id="btn-tooltab-stats" href="/search?view=stats">Statistics</a>
-      <a id="btn-tooltab-dups" data-require="admin" href="/search?view=duplicates">Duplicates</a>
-      <a id="btn-tooltab-junk" data-require="admin" href="/search?view=junk">Cleanup</a>
-      <a id="btn-tooltab-analyze" data-require="admin" href="/search?view=analyze">Diagnostics</a>
-      <a id="btn-tooltab-audit" data-require="admin" href="/search?view=audit">Audit</a>
+      <a id="btn-tooltab-stats" href="/stats">Statistics</a>
+      <a id="btn-tooltab-dups" data-require="admin" href="/duplicates">Duplicates</a>
+      <a id="btn-tooltab-junk" data-require="admin" href="/junk">Cleanup</a>
+      <a id="btn-tooltab-analyze" data-require="admin" href="/analyze">Diagnostics</a>
+      <a id="btn-tooltab-audit" data-require="admin" href="/audit">Audit</a>
     </nav>
     <nav id="cfg-subtabs-bar" class="tabs hidden" aria-label="Settings">
-      <a id="btn-subtab-routes" href="/search?view=config">Paths and performance</a>
-      <a id="btn-subtab-notifs" href="/search?view=notifications">Notifications</a>
-      <a href="/search?view=github">GitHub</a>
+      <a id="btn-subtab-routes" href="/config">Paths and performance</a>
+      <a id="btn-subtab-notifs" href="/notifications">Notifications</a>
+      <a href="/github">GitHub</a>
     </nav>
 
     <section id="search-panel" class="hidden">
@@ -58,8 +90,8 @@
         <aside hidden class="notice" id="empty-library">
           <strong>No indexed captures yet</strong>
           <p data-require="admin">Import captures from the server or upload a file to get started.</p>
-          <p data-require="owner"><a href="/search?view=config">Check library settings</a></p>
-          <a class="button" data-require="admin" href="/search?view=import">Import</a>
+          <p data-require="owner"><a href="/config">Check library settings</a></p>
+          <a class="button" data-require="admin" href="/import">Import</a>
           <a class="button" href="/upload">Upload captures</a>
         </aside>
         <div id="exp-grid" class="exp-grid"></div>
@@ -123,7 +155,7 @@
         <p>After successful indexing and verification, the original standalone database and converted PKT are kept in a ZIP. Leave this off to keep sources untouched.</p>
         <div class="actions-group">
           <button id="save-settings" class="main-action" disabled>Save settings</button>
-          <a href="/search?view=import">Open import</a>
+          <a href="/import">Open import</a>
         </div>
         <p id="settings-result" role="status"></p>
       </form>
@@ -376,14 +408,14 @@
   <script src="/static/modules/build_diff.js?v=15"></script>
   <script src="/static/modules/capture_summary.js?v=3"></script>
   <script src="/static/modules/wow3d_scene.js?v=5"></script>
-  <script src="/static/modules/waypoints_viewer.js?v=19"></script>
-  <script src="/static/modules/gameobjects_map.js?v=4"></script>
+  <script src="/static/modules/waypoints_viewer.js?v=27"></script>
+  <script src="/static/modules/gameobjects_map.js?v=4"></script><script src="/static/modules/world_db_compare_ui.js?v=1"></script>
   <script src="/static/modules/map_0.js?v=10"></script>
   <script src="/static/modules/map_1.js?v=10"></script>
   <script src="/static/modules/map_530.js?v=10"></script>
   <script src="/static/modules/map_571.js?v=10"></script>
   <script src="/static/modules/gossip_viewer.js?v=20"></script>
-  <script src="/static/modules/creature_timeline.js?v=52"></script>
+  <script src="/static/modules/creature_timeline.js?v=61"></script>
   <div id="wpp-db-opt-banner" style="display:none;position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:100020;background:#161b22;border:1px solid #3fb950;border-radius:10px;padding:10px 16px;box-shadow:0 10px 30px rgba(0,0,0,0.8);color:#e6edf3;min-width:360px;max-width:520px;font-size:12.5px;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:12px;">
       <strong style="color:#3fb950;">Optimizando indices de la base de datos...</strong>
