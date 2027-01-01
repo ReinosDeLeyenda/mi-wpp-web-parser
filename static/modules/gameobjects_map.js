@@ -61,6 +61,7 @@
         <select id="go-subzone-sel" style="display:none;max-width:170px;background:#161b22;color:#58a6ff;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12px;"><option value="">${_t('Toda la zona')}</option></select>
         <input type="text" id="go-filter-inp" placeholder="${_t('Filtrar Entry o Nombre...')}" style="flex:1;min-width:160px;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12.5px;" />
         <select id="go-filter-mode" style="background:#161b22;color:#8b949e;border:1px solid #30363d;border-radius:6px;padding:5px 6px;font-size:12px;"><option value="any">${_t('Contiene')}</option><option value="starts">${_t('Empieza por')}</option></select>
+        <select id="go-limit-sel" title="Max GameObjects to load" style="background:#161b22;color:#3fb950;border:1px solid #30363d;border-radius:6px;padding:5px 6px;font-size:12px;"><option value="1000">1,000</option><option value="5000" selected>5,000</option><option value="10000">10,000</option><option value="15000">15,000</option><option value="20000">20,000</option><option value="25000">25,000</option><option value="50000">50,000</option><option value="250000">All</option></select>
         <button type="button" id="go-reset-view" class="secondary" style="padding:5px 10px;font-size:12px;">${_t('Centrar Mapa')}</button>
         <button type="button" id="go-copy-sql" class="secondary" style="padding:5px 10px;font-size:12px;border-color:#58a6ff;color:#58a6ff;">Copy SQL</button>
       </div>
@@ -73,7 +74,7 @@
     const badgeEl = modal.querySelector('#go-count-badge'), mapSel = modal.querySelector('#go-map-sel'), zoneSel = modal.querySelector('#go-zone-sel'), subZoneSel = modal.querySelector('#go-subzone-sel');
     const capSel = modal.querySelector('#go-cap-sel'), expWrap = modal.querySelector('#go-exp-dd-wrap'), expBtn = modal.querySelector('#go-exp-dd-btn');
     const expMenu = modal.querySelector('#go-exp-dd-menu'), expList = modal.querySelector('#go-exp-dd-list'), expLbl = modal.querySelector('#go-exp-dd-lbl');
-    const inpFilter = modal.querySelector('#go-filter-inp'), selMode = modal.querySelector('#go-filter-mode');
+    const inpFilter = modal.querySelector('#go-filter-inp'), selMode = modal.querySelector('#go-filter-mode'), limitSel = modal.querySelector('#go-limit-sel');
 
     const mapCanvas = window.WppGoMapCanvas.create(cv, hoverBar, {
       onMetaReady(wm) {
@@ -145,7 +146,7 @@
       if (mode === 'global') {
         const expsParam = Array.from(selectedExps).join(',');
         if (!expsParam) { allGOs = []; maps = []; selMap = 0; mapSel.innerHTML = `<option value="0">${_t('Sin expansiones seleccionadas')}</option>`; applyFilter(); return; }
-        res = await fetch('/api/global-gameobjects?expansions=' + encodeURIComponent(expsParam) + (preferredMap !== undefined ? '&map_id=' + encodeURIComponent(preferredMap) : '')).then(r => r.json()).catch(() => null);
+        res = await fetch('/api/global-gameobjects?expansions=' + encodeURIComponent(expsParam) + '&limit=' + encodeURIComponent(limitSel.value) + (preferredMap !== undefined ? '&map_id=' + encodeURIComponent(preferredMap) : '')).then(r => r.json()).catch(() => null);
         triggerBgIndex();
       } else {
         res = await fetch('/api/capture-gameobjects?file_id=' + encodeURIComponent(capSel.value)).then(r => r.json()).catch(() => null);
@@ -163,7 +164,7 @@
     mapSel.onchange = () => { const m = Number(mapSel.value); if (mode === 'global') loadData(m); else { selMap = m; mapCanvas.resetView(); applyFilter(); } };
     zoneSel.onchange = () => { const aid = Number(zoneSel.value); if (!aid) { mapCanvas.resetView(); return; } const wm = ensureMeta(selMap, String(exp).replace('_CLASSIC', '')); const found = (wm && wm.zones) ? wm.zones.find(z => z.area_id === aid) : null; if (found) mapCanvas.zoomToZone(found); };
     subZoneSel.onchange = () => { const sid = Number(subZoneSel.value), z = mapCanvas.getLockedZone(); if (!sid) { if (z) mapCanvas.zoomToZone(z); return; } const found = (z && z.subareas) ? z.subareas.find(s => s.id === sid) : null; if (found) mapCanvas.zoomToSubArea(found); };
-    inpFilter.oninput = applyFilter; selMode.onchange = applyFilter;
+    inpFilter.oninput = applyFilter; selMode.onchange = applyFilter; limitSel.onchange = () => { if (mode === 'global') loadData(selMap); };
     modal.querySelector('#go-reset-view').onclick = () => mapCanvas.resetView();
     modal.querySelector('#go-close-btn').onclick = () => { if (bgTimer) clearInterval(bgTimer); modal.style.display = 'none'; };
     modal.querySelector('#go-copy-sql').onclick = () => { const target = filtered.filter(g => !selectedGuid || g.guid === selectedGuid).slice(0, 200); navigator.clipboard.writeText(target.map(g => `INSERT INTO gameobject (id, map, position_x, position_y, position_z, orientation) VALUES (${g.entry}, ${g.map_id}, ${g.x}, ${g.y}, ${g.z}, ${g.o}); -- ${g.name || 'GO'} (${g.expansion || exp})`).join('\n')); hoverBar.textContent = _t('SQL copiado (' + target.length + ' filas)'); };
