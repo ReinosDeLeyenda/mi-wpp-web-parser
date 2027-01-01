@@ -565,3 +565,20 @@ def _run_process_with_notifications(orig_fn, rel_path: str, wpp_path: str, sniff
 
 def process_single_entry(rel_path: str, wpp_path: str, sniffs_dir: str, temp_dir: str, force_no_timeout: bool = False) -> int:
     return _run_process_with_notifications(_raw_process_single_entry, rel_path, wpp_path, sniffs_dir, temp_dir, force_no_timeout=force_no_timeout)
+
+# === AUTO-CACHE GAMEOBJECTS AL IMPORTAR SNIFFS ===
+_orig_commit_parsed_data = _commit_parsed_data
+
+def _commit_parsed_data(conn, db_filename, version, counts, entities, first, last, full_text, source, before):
+    file_id = _orig_commit_parsed_data(conn, db_filename, version, counts, entities, first, last, full_text, source, before)
+    if file_id:
+        import threading
+        def _bg_cache_new_file(fid: int):
+            try:
+                from routers.gameobjects_routes import _extract_file_gameobjects, _save_to_cache
+                exp_d, items = _extract_file_gameobjects(fid, 180000)
+                _save_to_cache(fid, exp_d, items)
+            except Exception:
+                pass
+        threading.Thread(target=_bg_cache_new_file, args=(int(file_id),), daemon=True).start()
+    return file_id

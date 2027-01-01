@@ -6,47 +6,67 @@ from parsers.versions import expansion_code
 
 router = APIRouter()
 
+NAME_TO_V = {
+    "CLASSIC": "V1", "VANILLA": "V1", "V1": "V1",
+    "TBC": "V2", "BURNING CRUSADE": "V2", "V2": "V2",
+    "WOTLK": "V3", "WRATH": "V3", "V3": "V3",
+    "CATA": "V4", "CATACLYSM": "V4", "V4": "V4",
+    "MOP": "V5", "PANDARIA": "V5", "V5": "V5",
+    "WOD": "V6", "DRAENOR": "V6", "V6": "V6",
+    "LEGION": "V7", "V7": "V7",
+    "BFA": "V8", "V8": "V8",
+    "SL": "V9", "SHADOWLANDS": "V9", "V9": "V9",
+    "DF": "V10", "DRAGONFLIGHT": "V10", "V10": "V10",
+    "TWW": "V11", "V11": "V11",
+    "MIDNIGHT": "V12", "V12": "V12",
+}
 
-@router.get("/api/indexed-captures")
-def api_indexed_captures(q: str = Query(""), limit: int = Query(150)):
-    conn = get_db()
-    try:
-        ql = (q or "").strip()
-        if ql and ql.isdigit():
-            rows = conn.execute(
-                "SELECT f.id, f.filename, f.expansion, f.patch FROM sniff_files f LEFT JOIN file_entities fe ON fe.file_id = f.id WHERE f.id = ? OR fe.entity = ? OR f.filename LIKE ? GROUP BY f.id ORDER BY f.id DESC LIMIT ?",
-                (int(ql), int(ql), f"%{ql}%", int(limit)),
-            ).fetchall()
-        elif ql:
-            rows = conn.execute(
-                "SELECT id, filename, expansion, patch FROM sniff_files WHERE filename LIKE ? ORDER BY id DESC LIMIT ?",
-                (f"%{ql}%", int(limit)),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT id, filename, expansion, patch FROM sniff_files ORDER BY id DESC LIMIT ?",
-                (int(limit),),
-            ).fetchall()
-        out = []
-        for r in rows:
-            try:
-                out.append({"id": r["id"], "filename": r["filename"], "expansion": r["expansion"], "patch": r["patch"]})
-            except Exception:
-                out.append({"id": r[0], "filename": r[1], "expansion": r[2], "patch": r[3]})
-        return {"captures": out}
-    finally:
-        conn.close()
+def _norm_exp(raw_exp: str, filename: str = "") -> str:
+    c = (expansion_code(raw_exp, filename) or "").strip().upper()
+    if c in NAME_TO_V:
+        return NAME_TO_V[c]
+    r = (raw_exp or "").strip().upper()
+    if r in NAME_TO_V:
+        return NAME_TO_V[r]
+    m = re.search(r"(?:^|[^A-Z0-9])(V1[0-2]|V[1-9])(?:[^0-9]|$)", f"{r} {filename}", re.IGNORECASE)
+    return m.group(1).upper() if m else (r or "V3")
 
+EXP_LABELS = {
+    "V1": "Classic (V1)", "V2": "TBC (V2)", "V3": "WotLK (V3)", "V4": "Cataclysm (V4)",
+    "V5": "MoP (V5)", "V6": "WoD (V6)", "V7": "Legion (V7)", "V8": "BfA (V8)",
+    "V9": "Shadowlands (V9)", "V10": "Dragonflight (V10)", "V11": "The War Within (V11)", "V12": "Midnight (V12)",
+}
 
-@router.get("/api/capture-gameobjects")
-def get_capture_gameobjects(file_id: int = Query(...), limit_packets: int = Query(180000)):
+def _ensure_go_cache_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS gameobject_spawns_cache (
+            file_id INTEGER NOT NULL,
+            expansion TEXT NOT NULL,
+            guid TEXT NOT NULL,
+            entry INTEGER NOT NULL,
+            name TEXT DEFAULT '',
+            map_id INTEGER NOT NULL,
+            x REAL NOT NULL,
+            y REAL NOT NULL,
+            z REAL NOT NULL,
+            o REAL DEFAULT 0,
+            display_id INTEGER DEFAULT 0,
+            pkt INTEGER DEFAULT 0,
+            PRIMARY KEY (file_id, guid)
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_go_cache_exp_map ON gameobject_spawns_cache (expansion, map_id, entry)")
+    conn.execute("CREATE TABLE IF NOT EXISTS gameobject_cache_indexed (file_id INTEGER PRIMARY KEY)")
+
+def _extract_file_gameobjects(file_id: int, limit_packets: int = 180000):
     map_re = re.compile(r"\bMap(?:\s*ID)?\s*:\s*(\d+)", re.IGNORECASE)
-    blk_re = re.compile(r"(?=^\s*\[\d+\]\s*(?:UpdateType|ObjectGuid):)", re.MULTILINE)
-    guid_re = re.compile(r"(?:ObjectGuid|GUID|Full):\s*(0x[0-9A-Fa-f]{8,32})(?:[^\r\n]*?Type:\s*(\w+))?(?:[^\r\n]*?Entry:\s*(\d+))?", re.IGNORECASE)
-    entry_re = re.compile(r"\bEntry:\s*(\d+)\b")
-    pos_re = re.compile(r"\bPosition:\s*X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
-    ori_re = re.compile(r"\bOrientation:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
-    disp_re = re.compile(r"GAMEOBJECT_DISPLAYID:\s*(\d+)", re.IGNORECASE)
+    blk_re = re.compile(r"(?=^\s*\[\d+\]\s*(?:UpdateType|Object\s*Guid):)", re.MULTILINE)
+    guid_re = re.compile(r"(?:Object\s*Guid|GUID|Full):\s*(?:Full:\s*)?(0x[0-9A-Fa-f]{8,32})", re.IGNORECASE)
+    obj_type_go_re = re.compile(r"(?:Object\s*Type:\s*\d+\s*\(GameObject\)|Type:\s*GameObject\b|\bGameObject/)", re.IGNORECASE)
+    entry_re = re.compile(r"\b(?:Entry|OBJECT_FIELD_ENTRY):\s*(\d+)\b", re.IGNORECASE)
+    pos_re = re.compile(r"\b(?:Stationary\s+Position|Position|Stationary):\s*X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
+    ori_re = re.compile(r"\b(?:Stationary\s+Orientation|Orientation|Facing):\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
+    disp_re = re.compile(r"(?:GAMEOBJECT_DISPLAYID|DisplayID):\s*(\d+)", re.IGNORECASE)
     q_entry_re = re.compile(r"\bEntry:\s*(\d+)", re.IGNORECASE)
     q_name_re = re.compile(r"^\s*(?:\[0\]\s*)?Name:\s*(.+)$", re.MULTILINE)
 
@@ -85,60 +105,231 @@ def get_capture_gameobjects(file_id: int = Query(...), limit_packets: int = Quer
                 cur_map = int(mm_b.group(1))
                 if first_map is None:
                     first_map = cur_map
+            if not obj_type_go_re.search(blk):
+                continue
             mg = guid_re.search(blk)
             if not mg:
                 continue
-            guid, otype, entry_s = mg.group(1), (mg.group(2) or ""), (mg.group(3) or "")
-            if otype.lower() != "gameobject":
-                continue
+            guid = mg.group(1)
             mp = pos_re.search(blk)
             if not mp:
                 continue
-            if not entry_s:
-                me = entry_re.search(blk)
-                entry_s = me.group(1) if me else "0"
-            eid = int(entry_s or 0)
+            me = entry_re.search(blk)
+            eid = int(me.group(1)) if me else 0
             mo = ori_re.search(blk)
             md = disp_re.search(blk)
             if guid not in gos:
                 gos[guid] = {
-                    "guid": guid,
-                    "entry": eid,
+                    "file_id": int(file_id), "guid": guid, "entry": eid,
                     "name": names_by_entry.get(eid, ""),
                     "map_id": cur_map if cur_map is not None else first_map,
-                    "x": round(float(mp.group(1)), 3),
-                    "y": round(float(mp.group(2)), 3),
+                    "x": round(float(mp.group(1)), 3), "y": round(float(mp.group(2)), 3),
                     "z": round(float(mp.group(3)), 3),
                     "o": round(float(mo.group(1)), 4) if mo else 0.0,
                     "display_id": int(md.group(1)) if md else 0,
-                    "pkt": pkt.get("packet_number")
+                    "pkt": pkt.get("packet_number") or 0,
                 }
 
     exp = "V3"
-    conn = None
+    conn = get_db()
     try:
-        conn = get_db()
         sfr = conn.execute("SELECT expansion, filename FROM sniff_files WHERE id = ?", (int(file_id),)).fetchone()
         if sfr:
-            exp = expansion_code(sfr["expansion"], sfr["filename"])
+            exp = _norm_exp(sfr["expansion"], sfr["filename"])
         eids = sorted({g["entry"] for g in gos.values() if g["entry"] > 0 and not g["name"]})
         if eids:
             ph = ",".join("?" * len(eids))
             for dr in conn.execute(f"SELECT entry, name FROM entity_names WHERE kind = 'gameobject' AND entry IN ({ph})", eids).fetchall():
                 if dr["name"]:
                     names_by_entry[int(dr["entry"])] = dr["name"]
-    except Exception:
-        pass
+    except Exception as ex: c_err = get_db(); _ensure_go_cache_table(c_err); c_err.execute("INSERT OR IGNORE INTO gameobject_cache_indexed (file_id) VALUES (?)", (int(file_id),)); c_err.commit(); c_err.close()
     finally:
-        if conn:
-            conn.close()
+        conn.close()
 
     items = list(gos.values())
     for g in items:
+        g["expansion"] = exp
         if g["map_id"] is None:
             g["map_id"] = first_map if first_map is not None else 0
         if not g["name"] and g["entry"] in names_by_entry:
             g["name"] = names_by_entry[g["entry"]]
+    return exp, items
+
+@router.get("/api/indexed-captures")
+def api_indexed_captures(q: str = Query(""), limit: int = Query(150)):
+    conn = get_db()
+    try:
+        ql = (q or "").strip()
+        if ql and ql.isdigit():
+            rows = conn.execute("SELECT f.id, f.filename, f.expansion, f.patch FROM sniff_files f LEFT JOIN file_entities fe ON fe.file_id = f.id WHERE f.id = ? OR fe.entity = ? OR f.filename LIKE ? GROUP BY f.id ORDER BY f.id DESC LIMIT ?", (int(ql), int(ql), f"%{ql}%", int(limit))).fetchall()
+        elif ql:
+            rows = conn.execute("SELECT id, filename, expansion, patch FROM sniff_files WHERE filename LIKE ? ORDER BY id DESC LIMIT ?", (f"%{ql}%", int(limit))).fetchall()
+        else:
+            rows = conn.execute("SELECT id, filename, expansion, patch FROM sniff_files ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+        return {"captures": [{"id": r["id"], "filename": r["filename"], "expansion": r["expansion"], "patch": r["patch"]} for r in rows]}
+    finally:
+        conn.close()
+
+@router.get("/api/gameobject-expansions")
+def get_gameobject_expansions():
+    conn = get_db()
+    try:
+        rows = conn.execute("SELECT expansion, filename FROM sniff_files").fetchall()
+        counts = {}
+        for r in rows:
+            raw_exp = (r["expansion"] or "").strip()
+            code = expansion_code(raw_exp, r["filename"] or "")
+            if not code or code == "UNKNOWN":
+                m = re.search(r"\b(V\d{1,2})\b", f"{raw_exp} {r['filename'] or ''}", re.IGNORECASE)
+                code = m.group(1).upper() if m else (raw_exp.upper() if raw_exp else "V3")
+            counts[code] = counts.get(code, 0) + 1
+        if not counts:
+            counts = {k: 0 for k in EXP_LABELS.keys()}
+        ordered = sorted(counts.keys(), key=lambda c: int(c[1:]) if c.startswith("V") and c[1:].isdigit() else 99)
+        return {"expansions": [{"id": c, "label": EXP_LABELS.get(c, c), "sniff_count": counts[c]} for c in ordered]}
+    finally:
+        conn.close()
+
+@router.get("/api/capture-gameobjects")
+def get_capture_gameobjects(file_id: int = Query(...), limit_packets: int = Query(180000)):
+    exp, items = _extract_file_gameobjects(int(file_id), int(limit_packets))
     items.sort(key=lambda r: (r["map_id"], r["entry"], r["pkt"] or 0))
     maps = sorted({r["map_id"] for r in items})
-    return {"file_id": int(file_id), "expansion": exp, "maps": maps, "total": len(items), "gameobjects": items}
+    _save_to_cache(int(file_id), exp, items); return {"file_id": int(file_id), "expansion": exp, "maps": maps, "total": len(items), "gameobjects": items}
+
+@router.get("/api/global-gameobjects")
+def get_global_gameobjects(
+    expansions: str = Query(...),
+    map_id: int | None = Query(None),
+    max_files_per_exp: int = Query(8, le=100),
+    limit: int = Query(5000, le=15000),
+):
+    wanted = {e.strip().upper() for e in (expansions or "").split(",") if e.strip()}
+    if not wanted:
+        return {"expansions": [], "maps": [], "total": 0, "gameobjects": []}
+    conn = get_db()
+    try:
+        _ensure_go_cache_table(conn)
+        indexed_ids = {r["file_id"] for r in conn.execute("SELECT file_id FROM gameobject_cache_indexed").fetchall()}
+        all_sniffs = conn.execute("SELECT id, expansion, filename FROM sniff_files ORDER BY id DESC").fetchall()
+        target_files, per_exp = [], {}
+        for r in all_sniffs:
+            code = _norm_exp(r["expansion"], r["filename"])
+            if code in wanted and per_exp.get(code, 0) < int(max_files_per_exp):
+                per_exp[code] = per_exp.get(code, 0) + 1
+                target_files.append((int(r["id"]), code))
+        missing_files = []
+        conn.close()
+        conn = None
+        for fid, code in missing_files:
+            try:
+                exp_detected, items = _extract_file_gameobjects(fid, 25000)
+                c_w = get_db()
+                _ensure_go_cache_table(c_w)
+                if items:
+                    c_w.executemany(
+                        "INSERT OR IGNORE INTO gameobject_spawns_cache (file_id, expansion, guid, entry, name, map_id, x, y, z, o, display_id, pkt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        [(fid, exp_detected, g["guid"], g["entry"], g["name"], g["map_id"], g["x"], g["y"], g["z"], g["o"], g["display_id"], g["pkt"]) for g in items],
+                    )
+                c_w.execute("INSERT OR IGNORE INTO gameobject_cache_indexed (file_id) VALUES (?)", (fid,))
+                c_w.commit()
+                c_w.close()
+            except Exception as ex: c_err = get_db(); _ensure_go_cache_table(c_err); c_err.execute("INSERT OR IGNORE INTO gameobject_cache_indexed (file_id) VALUES (?)", (fid,)); c_err.commit(); c_err.close()
+        conn = get_db()
+        ph = ",".join("?" for _ in wanted)
+        map_rows = conn.execute(f"SELECT DISTINCT map_id FROM gameobject_spawns_cache WHERE expansion IN ({ph}) ORDER BY map_id ASC", list(wanted)).fetchall()
+        maps = [int(r["map_id"]) for r in map_rows]
+        active_map = int(map_id) if (map_id is not None and int(map_id) in maps) else (maps[0] if maps else 0)
+        rows = conn.execute(
+            f"SELECT MIN(guid) AS guid, entry, MAX(name) AS name, expansion, MAX(file_id) AS file_id, MAX(pkt) AS pkt, map_id, ROUND(x, 3) AS x, ROUND(y, 3) AS y, ROUND(z, 3) AS z, ROUND(o, 4) AS o, MAX(display_id) AS display_id FROM gameobject_spawns_cache WHERE expansion IN ({ph}) AND map_id = ? GROUP BY entry, expansion, ROUND(x, 1), ROUND(y, 1) ORDER BY entry ASC LIMIT ?",
+            [*list(wanted), active_map, int(limit)],
+        ).fetchall()
+        gos = [dict(r) for r in rows]
+        return {"expansions": sorted(wanted), "maps": maps, "active_map": active_map, "total": len(gos), "gameobjects": gos}
+    finally:
+        if conn:
+            conn.close()
+
+
+
+
+
+
+
+
+
+import threading
+import time
+
+_BG_STATE = {"running": False, "done": 0, "total": 0, "current": ""}
+_BG_LOCK = threading.Lock()
+
+def _save_to_cache(file_id: int, exp: str, items: list[dict]):
+    c = get_db()
+    try:
+        _ensure_go_cache_table(c)
+        if items:
+            c.executemany(
+                "INSERT OR IGNORE INTO gameobject_spawns_cache (file_id, expansion, guid, entry, name, map_id, x, y, z, o, display_id, pkt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [(int(file_id), exp, g["guid"], g["entry"], g["name"], g["map_id"], g["x"], g["y"], g["z"], g["o"], g["display_id"], g["pkt"]) for g in items],
+            )
+        c.execute("INSERT OR IGNORE INTO gameobject_cache_indexed (file_id) VALUES (?)", (int(file_id),))
+        c.commit()
+    finally:
+        c.close()
+
+def _run_bg_indexer(wanted_exps: set[str], max_per_exp: int = 25):
+    try:
+        c = get_db()
+        _ensure_go_cache_table(c)
+        indexed = {r["file_id"] for r in c.execute("SELECT file_id FROM gameobject_cache_indexed").fetchall()}
+        rows = c.execute("SELECT id, expansion, filename FROM sniff_files ORDER BY id DESC").fetchall()
+        c.close()
+
+        per_exp, queue = {}, []
+        for r in rows:
+            code = _norm_exp(r["expansion"], r["filename"])
+            if (not wanted_exps or code in wanted_exps) and per_exp.get(code, 0) < max_per_exp:
+                per_exp[code] = per_exp.get(code, 0) + 1
+                if int(r["id"]) not in indexed:
+                    queue.append((int(r["id"]), code, r["filename"]))
+
+        with _BG_LOCK:
+            _BG_STATE["total"] = len(queue)
+            _BG_STATE["done"] = 0
+
+        for idx, (fid, code, fn) in enumerate(queue, 1):
+            with _BG_LOCK:
+                if not _BG_STATE["running"]:
+                    break
+                _BG_STATE["current"] = f"#{fid} ({code})"
+            try:
+                exp_d, items = _extract_file_gameobjects(fid, 15000)
+                _save_to_cache(fid, exp_d, items)
+            except Exception:
+                _save_to_cache(fid, code, [])
+            with _BG_LOCK:
+                _BG_STATE["done"] = idx
+            time.sleep(0.05)
+    finally:
+        with _BG_LOCK:
+            _BG_STATE["running"] = False
+            _BG_STATE["current"] = ""
+
+@router.post("/api/gameobjects/index-bg")
+def start_bg_index(expansions: str = Query(""), max_per_exp: int = Query(25, le=200)):
+    wanted = {e.strip().upper() for e in (expansions or "").split(",") if e.strip()}
+    with _BG_LOCK:
+        if _BG_STATE["running"]:
+            return {"started": False, "state": dict(_BG_STATE)}
+        _BG_STATE["running"] = True
+        _BG_STATE["done"] = 0
+        _BG_STATE["total"] = 0
+    t = threading.Thread(target=_run_bg_indexer, args=(wanted, int(max_per_exp)), daemon=True)
+    t.start()
+    return {"started": True, "state": dict(_BG_STATE)}
+
+@router.get("/api/gameobjects/index-status")
+def get_bg_index_status():
+    with _BG_LOCK:
+        return dict(_BG_STATE)
