@@ -20,7 +20,7 @@ from database import load_config
 from routers import parse_routes
 
 try:
-    from routers.telemetry import SHUTDOWN_FLAG, ACTIVE_BATCH_FILES, ACTIVE_BATCH_LOCK, cleanup_orphan_temps
+    from routers.telemetry import SHUTDOWN_FLAG, ACTIVE_BATCH_FILES, ACTIVE_BATCH_LOCK, cleanup_orphan_temps, get_real_active_tasks
 except Exception:
     SHUTDOWN_FLAG = {"requested": False}
     ACTIVE_BATCH_FILES = {}
@@ -93,75 +93,93 @@ def _render_loop(server: uvicorn.Server, lan_ip: str):
     sys.stdout.write("\033[?25l\033[2J")
     try:
         while not server.should_exit:
-            cfg = load_config()
-            prog = getattr(parse_routes, "PARSE_PROGRESS", {}) or {}
-            is_parsing = bool(prog.get("active"))
-            done = int(prog.get("done") or prog.get("processed") or 0)
-            total = int(prog.get("total") or 0)
-            cur_file = str(prog.get("current_file") or prog.get("current") or "-")
-
-            with ACTIVE_BATCH_LOCK:
-                active_workers = len(ACTIVE_BATCH_FILES)
-            max_workers = int(cfg.get("workers") or 8)
-
-            with HTTP_LOCK:
-                http_cnt = ACTIVE_HTTP["count"]
-                last_http = ACTIVE_HTTP["last_path"]
-
-            temp_dir = cfg.get("temp_dir") or "R:\\"
             try:
-                usage = shutil.disk_usage(temp_dir)
-                free_gb = usage.free / (1024 ** 3)
-                tot_gb = usage.total / (1024 ** 3)
-                temp_str = f"{free_gb:.2f} GB libres / {tot_gb:.1f} GB ({temp_dir})"
-            except Exception:
-                temp_str = f"N/A ({temp_dir})"
+                cfg = load_config()
+                prog = getattr(parse_routes, "PARSE_PROGRESS", {}) or {}
+                is_parsing = bool(prog.get("active"))
+                done = int(prog.get("done") or prog.get("processed") or 0)
+                total = int(prog.get("total") or 0)
 
-            if UI_STATE["shutting_down"]:
-                state_badge = "\033[91;1m[ APAGANDO DE FORMA SEGURA... ESPERANDO HILOS ]\033[0m"
-            elif is_parsing:
-                state_badge = "\033[93;1m[ PARSEANDO SNIFFS (NO CERRAR A LO BRUTO) ]\033[0m"
-            elif http_cnt > 0:
-                state_badge = f"\033[96;1m[ RENDERIZANDO / PROCESANDO PETICIONES ({http_cnt}) ]\033[0m"
-            else:
-                state_badge = "\033[92;1m[ IDLE - EN REPOSO (SEGURO PARA APAGAR) ]\033[0m"
+                temp_dir = cfg.get("temp_dir") or "R:\\"
+                try:
+                    raw_tasks = get_real_active_tasks(temp_dir)
+                except Exception:
+                    with ACTIVE_BATCH_LOCK:
+                        raw_tasks = list(ACTIVE_BATCH_FILES.keys())
 
-            now_str = datetime.now().strftime("%H:%M:%S")
-            lines = [
-                "\033[H",
-                "\033[96m================================================================================\033[0m",
-                f"  \033[1mWoW Packet Parser — Consola de Control\033[0m              Hora: {now_str}",
-                f"  Local: \033[4mhttp://127.0.0[0m   |   LAN: \033[4mhttp://{lan_ip}:8000\033[0m",
-                "\033[96m================================================================================\033[0m",
-                f"  ESTADO ACTUAL : {state_badge}",
-                f"  HILOS WPP     : {active_workers} / {max_workers} activos",
-                f"  ESPACIO TEMP  : {temp_str}",
-                f"  ACTIVIDAD WEB : {http_cnt} peticion(es) activa(s) | Ultima: {last_http}",
-                "--------------------------------------------------------------------------------",
-                f"  PROGRESO SNIFFS: {_progress_bar(done, total)}  ({done} / {total})",
-                f"  ARCHIVO ACTUAL : {cur_file[:62]}",
-                "--------------------------------------------------------------------------------",
-                "  \033[1mULTIMOS EVENTOS:\033[0m",
-            ]
+                if isinstance(raw_tasks, dict):
+                    task_names = [str(k) for k in raw_tasks.keys()]
+                elif isinstance(raw_tasks, (list, tuple, set)):
+                    task_names = [
+                        t.get("filename", str(t)) if isinstance(t, dict) else str(t)
+                        for t in raw_tasks
+                    ]
+                else:
+                    task_names = []
 
-            recent = list(LOG_BUFFER)
-            for i in range(10):
-                txt = recent[i] if i < len(recent) else ""
-                lines.append(f"  {txt:<78}")
+                active_workers = len(task_names)
+                max_workers = int(cfg.get("workers") or 8)
+                first_task = task_names[0] if task_names else "-"
+                cur_file = str(prog.get("current_file") or prog.get("current") or first_task)
 
-            lines.extend([
-                "\033[96m================================================================================\033[0m",
-                f"  CONTROLES: \033[93m[Q]\033[0m Apagar seguro   \033[93m[C]\033[0m Limpiar Temp   \033[93m[O]\033[0m Abrir Web   | {UI_STATE['status_msg']}",
-                "\033[96m================================================================================\033[0m",
-            ])
+                with HTTP_LOCK:
+                    http_cnt = ACTIVE_HTTP["count"]
+                    last_http = ACTIVE_HTTP["last_path"]
 
-            sys.stdout.write("\n".join(lines) + "\033[J")
-            sys.stdout.flush()
+                try:
+                    usage = shutil.disk_usage(temp_dir)
+                    free_gb = usage.free / (1024 ** 3)
+                    tot_gb = usage.total / (1024 ** 3)
+                    temp_str = f"{free_gb:.2f} GB libres / {tot_gb:.1f} GB ({temp_dir})"
+                except Exception:
+                    temp_str = f"N/A ({temp_dir})"
+
+                if UI_STATE["shutting_down"]:
+                    state_badge = "\033[91;1m[ APAGANDO DE FORMA SEGURA... ESPERANDO HILOS ]\033[0m"
+                elif is_parsing or active_workers > 0:
+                    state_badge = "\033[93;1m[ PARSEANDO SNIFFS (NO CERRAR A LO BRUTO) ]\033[0m"
+                elif http_cnt > 0:
+                    state_badge = f"\033[96;1m[ RENDERIZANDO / PROCESANDO PETICIONES ({http_cnt}) ]\033[0m"
+                else:
+                    state_badge = "\033[92;1m[ IDLE - EN REPOSO (SEGURO PARA APAGAR) ]\033[0m"
+
+                now_str = datetime.now().strftime("%H:%M:%S")
+                lines = [
+                    "\033[H",
+                    "\033[96m================================================================================\033[0m",
+                    f"  \033[1mWoW Packet Parser — Consola de Control\033[0m              Hora: {now_str}",
+                    f"  Local: \033[4mhttp://127.0.0[0m   |   LAN: \033[4mhttp://{lan_ip}:8000\033[0m",
+                    "\033[96m================================================================================\033[0m",
+                    f"  ESTADO ACTUAL : {state_badge}",
+                    f"  HILOS WPP     : {active_workers} / {max_workers} activos",
+                    f"  ESPACIO TEMP  : {temp_str}",
+                    f"  ACTIVIDAD WEB : {http_cnt} peticion(es) activa(s) | Ultima: {last_http}",
+                    "--------------------------------------------------------------------------------",
+                    f"  PROGRESO SNIFFS: {_progress_bar(done, total)}  ({done} / {total})",
+                    f"  ARCHIVO ACTUAL : {cur_file[:62]}",
+                    "--------------------------------------------------------------------------------",
+                    "  \033[1mULTIMOS EVENTOS:\033[0m",
+                ]
+
+                recent = list(LOG_BUFFER)
+                for i in range(10):
+                    txt = recent[i] if i < len(recent) else ""
+                    lines.append(f"  {txt:<78}")
+
+                lines.extend([
+                    "\033[96m================================================================================\033[0m",
+                    f"  CONTROLES: \033[93m[Q]\033[0m Apagar seguro   \033[93m[C]\033[0m Limpiar Temp   \033[93m[O]\033[0m Abrir Web   | {UI_STATE['status_msg']}",
+                    "\033[96m================================================================================\033[0m",
+                ])
+
+                sys.stdout.write("\n".join(lines) + "\033[J")
+                sys.stdout.flush()
+            except Exception as exc:
+                LOG_BUFFER.append(f"[TUI WARN] {exc}")
             time.sleep(0.5)
     finally:
         sys.stdout.write("\033[?25h\n")
         sys.stdout.flush()
-
 
 def _keyboard_loop(server: uvicorn.Server):
     if sys.platform != "win32":
@@ -192,8 +210,12 @@ def _keyboard_loop(server: uvicorn.Server):
 
 def _graceful_shutdown(server: uvicorn.Server):
     for _ in range(30):
-        with ACTIVE_BATCH_LOCK:
-            busy_workers = len(ACTIVE_BATCH_FILES)
+        cfg_sd = load_config()
+        try:
+            busy_workers = len(get_real_active_tasks(cfg_sd.get("temp_dir") or "R:\\"))
+        except Exception:
+            with ACTIVE_BATCH_LOCK:
+                busy_workers = len(ACTIVE_BATCH_FILES)
         with HTTP_LOCK:
             busy_http = ACTIVE_HTTP["count"]
         if busy_workers == 0 and busy_http == 0:
