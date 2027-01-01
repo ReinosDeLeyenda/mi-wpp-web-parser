@@ -79,6 +79,12 @@ def api_compare_spawns(map_id: int = Query(...), kind: str = Query("gameobject")
         fid = int(source_a.split(":", 1)[1])
         _, items = _extract_file_gameobjects(fid, 180000)
         set_a = [g for g in items if int(g["map_id"]) == int(map_id) and (not entry or int(g["entry"]) == int(entry))]
+    elif source_a.startswith("sniffs_exp:"):
+        exp_code = source_a.split(":", 1)[1].strip()
+        from routers.gameobjects_routes import get_global_gameobjects
+        res_g = get_global_gameobjects(expansions=exp_code, map_id=int(map_id), max_files_per_exp=2000, limit=250000)
+        items = res_g.get("gameobjects", [])
+        set_a = [g for g in items if int(g["map_id"]) == int(map_id) and (not entry or int(g["entry"]) == int(entry))]
     else:
         set_a = fetch_spawns(source_a, kind, map_id, entry)
     return compare_spawn_sets(set_a, fetch_spawns(source_b, kind, map_id, entry), tolerance)

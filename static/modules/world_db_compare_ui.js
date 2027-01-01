@@ -26,11 +26,14 @@
     modal.querySelector('#wdb-close').onclick = () => { modal.style.display = 'none'; };
 
     const leftEl = modal.querySelector('#wdb-left'), rightEl = modal.querySelector('#wdb-right');
-    let sources = [], schemas = {};
+    let sources = [], schemas = {}, sniffExps = [];
 
     async function refreshSources() {
-      const res = await fetch('/api/world-db/sources').then(r => r.json()).catch(() => ({ sources: [], schemas: {} }));
-      sources = res.sources || []; schemas = res.schemas || {};
+      const [res, expRes] = await Promise.all([
+        fetch('/api/world-db/sources').then(r => r.json()).catch(() => ({ sources: [], schemas: {} })),
+        fetch('/api/gameobject-expansions').then(r => r.ok ? r.json() : null).catch(() => null)
+      ]);
+      sources = res.sources || []; schemas = res.schemas || {}; sniffExps = (expRes && expRes.expansions) ? expRes.expansions : [];
       renderLeft(); renderRight();
     }
 
@@ -98,9 +101,10 @@
     }
 
     function renderRight() {
-      const fid = (typeof selectedFileId !== 'undefined' && selectedFileId) ? selectedFileId : '';
+      const fid = (typeof selectedFileId !== 'undefined' && selectedFileId) ? selectedFileId : (window.selectedFileId || '');
       const srcOptsB = sources.map(s => '<option value="' + s.id + '">' + s.name + ' (' + s.schema + ')</option>').join('');
-      const srcOptsA = (fid ? '<option value="sniff:' + fid + '">Sniff activo (#' + fid + ')</option>' : '') + srcOptsB;
+      const sniffExpOpts = sniffExps.map(e => '<option value="sniffs_exp:' + e.id + '"' + (e.id === 'V3' && !fid ? ' selected' : '') + '>Sniffs: ' + e.label + ' (' + e.sniff_count + ')</option>').join('');
+      const srcOptsA = (fid ? '<option value="sniff:' + fid + '" selected>Sniff activo (#' + fid + ')</option>' : '') + sniffExpOpts + srcOptsB;
 
       rightEl.innerHTML =
         '<div style="font-weight:bold;color:#58a6ff;font-size:13.5px;">' + _t('2. Comparador (Sniff vs DB o DB A vs DB B)') + '</div>' +

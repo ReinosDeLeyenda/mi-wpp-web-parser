@@ -128,7 +128,7 @@ def _extract_file_gameobjects(file_id: int, limit_packets: int = 180000):
             if me and mn and mn.group(1).strip():
                 names_by_entry[int(me.group(1))] = mn.group(1).strip()
             continue
-        if "NEW_WORLD" in op or "LOGIN_VERIFY_WORLD" in op or "TRANSFER_PENDING" in op or "INIT_WORLD_STATES" in op:
+        if any(k in op for k in ("NEW_WORLD", "LOGIN_VERIFY_WORLD", "TRANSFER_PENDING", "INIT_WORLD_STATES", "INSTANCE_INFO", "DUNGEON_DIFFICULTY", "WORLD_STATE")):
             mm = map_re.search(body)
             if mm:
                 cur_map = int(mm.group(1))
@@ -175,6 +175,13 @@ def _extract_file_gameobjects(file_id: int, limit_packets: int = 180000):
         sfr = conn.execute("SELECT expansion, filename, patch FROM sniff_files WHERE id = ?", (int(file_id),)).fetchone()
         if sfr:
             exp = _norm_exp(sfr["expansion"], sfr["filename"], sfr["patch"] if "patch" in sfr.keys() else "")
+        if first_map is None:
+            try:
+                mr = conn.execute("SELECT map FROM sniff_entities WHERE file_id = ? AND map IS NOT NULL LIMIT 1", (int(file_id),)).fetchone()
+                if mr and mr[0] is not None:
+                    first_map = int(mr[0])
+            except Exception:
+                pass
         eids = sorted({g["entry"] for g in gos.values() if g["entry"] > 0 and not g["name"]})
         if eids:
             ph = ",".join("?" * len(eids))
@@ -323,7 +330,9 @@ def _save_to_cache(file_id: int, exp: str, items: list[dict]):
     finally:
         c.close()
 
-def _run_bg_indexer(wanted_exps: set[str], max_per_exp: int = 25):
+def _run_bg_indexer(wanted_exps: set[str], max_per_exp: int = 200):
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    db_write_lock = threading.Lock()
     try:
         c = get_db()
         _ensure_go_cache_table(c)
@@ -343,26 +352,34 @@ def _run_bg_indexer(wanted_exps: set[str], max_per_exp: int = 25):
             _BG_STATE["total"] = len(queue)
             _BG_STATE["done"] = 0
 
-        for idx, (fid, code, fn) in enumerate(queue, 1):
+        def _process_one(job):
+            fid, code, fn = job
             with _BG_LOCK:
                 if not _BG_STATE["running"]:
-                    break
+                    return
                 _BG_STATE["current"] = f"#{fid} ({code})"
             try:
                 exp_d, items = _extract_file_gameobjects(fid, 15000)
-                _save_to_cache(fid, exp_d, items)
             except Exception:
-                _save_to_cache(fid, code, [])
+                exp_d, items = code, []
+            with db_write_lock:
+                _save_to_cache(fid, exp_d, items)
             with _BG_LOCK:
-                _BG_STATE["done"] = idx
-            time.sleep(0.05)
+                _BG_STATE["done"] += 1
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futs = [pool.submit(_process_one, j) for j in queue]
+            for f in as_completed(futs):
+                with _BG_LOCK:
+                    if not _BG_STATE["running"]:
+                        break
     finally:
         with _BG_LOCK:
             _BG_STATE["running"] = False
             _BG_STATE["current"] = ""
 
 @router.post("/api/gameobjects/index-bg")
-def start_bg_index(expansions: str = Query(""), max_per_exp: int = Query(25, le=200)):
+def start_bg_index(expansions: str = Query(""), max_per_exp: int = Query(150, le=5000)):
     wanted = {e.strip().upper() for e in (expansions or "").split(",") if e.strip()}
     with _BG_LOCK:
         if _BG_STATE["running"]:
