@@ -33,7 +33,7 @@
       '    </div>',
       '  </div>',
       '  <div id="wbb-review-bar" style="display:none;align-items:center;gap:8px;flex-wrap:wrap;background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:8px 12px;">',
-      '    <button type="button" id="wbb-chk-all" class="secondary" style="padding:4px 9px;font-size:11.5px;">Check All</button>',
+      '    <button type="button" id="wbb-chk-all" class="secondary" style="padding:4px 9px;font-size:11.5px;">Select all</button>',
       '    <button type="button" id="wbb-chk-new" class="secondary" style="padding:4px 9px;font-size:11.5px;border-color:#3fb950;color:#3fb950;">Only New (Skip Duplicates)</button>',
       '    <button type="button" id="wbb-unchk-all" class="secondary" style="padding:4px 9px;font-size:11.5px;">Uncheck All</button>',
       '    <span id="wbb-sel-summary" style="font-size:12px;color:#e3b341;margin-left:6px;"></span>',
