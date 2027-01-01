@@ -53,3 +53,4 @@ state/world_sources.json
 state/world_refs/
 data/worldmap_cache/
 state/worldmap_cache/
+world_sources.json

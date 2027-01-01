@@ -234,7 +234,14 @@
     }
     async function loadPool(poolEntry) {
       const sid = srcSel.value;
-      const res = await fetch(`/api/world-db/pools/${poolEntry}?source_id=${encodeURIComponent(sid)}`).then(r => r.json());
+      const r = await fetch(`/api/world-db/pools/${poolEntry}?source_id=${encodeURIComponent(sid)}`);
+      if (!r.ok) {
+        let detail = "";
+        try { const j = await r.json(); detail = j.detail || ""; } catch {}
+        membersWrap.innerHTML = `<div style="padding:12px;color:#f85149;">Error ${r.status} cargando pool #${poolEntry}${detail ? `: ${detail}` : ""}</div>`;
+        return;
+      }
+      const res = await r.json();
       if (!res || !res.template) return;
       modal.querySelector('#pe-entry').value = res.template.pool_entry;
       modal.querySelector('#pe-max').value = res.template.max_limit;
