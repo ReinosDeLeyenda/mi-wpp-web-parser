@@ -142,6 +142,201 @@ def track_external_program_download(prog_id: str, request: Request):
     return {"status": "ok"}
 
 
+from pydantic import BaseModel as _BatchLocalBaseModel
+
+class _LocalWowDirReq(_BatchLocalBaseModel):
+    folder_path: str
+    visibility: str = "user"
+
+class _CommitWowLocalReq(_BatchLocalBaseModel):
+    paths: list[str]
+    visibility: str = "user"
+
+def _sha256_file(path_obj: Path) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with open(path_obj, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def _existing_program_hashes() -> dict[str, str]:
+    hashes = {}
+    items = _load_programs()
+    for it in items:
+        h = (it.get("sha256") or "").lower()
+        if h:
+            hashes[h] = it.get("name") or it.get("id")
+            continue
+        fp_str = it.get("file_path") or ""
+        if fp_str:
+            fp = Path(fp_str)
+            if fp.is_file():
+                try:
+                    h = _sha256_file(fp)
+                    hashes[h] = it.get("name") or it.get("id")
+                except OSError:
+                    pass
+    return hashes
+
+@programs_router.get("/api/programs/browse-local-folder")
+def browse_local_programs_folder():
+    import os, subprocess
+    if os.name != "nt":
+        return {"path": ""}
+    ps = (
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
+        "$d.Description = 'Select WoW Executables Folder'; "
+        "if ($d.ShowDialog() -eq 'OK') { Write-Output $d.SelectedPath }"
+    )
+    res = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, text=True, timeout=120)
+    return {"path": (res.stdout or "").strip()}
+
+@programs_router.post("/api/programs/preview-wow-binaries-local")
+async def preview_wow_binaries_local(req: _LocalWowDirReq, request: Request):
+    from wow_binary_version import detect_wow_binary_version
+    import os, re
+
+    user = get_current_user(request)
+    if not user or ROLES.get(user["role"], 0) < ADMIN:
+        raise HTTPException(403, "Admin role required.")
+
+    src_root = Path(req.folder_path.strip('" ')).resolve()
+    if not src_root.is_dir():
+        raise HTTPException(400, "Directory does not exist on server.")
+
+    existing_hashes = _existing_program_hashes()
+    candidates = []
+
+    for root, _, files in os.walk(src_root):
+        for fn in sorted(files):
+            low = fn.lower()
+            if not low.endswith((".exe", ".app")):
+                continue
+            if any(skip in low for skip in ("patcher", "uninstall", "updater", "repair", "downloader", "crash", "error", "voiceproxy", "browser")):
+                continue
+            if not re.match(r"^(wow|world\s*of\s*warcraft)", low):
+                continue
+            fp = Path(root) / fn
+            try:
+                size = fp.stat().st_size
+                file_hash = _sha256_file(fp)
+                info = detect_wow_binary_version(fp)
+            except OSError:
+                continue
+
+            dup_name = existing_hashes.get(file_hash)
+            candidates.append({
+                "path": str(fp),
+                "filename": fn,
+                "size": size,
+                "sha256": file_hash,
+                "version": info["version"],
+                "expansion": info["folder_name"],
+                "duplicate_of": dup_name or "",
+            })
+
+    if not candidates:
+        raise HTTPException(404, "No valid WoW client executables found in that folder.")
+
+    candidates.sort(key=lambda x: (bool(x["duplicate_of"]), x["version"], x["filename"].lower()))
+    return {"ok": True, "items": candidates}
+
+@programs_router.post("/api/programs/preview-wow-binaries")
+async def preview_wow_binaries_remote(
+    request: Request,
+    files: list[UploadFile] = File(...),
+    user=Depends(get_current_user),
+):
+    from wow_binary_version import detect_wow_binary_version
+    import tempfile
+
+    if ROLES.get(user["role"], 0) < ADMIN:
+        raise HTTPException(403, "Admin role required.")
+
+    existing_hashes = _existing_program_hashes()
+    candidates = []
+
+    for idx, uf in enumerate(files):
+        orig_name = Path(uf.filename or "Wow.exe").name
+        suffix = Path(orig_name).suffix.lower() or ".exe"
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            shutil.copyfileobj(uf.file, tmp)
+            tmp_path = Path(tmp.name)
+        try:
+            size = tmp_path.stat().st_size
+            file_hash = _sha256_file(tmp_path)
+            info = detect_wow_binary_version(tmp_path)
+        finally:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+        dup_name = existing_hashes.get(file_hash)
+        candidates.append({
+            "index": idx,
+            "filename": orig_name,
+            "size": size,
+            "sha256": file_hash,
+            "version": info["version"],
+            "expansion": info["folder_name"],
+            "duplicate_of": dup_name or "",
+        })
+
+    return {"ok": True, "items": candidates}
+
+@programs_router.post("/api/programs/commit-wow-binaries-local")
+async def commit_wow_binaries_local(req: _CommitWowLocalReq, request: Request):
+    from starlette.datastructures import UploadFile as StarletteUploadFile
+
+    user = get_current_user(request)
+    if not user or ROLES.get(user["role"], 0) < ADMIN:
+        raise HTTPException(403, "Admin role required.")
+
+    if not req.paths:
+        raise HTTPException(400, "No files selected for import.")
+
+    uploads = []
+    opened_handles = []
+    try:
+        for raw_p in req.paths:
+            fp = Path(raw_p)
+            if not fp.is_file():
+                continue
+            try:
+                fh = open(fp, "rb")
+                opened_handles.append(fh)
+                uploads.append(StarletteUploadFile(filename=fp.name, file=fh))
+            except OSError:
+                continue
+
+        if not uploads:
+            raise HTTPException(404, "None of the selected files could be read.")
+
+        res = await batch_upload_wow_binaries(request=request, files=uploads, visibility=req.visibility, user=user)
+
+        with WRITE_LOCK:
+            items_list = _load_programs()
+            updated = False
+            for it in items_list:
+                if it.get("file_path") and not it.get("sha256"):
+                    p_disk = Path(it["file_path"])
+                    if p_disk.is_file():
+                        it["sha256"] = _sha256_file(p_disk)
+                        updated = True
+            if updated:
+                save_json(DATA_FILE, items_list)
+
+        return res
+    finally:
+        for fh in opened_handles:
+            try:
+                fh.close()
+            except Exception:
+                pass
+
 @programs_router.get("/api/programs")
 def list_programs(request: Request):
     user = get_current_user(request)
@@ -439,64 +634,3 @@ async def batch_upload_wow_binaries(
         save_json(DATA_FILE, items_list)
 
     return {"ok": True, "count": len(results), "items": results}
-
-from pydantic import BaseModel as _BatchLocalBaseModel
-
-class _LocalWowDirReq(_BatchLocalBaseModel):
-    folder_path: str
-    visibility: str = "user"
-
-@programs_router.get("/api/programs/browse-local-folder")
-def browse_local_programs_folder():
-    import os, subprocess
-    if os.name != "nt":
-        return {"path": ""}
-    ps = (
-        "Add-Type -AssemblyName System.Windows.Forms; "
-        "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
-        "$d.Description = 'Select WoW Executables Folder'; "
-        "if ($d.ShowDialog() -eq 'OK') { Write-Output $d.SelectedPath }"
-    )
-    res = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, text=True, timeout=120)
-    return {"path": (res.stdout or "").strip()}
-
-@programs_router.post("/api/programs/batch-wow-binaries-local")
-async def batch_upload_wow_binaries_local(req: _LocalWowDirReq, request: Request):
-    from pathlib import Path
-    from starlette.datastructures import UploadFile as StarletteUploadFile
-    import os, re
-
-    src_root = Path(req.folder_path.strip('" ')).resolve()
-    if not src_root.is_dir():
-        raise HTTPException(status_code=400, detail="Directory does not exist on server.")
-
-    uploads = []
-    opened_handles = []
-    try:
-        for root, _, files in os.walk(src_root):
-            for fn in sorted(files):
-                low = fn.lower()
-                if not low.endswith((".exe", ".app")):
-                    continue
-                if any(skip in low for skip in ("patcher", "uninstall", "updater", "repair", "downloader", "crash", "error", "voiceproxy", "browser")):
-                    continue
-                if not re.match(r"^(wow|world\s*of\s*warcraft)", low):
-                    continue
-                fp = os.path.join(root, fn)
-                try:
-                    fh = open(fp, "rb")
-                    opened_handles.append(fh)
-                    uploads.append(StarletteUploadFile(filename=fn, file=fh))
-                except OSError:
-                    continue
-
-        if not uploads:
-            raise HTTPException(status_code=404, detail="No valid WoW client executables found in that folder.")
-
-        from routers import auth_routes; u = auth_routes.get_current_user(request); return await batch_upload_wow_binaries(request=request, files=uploads, visibility=req.visibility, user=u)
-    finally:
-        for fh in opened_handles:
-            try:
-                fh.close()
-            except Exception:
-                pass
