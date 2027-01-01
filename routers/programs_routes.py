@@ -152,6 +152,22 @@ class _CommitWowLocalReq(_BatchLocalBaseModel):
     paths: list[str]
     visibility: str = "user"
 
+def _pe_arch_tag(path_obj: Path) -> str:
+    try:
+        with open(path_obj, "rb") as f:
+            hdr = f.read(4096)
+        if hdr[:2] == b"MZ" and len(hdr) >= 0x40:
+            pe_off = int.from_bytes(hdr[0x3C:0x40], "little")
+            if pe_off + 6 <= len(hdr) and hdr[pe_off:pe_off+4] == b"PE\x00\x00":
+                machine = int.from_bytes(hdr[pe_off+4:pe_off+6], "little")
+                if machine == 0x8664:
+                    return "x64"
+                if machine == 0x014C:
+                    return "x86"
+    except Exception:
+        pass
+    return ""
+
 def _sha256_file(path_obj: Path) -> str:
     import hashlib
     h = hashlib.sha256()
@@ -329,10 +345,10 @@ async def commit_wow_binaries_local(req: _CommitWowLocalReq, request: Request):
 
             if ver_clean and ver_clean != "unknown":
                 safe_ver = "".join(c for c in ver_clean if c.isalnum() or c in "._-")
-                candidate = f"wow.{safe_ver}{ext}"
+                suffix_arch = _pe_arch_tag(src_fp if "src_fp" in locals() else dest_path); candidate = f"wow.{safe_ver}{suffix_arch}{ext}"
                 counter = 2
                 while (UPLOAD_DIR / candidate).exists():
-                    candidate = f"wow.{safe_ver}_{counter}{ext}"
+                    candidate = f"wow.{safe_ver}{suffix_arch}_{counter}{ext}"
                     counter += 1
                 stored_name = candidate
                 orig_name = candidate

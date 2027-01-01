@@ -11,6 +11,7 @@
   const selectedProgs = new Set();
   const selectedDirs = new Set();
   let sortMode = 'name_asc';
+  let viewMode = localStorage.getItem('wpp_programs_view') || 'grid';
   let searchQuery = '';
 
   function parseVersionTuple(str) {
@@ -380,6 +381,12 @@
       sortMode = sortSel.value;
       render(current);
     };
+    const viewBtn = button(viewMode === 'list' ? 'Vista: Listado' : 'Vista: Rejilla', () => {
+      viewMode = viewMode === 'list' ? 'grid' : 'list';
+      localStorage.setItem('wpp_programs_view', viewMode);
+      render(current);
+    });
+    toolbar.append(viewBtn);
     toolbar.append(sortSel);
 
     const searchWrap = document.createElement('div');
@@ -461,6 +468,8 @@
     const active = catalog.directories.find(d => d.id === id);
     current = active?.id || '';
     renderToolbar();
+    grid.style.gridTemplateColumns = viewMode === 'list' ? '1fr' : 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))';
+    grid.style.gap = viewMode === 'list' ? '6px' : '';
     grid.replaceChildren();
     const q = searchQuery.trim().toLowerCase();
     const matchesQuery = (obj) => {
