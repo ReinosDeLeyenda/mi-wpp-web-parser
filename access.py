@@ -55,7 +55,7 @@ POLICY = {
             "/api/export-unparsed", "/api/download/{file_id}", "/api/programs", "/api/programs/browse-local-folder",
             "/api/programs/{prog_id}/download",
         },
-        "POST": {"/api/auth/update-profile", "/api/programs/{prog_id}/track-download", "/api/gameobjects/index-bg", "/api/world-db/browse-sql", "/api/world-db/upload-sql", "/api/programs/batch-wow-binaries", "/api/programs/batch-wow-binaries-local", "/api/programs/preview-wow-binaries-local", "/api/programs/preview-wow-binaries", "/api/programs/check-wow-hashes", "/api/programs/commit-wow-binaries-local"},
+        "POST": {"/api/auth/update-profile", "/api/programs/{prog_id}/track-download", "/api/gameobjects/index-bg", "/api/world-db/browse-sql", "/api/world-db/upload-sql", "/api/programs/batch-wow-binaries", "/api/programs/batch-wow-binaries-local", "/api/programs/preview-wow-binaries-local", "/api/programs/preview-wow-binaries", "/api/programs/commit-wow-binaries-local", "/api/programs/check-wow-hashes"},
     },
     ADMIN: {
         "GET": {
@@ -209,3 +209,9 @@ async def access_guard(request: Request, call_next):
     if path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+PERMISSIONS.update({
+    ("POST", "/api/world-db/sources"): ADMIN,
+    ("DELETE", "/api/world-db/sources/{source_id}"): ADMIN,
+    ("POST", "/api/world-db/test"): ADMIN,
+})
