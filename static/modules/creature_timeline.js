@@ -29,70 +29,14 @@ async function openCreatureTimelineModal(presetEntry = null, overrideFid = null)
     const rawSniffTitle = (typeof selectedFileName !== 'undefined' && selectedFileName) ? String(selectedFileName) : (document.getElementById('selected-file-title')?.textContent?.trim() || (_ctCaps.find(x => String(x.id) === String(fid))?.filename || ''));
     const shortSniffName = rawSniffTitle ? rawSniffTitle.split(/[\\/]/).pop() : '';
     if (!fid) {
-      let m = document.getElementById('creature-timeline-modal');
-      if (!m) {
-        m = document.createElement('div');
-        m.id = 'creature-timeline-modal';
-        m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.82);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;';
-        document.body.appendChild(m);
-      }
-      m.style.display = 'flex';
-      const expRes = await fetch('/api/gameobject-expansions').then(r => r.ok ? r.json() : null).catch(() => null);
-      const exps = (expRes && expRes.expansions) ? expRes.expansions : [];
-      const totalAll = exps.reduce((acc, x) => acc + (x.sniff_count || 0), 0);
-      m.innerHTML = `<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:700px;width:100%;padding:20px;color:#e6edf3;display:flex;flex-direction:column;gap:12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <h3 style="margin:0;color:#3fb950;">Creature Timeline</h3>
-          <button type="button" id="ct-pick-close" class="secondary">Close</button>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <select id="ct-pick-exp" style="background:#0d1117;color:#e3b341;border:1px solid #30363d;border-radius:6px;padding:6px 8px;font-size:12.5px;">
-            <option value="">All expansions (${totalAll})</option>
-            ${exps.map(e => `<option value="${e.id}">${e.label} (${e.sniff_count})</option>`).join('')}
-          </select>
-          <input id="ct-pick-q" placeholder="Filter by filename or #ID..." style="flex:1;min-width:180px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:12.5px;">
-        </div>
-        <div id="ct-pick-file" style="width:100%;height:300px;overflow-y:auto;background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:4px;font-family:monospace;font-size:12px;"></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <span id="ct-pick-hint" style="font-size:11.5px;color:#8b949e;">Showing up to 1000 matching sniffs</span>
-          <button type="button" id="ct-pick-go" class="secondary" style="border-color:#3fb950;color:#3fb950;font-weight:bold;padding:6px 16px;">Open Timeline</button>
-        </div>
-      </div>`;
-      const pExp = m.querySelector('#ct-pick-exp'), pQ = m.querySelector('#ct-pick-q'), pFile = m.querySelector('#ct-pick-file'), pHint = m.querySelector('#ct-pick-hint');
-      let deb = null;
-      const fetchList = async () => {
-        pHint.textContent = 'Searching...';
-        const url = '/api/indexed-captures?limit=1000&expansion=' + encodeURIComponent(pExp.value) + '&q=' + encodeURIComponent(pQ.value.trim());
-        const d = await fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
-        const list = (d && d.captures) ? d.captures : [];
-        pFile.dataset.val = list.length ? String(list[0].id) : '';
-        pFile.innerHTML = list.map((c, idx) => `<div class="ct-pick-row" data-id="${c.id}" style="padding:7px 10px;border-bottom:1px solid #161b22;cursor:pointer;border-radius:5px;display:flex;justify-content:space-between;gap:8px;background:${idx===0?'#1c2433':'transparent'};color:${idx===0?'#ffffff':'#58a6ff'};"><span><b>#${c.id}</b> ? ${c.filename}</span><span style="color:#e3b341;font-size:11px;">${c.norm_exp || c.expansion || 'V3'}</span></div>`).join('') || '<div style="padding:12px;color:#8b949e;">No matching sniffs.</div>';
-        pFile.querySelectorAll('.ct-pick-row').forEach(r => {
-          r.onclick = () => {
-            pFile.dataset.val = r.dataset.id;
-            pFile.querySelectorAll('.ct-pick-row').forEach(x => { x.style.background = 'transparent'; x.style.color = '#58a6ff'; });
-            r.style.background = '#1c2433'; r.style.color = '#ffffff';
-          };
-          r.ondblclick = () => { pFile.dataset.val = r.dataset.id; launch(); };
+      if (window.WppCapturePicker) {
+        window.WppCapturePicker.open({
+          title: 'Creature Timeline',
+          actionLabel: 'Open Timeline',
+          onSelect: (cap) => openCreatureTimelineModal(presetEntry, cap.id)
         });
-        pHint.textContent = `Showing ${list.length} sniffs (max 1000)`;
-      };
-      await fetchList();
-      pExp.onchange = fetchList;
-      pQ.oninput = () => { clearTimeout(deb); deb = setTimeout(fetchList, 220); };
-      m.querySelector('#ct-pick-close').onclick = () => { m.style.display = 'none'; };
-      const launch = () => { const chosen = pFile.dataset.val || pFile.value; if (!chosen) return; window.selectedFileId = chosen; window.currentSelectedFileId = chosen; if (typeof selectedFileId !== 'undefined') selectedFileId = chosen; window._wppActiveExpFilter = pExp.value || ''; openCreatureTimelineModal(presetEntry, chosen); };
-      pFile.ondblclick = launch;
-      m.querySelector('#ct-pick-go').onclick = launch;
+      }
       return;
-    }
-
-    if (!presetEntry) {
-      document.querySelectorAll('#search-rows-container .search-row').forEach(row => {
-        const sel = row.querySelector('select')?.value || '';
-        const val = (row.querySelector('input')?.value || '').trim();
-        if (sel === 'Entry:' && /^\d+$/.test(val)) presetEntry = val;
-      });
     }
 
     let modal = document.getElementById('creature-timeline-modal');
@@ -1053,18 +997,7 @@ async function openCreatureTimelineModal(presetEntry = null, overrideFid = null)
     }
   }
 
-  function injectTimelineToolTab() {
-    const tabsBar = document.getElementById('tools-quick-tabs');
-    if (tabsBar && !document.getElementById('tab-tools-creature-timeline')) {
-      const a = document.createElement('a');
-      a.id = 'tab-tools-creature-timeline';
-      a.href = '/timeline';
-      a.textContent = (typeof window.t === 'function' ? window.t('Creature Timeline') : 'Creature Timeline');
-      if (window.location.pathname === '/timeline') a.setAttribute('aria-current', 'page');
-      a.onclick = (e) => { e.preventDefault(); history.pushState(null, '', '/timeline'); openCreatureTimelineModal(); };
-      tabsBar.appendChild(a);
-    }
+  if (window.WppToolsNav) {
+    window.WppToolsNav.register({ id: 'tab-tools-creature-timeline', path: '/timeline', label: 'Creature Timeline', onOpen: () => openCreatureTimelineModal() });
   }
-  setInterval(injectTimelineToolTab, 800);
-  if (window.location.pathname === '/timeline') { setTimeout(() => openCreatureTimelineModal(), 400); }
 })();

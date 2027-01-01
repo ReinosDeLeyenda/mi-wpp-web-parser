@@ -45,12 +45,7 @@
   }
 
   function injectButton() {
-    const tabsBar = document.getElementById('tools-quick-tabs');
-    if (tabsBar && !document.getElementById('tab-tools-go-map')) {
-      const a = document.createElement('a'); a.id = 'tab-tools-go-map'; a.href = '/map'; a.textContent = _t('GameObjects 2D Map');
-      if (window.location.pathname === '/map') a.setAttribute('aria-current', 'page');
-      a.onclick = (e) => { e.preventDefault(); history.pushState(null, '', '/map'); openModal(); }; tabsBar.appendChild(a);
-    }
+
     const card = document.getElementById('wpp-capture-summary-card');
     if (card && !document.getElementById('btn-open-go-map')) {
       const topRow = card.firstElementChild;
@@ -368,5 +363,8 @@
 
     await loadData();
   }
-  setInterval(injectButton, 800);
+  if (window.WppToolsNav) {
+    window.WppToolsNav.register({ id: 'tab-tools-go-map', path: '/map', label: 'GameObjects 2D Map', onOpen: () => openModal() });
+  }
+  setInterval(injectButton, 1200);
 })();

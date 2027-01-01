@@ -24,61 +24,13 @@
 
     } catch (e) {}
     if (!activeFid) {
-      let m = document.getElementById('wpp-waypoints-modal');
-      if (!m) {
-        m = document.createElement('div');
-        m.id = 'wpp-waypoints-modal';
-        m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.82);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;';
-        document.body.appendChild(m);
-      }
-      m.style.display = 'flex';
-      const expRes = await fetch('/api/gameobject-expansions').then(r => r.ok ? r.json() : null).catch(() => null);
-      const exps = (expRes && expRes.expansions) ? expRes.expansions : [];
-      const totalAll = exps.reduce((acc, x) => acc + (x.sniff_count || 0), 0);
-      m.innerHTML = `<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;max-width:700px;width:100%;padding:20px;color:#e6edf3;display:flex;flex-direction:column;gap:12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <h3 style="margin:0;color:#3fb950;">Waypoints 3D & Path Schema</h3>
-          <button type="button" id="wp-pick-close" class="secondary">Close</button>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <select id="wp-pick-exp" style="background:#0d1117;color:#e3b341;border:1px solid #30363d;border-radius:6px;padding:6px 8px;font-size:12.5px;">
-            <option value="">All expansions (${totalAll})</option>
-            ${exps.map(e => `<option value="${e.id}">${e.label} (${e.sniff_count})</option>`).join('')}
-          </select>
-          <input id="wp-pick-q" placeholder="Filter by filename or #ID..." style="flex:1;min-width:180px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:12.5px;">
-        </div>
-        <div id="wp-pick-file" style="width:100%;height:300px;overflow-y:auto;background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:4px;font-family:monospace;font-size:12px;"></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <span id="wp-pick-hint" style="font-size:11.5px;color:#8b949e;">Showing up to 1000 matching sniffs</span>
-          <button type="button" id="wp-pick-go" class="secondary" style="border-color:#3fb950;color:#3fb950;font-weight:bold;padding:6px 16px;">Open Waypoints</button>
-        </div>
-      </div>`;
-      const pExp = m.querySelector('#wp-pick-exp'), pQ = m.querySelector('#wp-pick-q'), pFile = m.querySelector('#wp-pick-file'), pHint = m.querySelector('#wp-pick-hint');
-      let deb = null;
-      const fetchList = async () => {
-        pHint.textContent = 'Searching...';
-        const url = '/api/indexed-captures?limit=1000&expansion=' + encodeURIComponent(pExp.value) + '&q=' + encodeURIComponent(pQ.value.trim());
-        const d = await fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
-        const list = (d && d.captures) ? d.captures : [];
-        pFile.dataset.val = list.length ? String(list[0].id) : '';
-        pFile.innerHTML = list.map((c, idx) => `<div class="wp-pick-row" data-id="${c.id}" style="padding:7px 10px;border-bottom:1px solid #161b22;cursor:pointer;border-radius:5px;display:flex;justify-content:space-between;gap:8px;background:${idx===0?'#1c2433':'transparent'};color:${idx===0?'#ffffff':'#58a6ff'};"><span><b>#${c.id}</b> ? ${c.filename}</span><span style="color:#e3b341;font-size:11px;">${c.norm_exp || c.expansion || 'V3'}</span></div>`).join('') || '<div style="padding:12px;color:#8b949e;">No matching sniffs.</div>';
-        pFile.querySelectorAll('.wp-pick-row').forEach(r => {
-          r.onclick = () => {
-            pFile.dataset.val = r.dataset.id;
-            pFile.querySelectorAll('.wp-pick-row').forEach(x => { x.style.background = 'transparent'; x.style.color = '#58a6ff'; });
-            r.style.background = '#1c2433'; r.style.color = '#ffffff';
-          };
-          r.ondblclick = () => { pFile.dataset.val = r.dataset.id; launch(); };
+      if (window.WppCapturePicker) {
+        window.WppCapturePicker.open({
+          title: 'Waypoints & Path Schema',
+          actionLabel: 'Open Waypoints',
+          onSelect: (cap) => openWaypointsModal(cap.id)
         });
-        pHint.textContent = `Showing ${list.length} sniffs (max 1000)`;
-      };
-      await fetchList();
-      pExp.onchange = fetchList;
-      pQ.oninput = () => { clearTimeout(deb); deb = setTimeout(fetchList, 220); };
-      m.querySelector('#wp-pick-close').onclick = () => { m.style.display = 'none'; };
-      const launch = () => { const chosen = pFile.dataset.val; if (!chosen) return; window.selectedFileId = chosen; window._wppActiveExpFilter = pExp.value || ''; openWaypointsModal(chosen); };
-      pFile.ondblclick = launch;
-      m.querySelector('#wp-pick-go').onclick = launch;
+      }
       return;
     }
     let modal = document.getElementById('wpp-waypoints-modal');
@@ -162,18 +114,7 @@
   }
   setInterval(injectWaypointsButton, 500);
 
-  function injectWaypointsToolTab() {
-    const tabsBar = document.getElementById('tools-quick-tabs');
-    if (tabsBar && !document.getElementById('tab-tools-waypoints')) {
-      const a = document.createElement('a');
-      a.id = 'tab-tools-waypoints';
-      a.href = '/waypoints';
-      a.textContent = (typeof window.t === 'function' ? window.t('Waypoints') : 'Waypoints');
-      if (window.location.pathname === '/waypoints') a.setAttribute('aria-current', 'page');
-      a.onclick = (e) => { e.preventDefault(); history.pushState(null, '', '/waypoints'); openWaypointsModal(); };
-      tabsBar.appendChild(a);
-    }
+  if (window.WppToolsNav) {
+    window.WppToolsNav.register({ id: 'tab-tools-waypoints', path: '/waypoints', label: 'Waypoints', onOpen: () => openWaypointsModal() });
   }
-  setInterval(injectWaypointsToolTab, 800);
-  if (window.location.pathname === '/waypoints') { setTimeout(() => openWaypointsModal(), 400); }
 })();

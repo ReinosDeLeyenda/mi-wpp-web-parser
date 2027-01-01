@@ -1,14 +1,7 @@
 ﻿(function () {
   const _t = (s) => (typeof window.t === 'function' ? window.t(s) : s);
   function injectDbButtons() {
-    const tabsBar = document.getElementById('tools-quick-tabs');
-    if (tabsBar && !document.getElementById('tab-tools-world-db')) {
-      const a = document.createElement('a');
-      a.id = 'tab-tools-world-db'; a.href = '/world-db'; a.textContent = _t('World DB / Comparador');
-      if (window.location.pathname === '/world-db') a.setAttribute('aria-current', 'page');
-      a.onclick = (e) => { e.preventDefault(); history.pushState(null, '', '/world-db'); openWorldDbModal(); };
-      tabsBar.appendChild(a);
-    }
+
     const goHeader = document.querySelector('#go-map-modal h3');
     if (goHeader && !document.getElementById('btn-go-compare-db')) {
       const btn = document.createElement('button');
@@ -161,5 +154,8 @@
     await refreshSources();
   }
 
-  setInterval(injectDbButtons, 900);
+  if (window.WppToolsNav) {
+    window.WppToolsNav.register({ id: 'tab-tools-world-db', path: '/world-db', label: 'World DB / Comparador', onOpen: () => openWorldDbModal() });
+  }
+  setInterval(injectDbButtons, 1500);
 })();
