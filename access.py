@@ -1,4 +1,4 @@
-"""Server-side access policy for the local, private and public deployments."""
+﻿"""Server-side access policy for the local, private and public deployments."""
 
 import ipaddress
 import math
@@ -52,10 +52,10 @@ POLICY = {
             "/search", "/stats", "/tools", "/duplicates", "/junk", "/analyze", "/audit", "/import", "/programs", "/config", "/notifications", "/github", "/map", "/world-db", "/timeline", "/waypoints", "/api/versions", "/api/packet-raw-hex", "/api/ai-guessed-catalog",
             "/api/export-opcode", "/api/opcode-suggestions", "/api/expansion-counts",
             "/api/patch-counts", "/api/search-files", "/api/packets", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gameobjects", "/api/gameobject-expansions", "/api/global-gameobjects", "/api/gameobjects/index-status", "/api/world-db/browse-sql", "/api/world-db/sources", "/api/world-db/compare-spawns", "/api/world-db/compare-waypoints", "/api/world-db/compare-gossips", "/api/world-db/import-status/{job_id}", "/api/indexed-captures", "/api/capture-gossip", "/api/capture-creature-timeline", "/api/wmo-room", "/api/wowee-worldmap-meta", "/api/wowee-worldmap-img", "/api/resolve-names", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gameobjects", "/api/gameobject-expansions", "/api/global-gameobjects", "/api/gameobjects/index-status", "/api/world-db/browse-sql", "/api/world-db/compare-spawns", "/api/world-db/compare-waypoints", "/api/world-db/compare-gossips", "/api/world-db/import-status/{job_id}", "/api/indexed-captures", "/api/capture-gossip", "/api/resolve-names", "/api/stats",
-            "/api/export-unparsed", "/api/download/{file_id}", "/api/programs",
+            "/api/export-unparsed", "/api/download/{file_id}", "/api/programs", "/api/programs/browse-local-folder",
             "/api/programs/{prog_id}/download",
         },
-        "POST": {"/api/auth/update-profile", "/api/programs/{prog_id}/track-download", "/api/gameobjects/index-bg", "/api/world-db/browse-sql", "/api/world-db/upload-sql"},
+        "POST": {"/api/auth/update-profile", "/api/programs/{prog_id}/track-download", "/api/gameobjects/index-bg", "/api/world-db/browse-sql", "/api/world-db/upload-sql", "/api/programs/batch-wow-binaries", "/api/programs/batch-wow-binaries-local"},
     },
     ADMIN: {
         "GET": {
@@ -71,7 +71,7 @@ POLICY = {
             "/api/cancel-parse", "/api/repair-corrupt", "/api/delete-files-batch",
             "/api/delete-junk-files", "/api/restore-file", "/api/delete-error-sniff", "/api/auto-sort-unparsed", "/api/delete-small-sniffs-batch",
             "/api/reset-ram-stats", "/api/force-parse-timeout", "/api/reparse-build/{build}", "/api/move-sniff-file", "/api/auto-sort-unparsed", "/api/compare-builds", "/api/diagnose-sniff", "/api/gameobjects/index-bg", "/api/world-db/browse-sql", "/api/world-db/upload-sql",
-            "/api/export-guessed-examples", "/api/audit-bans", "/api/programs", "/api/programs/batch", "/api/program-dirs",
+            "/api/export-guessed-examples", "/api/audit-bans", "/api/programs", "/api/programs/browse-local-folder", "/api/programs/batch", "/api/program-dirs",
         },
         "PUT": {"/api/programs/{prog_id}", "/api/program-dirs/{dir_id}"},
         "DELETE": {

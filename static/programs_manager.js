@@ -1,4 +1,4 @@
-(() => {
+﻿(() => {
   const grid = byId('programs-grid');
   const toolbar = document.createElement('div');
   toolbar.className = 'actions-group';
@@ -169,7 +169,7 @@
     const local = localDownload(item);
     const dialog = document.createElement('dialog');
     dialog.id = folder ? 'program-dir-modal' : 'program-editor-modal';
-    dialog.setAttribute('aria-labelledby', 'program-editor-title');
+    dialog.setAttribute('aria-labelledby', 'program-editor-title'); dialog.style.cssText = 'background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:12px;padding:20px;width:min(92vw,480px);max-width:480px;margin:auto;box-shadow:0 16px 48px rgba(0,0,0,0.75);'; dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
     dialog.innerHTML = `
       <h2 id="program-editor-title"></h2>
       <form>
@@ -344,7 +344,8 @@
     }
     if (catalog.can_manage_dirs) {
       toolbar.append(button('New program', () => editor(false), 'main-action'),
-        button('New folder', () => editor(true)));
+        button('New folder', () => editor(true)),
+        button('Batch WoW (.exe)', () => window.openWowBatchBinariesModal && window.openWowBatchBinariesModal()));
     }
     toolbar.append(button('Refresh', () => loadProgramsPanel()));
 
