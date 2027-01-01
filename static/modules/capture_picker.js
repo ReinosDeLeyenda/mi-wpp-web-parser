@@ -26,6 +26,7 @@
         <div style="color:#8b949e;font-size:13px;"><span class="wpp-spinner"></span>${_t('Cargando capturas y expansiones...')}</div>
       </div>`;
       modal.querySelector('#wpp-cp-close').onclick = () => { modal.style.display = 'none'; };
+      modal.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
 
       const expRes = await fetch('/api/gameobject-expansions').then(r => r.ok ? r.json() : null).catch(() => null);
       const exps = (expRes && expRes.expansions) ? expRes.expansions : [];

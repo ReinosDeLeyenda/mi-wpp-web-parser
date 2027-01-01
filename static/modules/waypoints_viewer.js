@@ -56,6 +56,7 @@
       };
     }
     box.querySelector('#wp-close-btn').onclick = () => { modal.style.display = 'none'; };
+    modal.onclick = (e) => { if (e.target === modal) { const c = box.querySelector('#wp-close-btn'); if (c) c.click(); else modal.style.display = 'none'; } };
     try {
       const res = await fetch(`/api/capture-waypoints?file_id=${encodeURIComponent(activeFid)}`);
       const data = await res.json();
