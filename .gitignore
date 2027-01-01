@@ -44,3 +44,10 @@ venv/
 .coverage
 core.[0-9]*
 _backup_html/
+
+# Local World DB credentials & SQLite caches
+data/world_sources.json
+data/world_refs/
+wowee_data/
+state/world_sources.json
+state/world_refs/

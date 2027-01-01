@@ -112,52 +112,115 @@ def _extract_sql_stream(sql_path: Path):
         with sql_path.open("r", encoding="utf-8", errors="ignore") as f:
             for line in f: yield line
 
+def _coerce_sql_val(v):
+    if v is None:
+        return None
+    try:
+        if "." in v:
+            return float(v)
+        return int(v)
+    except ValueError:
+        return v
+
 def import_sql_to_sqlite(sql_file: str, out_sqlite: Path, progress_cb=None) -> dict:
     src_path = Path(sql_file)
-    if not src_path.exists(): raise FileNotFoundError(f"No existe: {src_path}")
-    if out_sqlite.exists(): out_sqlite.unlink()
+    if not src_path.exists():
+        raise FileNotFoundError(f"No existe: {src_path}")
+    if out_sqlite.exists():
+        out_sqlite.unlink()
+
     conn = sqlite3.connect(out_sqlite)
-    conn.execute("PRAGMA journal_mode=OFF"); conn.execute("PRAGMA synchronous=OFF")
+    conn.execute("PRAGMA journal_mode=OFF")
+    conn.execute("PRAGMA synchronous=OFF")
+    conn.execute("PRAGMA cache_size=-65536")
+    conn.execute("PRAGMA temp_store=MEMORY")
+
     active_table, col_defs, created_tables, counts, buf = None, [], set(), {}, []
+    batch_rows: dict[tuple[str, tuple[str, ...] | None, int], list[list]] = {}
+    BATCH_LIMIT = 5000
+
+    def _flush_batch(key):
+        rows = batch_rows.get(key)
+        if not rows:
+            return
+        tname, cols_t, n_cols = key
+        ph = ",".join("?" * n_cols)
+        if cols_t and len(cols_t) == n_cols:
+            col_list = ",".join(f'"{c}"' for c in cols_t)
+            sql_ins = f'INSERT INTO "{tname}" ({col_list}) VALUES ({ph})'
+        else:
+            sql_ins = f'INSERT INTO "{tname}" VALUES ({ph})'
+        conn.executemany(sql_ins, rows)
+        rows.clear()
+
     create_re = re.compile(r"^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?", re.IGNORECASE)
     insert_re = re.compile(r"^\s*INSERT\s+(?:IGNORE\s+)?INTO\s+`?(\w+)`?\s*(?:\(([^)]+)\))?\s*VALUES\s*(.+)$", re.IGNORECASE)
+
     for line_no, line in enumerate(_extract_sql_stream(src_path), 1):
         st = line.strip()
-        if not st or st.startswith("--") or st.startswith("/*"): continue
+        if not st or st.startswith("--") or st.startswith("/*"):
+            continue
         if active_table:
             if st.startswith(")"):
                 if col_defs:
-                    conn.execute(f'CREATE TABLE IF NOT EXISTS "{active_table}" ({", ".join(f"\"{c}\" TEXT" for c in col_defs)})')
+                    conn.execute(f'CREATE TABLE IF NOT EXISTS "{active_table}" ({", ".join(f"\"{c}\"" for c in col_defs)})')
                     created_tables.add(active_table)
                 active_table, col_defs = None, []
             else:
                 cm = re.match(r"^`?(\w+)`?\s+", st)
-                if cm and cm.group(1).upper() not in {"PRIMARY", "KEY", "UNIQUE", "INDEX", "CONSTRAINT", "FULLTEXT"}: col_defs.append(cm.group(1))
+                if cm and cm.group(1).upper() not in {"PRIMARY", "KEY", "UNIQUE", "INDEX", "CONSTRAINT", "FULLTEXT"}:
+                    col_defs.append(cm.group(1))
             continue
+
         mc = create_re.match(st)
         if mc:
             tname = mc.group(1).lower()
-            if tname in TARGET_TABLES: active_table, col_defs = tname, []
+            if tname in TARGET_TABLES:
+                active_table, col_defs = tname, []
             continue
+
         if buf or insert_re.match(st):
             buf.append(st)
-            if not st.endswith(";"): continue
-            full_stmt = " ".join(buf)[:-1]; buf = []
+            if not st.endswith(";"):
+                continue
+            full_stmt = " ".join(buf)[:-1]
+            buf = []
             mi = insert_re.match(full_stmt)
-            if not mi: continue
+            if not mi:
+                continue
             tname = mi.group(1).lower()
-            if tname not in TARGET_TABLES or tname not in created_tables: continue
-            cols = [c.strip(" `") for c in mi.group(2).split(",")] if mi.group(2) else None
+            if tname not in TARGET_TABLES or tname not in created_tables:
+                continue
+            cols = tuple(c.strip(" `") for c in mi.group(2).split(",")) if mi.group(2) else None
             tuples = _split_sql_tuples(mi.group(3))
-            if not tuples: continue
-            n_cols = len(tuples[0]); ph = ",".join("?" * n_cols)
-            sql_ins = f'INSERT INTO "{tname}" ({",".join(f"\"{c}\"" for c in cols)}) VALUES ({ph})' if (cols and len(cols) == n_cols) else f'INSERT INTO "{tname}" VALUES ({ph})'
-            conn.executemany(sql_ins, [r[:n_cols] for r in tuples if len(r) >= n_cols])
+            if not tuples:
+                continue
+            n_cols = len(tuples[0])
+            bkey = (tname, cols, n_cols)
+            bucket = batch_rows.setdefault(bkey, [])
+            for r in tuples:
+                if len(r) >= n_cols:
+                    bucket.append([_coerce_sql_val(v) for v in r[:n_cols]])
             counts[tname] = counts.get(tname, 0) + len(tuples)
-            if progress_cb and line_no % 5000 == 0: progress_cb(tname, counts[tname])
-    if "gameobject" in created_tables: conn.execute("CREATE INDEX IF NOT EXISTS idx_ref_go_map ON gameobject (CAST(map AS INTEGER), CAST(id AS INTEGER))")
-    if "creature" in created_tables: conn.execute("CREATE INDEX IF NOT EXISTS idx_ref_cr_map ON creature (CAST(map AS INTEGER), CAST(id AS INTEGER))")
-    if "waypoint_data" in created_tables: conn.execute("CREATE INDEX IF NOT EXISTS idx_ref_wp_id ON waypoint_data (CAST(id AS INTEGER))")
-    if "gossip_menu_option" in created_tables: conn.execute("CREATE INDEX IF NOT EXISTS idx_ref_gossip ON gossip_menu_option (CAST(MenuID AS INTEGER))")
-    conn.commit(); conn.close()
+            if len(bucket) >= BATCH_LIMIT:
+                _flush_batch(bkey)
+                if progress_cb:
+                    progress_cb(tname, counts[tname])
+
+    for bkey in list(batch_rows.keys()):
+        _flush_batch(bkey)
+
+    if "gameobject" in created_tables:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ref_go_map ON gameobject (map, id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ref_go_map_cast ON gameobject (CAST(map AS INTEGER), CAST(id AS INTEGER))")
+    if "creature" in created_tables:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ref_cr_map ON creature (map, id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ref_cr_map_cast ON creature (CAST(map AS INTEGER), CAST(id AS INTEGER))")
+    if "waypoint_data" in created_tables:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ref_wp_id ON waypoint_data (id)")
+    if "gossip_menu_option" in created_tables:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ref_gossip ON gossip_menu_option (MenuID)")
+
+    conn.commit()
+    conn.close()
     return counts

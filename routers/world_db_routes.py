@@ -26,7 +26,13 @@ class WorldSourceIn(BaseModel):
 
 @router.get("/api/world-db/sources")
 def api_list_world_sources():
-    return {"sources": load_sources(), "schemas": SCHEMA_PROFILES}
+    safe_sources = []
+    for s in load_sources():
+        item = dict(s)
+        if item.get("password"):
+            item["password"] = "********"
+        safe_sources.append(item)
+    return {"sources": safe_sources, "schemas": SCHEMA_PROFILES}
 
 @router.post("/api/world-db/sources")
 def api_save_world_source(payload: WorldSourceIn):
@@ -34,6 +40,9 @@ def api_save_world_source(payload: WorldSourceIn):
     sid = payload.id or uuid.uuid4().hex[:10]
     entry = payload.model_dump(by_alias=True)
     entry["id"] = sid
+    prev = next((it for it in items if it["id"] == sid), None)
+    if prev and entry.get("password") == "********":
+        entry["password"] = prev.get("password", "")
     if entry["type"] == "sqlite" and not entry.get("sqlite_path"):
         entry["sqlite_path"] = str(REFS_DIR / f"world_{sid}.db")
     items = [it for it in items if it["id"] != sid] + [entry]
