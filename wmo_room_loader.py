@@ -1,6 +1,10 @@
 ﻿import os, struct, math
 
-WOWEE_DATA_ROOT = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Wowee", "Data")
+WOWEE_DATA_ROOT = (
+    os.environ.get("WOWEE_DATA_DIR")
+    or (os.path.abspath("wowee_data") if os.path.isdir("wowee_data") else "")
+    or os.path.join(os.environ.get("LOCALAPPDATA", ""), "Wowee", "Data")
+)
 _ROOM_CACHE = {}
 
 MAP_ID_TO_DIR = {

@@ -1,7 +1,7 @@
 ﻿import threading
 import uuid
 from pathlib import Path
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from world_db_sources import REFS_DIR, SCHEMA_PROFILES, import_sql_to_sqlite, load_sources, save_sources, test_source
 from world_db_compare import compare_spawn_sets, fetch_gossips, fetch_spawns, fetch_waypoints
@@ -84,7 +84,10 @@ def api_compare_gossips(menu_id: int = Query(...), source_a: str = Query(...), s
 
 @router.get("/api/world-db/browse-sql")
 def api_browse_sql_file():
+    import os
     import subprocess
+    if os.name != "nt":
+        return {"path": "", "headless": True}
     ps_cmd = (
         "Add-Type -AssemblyName System.Windows.Forms; "
         "$f = New-Object System.Windows.Forms.OpenFileDialog; "
@@ -94,4 +97,17 @@ def api_browse_sql_file():
         "if ($f.ShowDialog() -eq 'OK') { Write-Output $f.FileName }"
     )
     res = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps_cmd], capture_output=True, text=True, timeout=120)
-    return {"path": (res.stdout or "").strip()}
+    return {"path": (res.stdout or "").strip(), "headless": False}
+
+@router.post("/api/world-db/upload-sql")
+async def api_upload_sql_file(file: UploadFile = File(...)):
+    import shutil
+    fname = Path(file.filename or "world_dump.sql").name
+    if not fname.lower().endswith((".sql", ".7z", ".zip", ".rar")):
+        raise HTTPException(400, "Formato no soportado (usa .sql, .7z, .zip o .rar)")
+    imp_dir = REFS_DIR / "sql_uploads"
+    imp_dir.mkdir(parents=True, exist_ok=True)
+    dest = imp_dir / fname
+    with dest.open("wb") as out_f:
+        shutil.copyfileobj(file.file, out_f)
+    return {"path": str(dest)}

@@ -55,7 +55,7 @@ POLICY = {
             "/api/export-unparsed", "/api/download/{file_id}", "/api/programs",
             "/api/programs/{prog_id}/download",
         },
-        "POST": {"/api/auth/update-profile", "/api/programs/{prog_id}/track-download", "/api/gameobjects/index-bg", "/api/world-db/sources", "/api/world-db/browse-sql", "/api/world-db/test"},
+        "POST": {"/api/auth/update-profile", "/api/programs/{prog_id}/track-download", "/api/gameobjects/index-bg", "/api/world-db/sources", "/api/world-db/browse-sql", "/api/world-db/test", "/api/world-db/upload-sql"},
     },
     ADMIN: {
         "GET": {
@@ -70,7 +70,7 @@ POLICY = {
             "/api/auth/users", "/api/parse", "/api/parse-selected", "/api/parse-all",
             "/api/cancel-parse", "/api/repair-corrupt", "/api/delete-files-batch",
             "/api/delete-junk-files", "/api/restore-file", "/api/delete-error-sniff", "/api/auto-sort-unparsed", "/api/delete-small-sniffs-batch",
-            "/api/reset-ram-stats", "/api/force-parse-timeout", "/api/reparse-build/{build}", "/api/move-sniff-file", "/api/auto-sort-unparsed", "/api/compare-builds", "/api/diagnose-sniff", "/api/gameobjects/index-bg", "/api/world-db/sources", "/api/world-db/browse-sql", "/api/world-db/test",
+            "/api/reset-ram-stats", "/api/force-parse-timeout", "/api/reparse-build/{build}", "/api/move-sniff-file", "/api/auto-sort-unparsed", "/api/compare-builds", "/api/diagnose-sniff", "/api/gameobjects/index-bg", "/api/world-db/sources", "/api/world-db/browse-sql", "/api/world-db/test", "/api/world-db/upload-sql",
             "/api/export-guessed-examples", "/api/audit-bans", "/api/programs", "/api/programs/batch", "/api/program-dirs",
         },
         "PUT": {"/api/programs/{prog_id}", "/api/program-dirs/{dir_id}"},
