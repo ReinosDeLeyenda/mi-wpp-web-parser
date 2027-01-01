@@ -55,7 +55,7 @@ POLICY = {
             "/api/export-unparsed", "/api/download/{file_id}", "/api/programs", "/api/programs/browse-local-folder",
             "/api/programs/{prog_id}/download",
         },
-        "POST": {"/api/auth/update-profile", "/api/programs/{prog_id}/track-download", "/api/gameobjects/index-bg", "/api/world-db/browse-sql", "/api/world-db/upload-sql", "/api/programs/batch-wow-binaries", "/api/programs/batch-wow-binaries-local", "/api/programs/preview-wow-binaries-local", "/api/programs/preview-wow-binaries", "/api/programs/commit-wow-binaries-local"},
+        "POST": {"/api/auth/update-profile", "/api/programs/{prog_id}/track-download", "/api/gameobjects/index-bg", "/api/world-db/browse-sql", "/api/world-db/upload-sql", "/api/programs/batch-wow-binaries", "/api/programs/batch-wow-binaries-local", "/api/programs/preview-wow-binaries-local", "/api/programs/preview-wow-binaries", "/api/programs/check-wow-hashes", "/api/programs/commit-wow-binaries-local"},
     },
     ADMIN: {
         "GET": {

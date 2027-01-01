@@ -18,7 +18,8 @@ EXPANSION_FOLDERS = {
 }
 
 def detect_wow_binary_version(file_path: Path) -> dict:
-    data = file_path.read_bytes()
+    with open(file_path, 'rb') as _f:
+        data = _f.read()
     major = minor = patch = build = 0
 
     # 1. Buscar firma VS_FIXEDFILEINFO (0xFEEF04BD) en recursos PE (funciona en Windows y Linux)

@@ -11,6 +11,7 @@
   const selectedProgs = new Set();
   const selectedDirs = new Set();
   let sortMode = 'name_asc';
+  let searchQuery = '';
 
   function parseVersionTuple(str) {
     const m = String(str || '').match(/(\d+(?:\.\d+)+|\b\d{4,6}\b)/);
@@ -278,7 +279,7 @@
 
   function renderCard(item, folder) {
     const card = document.createElement('article');
-    card.className = 'sheet';
+    card.className = 'sheet'; card.dataset.itemId = item.id; card.dataset.isFolder = folder ? '1' : '0';
     card.style.cssText = 'display:grid;gap:12px;overflow-wrap:anywhere;padding:18px';
     card.innerHTML = `<div style="display:flex;align-items:center;gap:10px;"><h3 data-raw style="margin:0;flex:1;"></h3></div><p data-raw></p><small class="actions-group"></small>
       <div class="actions-group" style="align-self:end"></div>`;
@@ -312,6 +313,16 @@
       detail('Programs', catalog.programs.filter(p => p.dir_id === item.id).length);
       detail('Folders', catalog.directories.filter(d => d.parent_id === item.id).length);
     } else {
+      if (searchQuery.trim() && item.dir_id) {
+        const parentDir = catalog.directories.find(d => d.id === item.dir_id);
+        if (parentDir) {
+          const loc = document.createElement('span');
+          loc.dataset.raw = '';
+          loc.style.cssText = 'color:#58a6ff;font-weight:bold;';
+          loc.textContent = '📁 ' + trail(parentDir).map(d => d.name).join(' / ');
+          details.append(loc);
+        }
+      }
       if (item.tag) {
         const badge = document.createElement('span');
         badge.dataset.raw = '';
@@ -370,6 +381,25 @@
       render(current);
     };
     toolbar.append(sortSel);
+
+    const searchWrap = document.createElement('div');
+    searchWrap.style.cssText = 'display:inline-flex;align-items:center;position:relative;';
+    const searchInp = document.createElement('input');
+    searchInp.type = 'search';
+    searchInp.placeholder = translate('Search programs or versions...');
+    searchInp.value = searchQuery;
+    searchInp.style.cssText = 'padding:6px 10px;border-radius:6px;border:1px solid #30363d;background:#0d1117;color:#e6edf3;font-size:13px;min-width:210px;';
+    searchInp.oninput = () => {
+      searchQuery = searchInp.value;
+      render(current);
+      const nextInp = toolbar.querySelector('input[type="search"]');
+      if (nextInp) {
+        nextInp.focus();
+        nextInp.setSelectionRange(searchQuery.length, searchQuery.length);
+      }
+    };
+    searchWrap.append(searchInp);
+    toolbar.append(searchWrap);
 
     const visibleDirs = catalog.directories.filter(d => (d.parent_id || '') === current && d.can_manage);
     const visibleProgs = catalog.programs.filter(p => (p.dir_id || '') === current && p.can_manage);
@@ -432,8 +462,20 @@
     current = active?.id || '';
     renderToolbar();
     grid.replaceChildren();
-    const curDirs = sortEntries(catalog.directories.filter(d => (d.parent_id || '') === current), true);
-    const curProgs = sortEntries(catalog.programs.filter(p => (p.dir_id || '') === current), false);
+    const q = searchQuery.trim().toLowerCase();
+    const matchesQuery = (obj) => {
+      if (!q) return true;
+      const hay = `${obj.name || ''} ${obj.description || ''} ${obj.tag || ''} ${obj.original_filename || ''} ${obj.sha256 || ''}`.toLowerCase();
+      return q.split(/\s+/).every(term => hay.includes(term));
+    };
+    const curDirs = sortEntries(
+      q ? catalog.directories.filter(matchesQuery) : catalog.directories.filter(d => (d.parent_id || '') === current),
+      true
+    );
+    const curProgs = sortEntries(
+      q ? catalog.programs.filter(matchesQuery) : catalog.programs.filter(p => (p.dir_id || '') === current),
+      false
+    );
     if (sortMode.endsWith('_desc')) {
       for (const item of curProgs) grid.append(renderCard(item, false));
       for (const dir of curDirs) grid.append(renderCard(dir, true));
@@ -509,4 +551,82 @@
       toolbar.append(button('Refresh', () => loadProgramsPanel()));
     }
   };
+
+  // Rubber-band marquee drag selection on Programs grid
+  let rbBox = null;
+  let rbStart = null;
+  let rbBaseProgs = null;
+  let rbBaseDirs = null;
+
+  grid.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest('button, a, input, select, textarea, label, dialog')) return;
+    const clickedCard = e.target.closest('article.sheet');
+    if (clickedCard && e.target.closest('h3, p, small')) return;
+
+    rbStart = { x: e.clientX, y: e.clientY };
+    const additive = e.ctrlKey || e.metaKey || e.shiftKey;
+    rbBaseProgs = additive ? new Set(selectedProgs) : new Set();
+    rbBaseDirs = additive ? new Set(selectedDirs) : new Set();
+
+    rbBox = document.createElement('div');
+    rbBox.id = 'wpp-rubber-band';
+    rbBox.style.cssText = 'position:fixed;z-index:99999;pointer-events:none;border:1px solid #58a6ff;background:rgba(56,139,253,0.18);border-radius:4px;display:none;';
+    document.body.appendChild(rbBox);
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!rbStart || !rbBox) return;
+    const dx = Math.abs(e.clientX - rbStart.x);
+    const dy = Math.abs(e.clientY - rbStart.y);
+    if (dx < 6 && dy < 6) return;
+
+    if (rbBox.style.display === 'none') {
+      rbBox.style.display = 'block';
+      document.body.style.userSelect = 'none';
+    }
+
+    const left = Math.min(rbStart.x, e.clientX);
+    const top = Math.min(rbStart.y, e.clientY);
+    const width = Math.abs(e.clientX - rbStart.x);
+    const height = Math.abs(e.clientY - rbStart.y);
+
+    rbBox.style.left = left + 'px';
+    rbBox.style.top = top + 'px';
+    rbBox.style.width = width + 'px';
+    rbBox.style.height = height + 'px';
+
+    const selRect = { left, top, right: left + width, bottom: top + height };
+    selectedProgs.clear();
+    rbBaseProgs.forEach(id => selectedProgs.add(id));
+    selectedDirs.clear();
+    rbBaseDirs.forEach(id => selectedDirs.add(id));
+
+    grid.querySelectorAll('article.sheet').forEach((cardEl) => {
+      const chk = cardEl.querySelector('.prog-batch-chk');
+      if (!chk) return;
+      const r = cardEl.getBoundingClientRect();
+      const hits = !(r.right < selRect.left || r.left > selRect.right || r.bottom < selRect.top || r.top > selRect.bottom);
+      const id = cardEl.dataset.itemId;
+      const isDir = cardEl.dataset.isFolder === '1';
+      const targetSet = isDir ? selectedDirs : selectedProgs;
+
+      if (hits) targetSet.add(id);
+      const isChecked = targetSet.has(id);
+      chk.checked = isChecked;
+      cardEl.style.outline = isChecked ? '2px solid #58a6ff' : '';
+    });
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!rbStart) return;
+    const wasDragging = rbBox && rbBox.style.display !== 'none';
+    if (rbBox) {
+      rbBox.remove();
+      rbBox = null;
+    }
+    rbStart = null;
+    document.body.style.userSelect = '';
+    if (wasDragging) renderToolbar();
+  });
 })();

@@ -154,6 +154,12 @@
       }
     };
 
+    async function sha256BrowserFile(file) {
+      const buf = await file.arrayBuffer();
+      const digest = await crypto.subtle.digest('SHA-256', buf);
+      return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
     modal.querySelector('#wbb-pick-files').onclick = () => filesInp.click();
     filesInp.onchange = async () => {
       rawBrowserFiles = Array.from(filesInp.files || []).filter(f => /\.(exe|app|bin)$/i.test(f.name));
@@ -162,19 +168,38 @@
 
       mode = 'remote';
       reviewBar.style.display = 'none';
-      out.innerHTML = '<span class="wpp-spinner"></span>Checking SHA-256 hashes &amp; PE versions for ' + rawBrowserFiles.length + ' file(s)...';
+      out.innerHTML = '<span class="wpp-spinner"></span>Computing SHA-256 hashes locally in browser (0 / ' + rawBrowserFiles.length + ')...';
       try {
-        const fd = new FormData();
-        rawBrowserFiles.forEach(f => fd.append('files', f, f.name));
-        const res = await fetch('/api/programs/preview-wow-binaries', { method: 'POST', body: fd });
+        const hashed = [];
+        for (let i = 0; i < rawBrowserFiles.length; i++) {
+          const f = rawBrowserFiles[i];
+          if (i % 5 === 0) {
+            out.innerHTML = '<span class="wpp-spinner"></span>Computing SHA-256 hashes locally in browser (' + (i + 1) + ' / ' + rawBrowserFiles.length + ')...';
+          }
+          const h = await sha256BrowserFile(f);
+          const m = f.name.match(/(\d+\.\d+\.\d+(?:\.\d+)?)/);
+          hashed.push({
+            index: i,
+            filename: f.name,
+            size: f.size,
+            sha256: h,
+            version: m ? m[1] : 'auto',
+            expansion: 'Auto-sort on upload'
+          });
+        }
+        const res = await fetch('/api/programs/check-wow-hashes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: hashed })
+        });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Error verifying files');
+        if (!res.ok) throw new Error(data.detail || 'Error checking hashes');
+        data.items.sort((a, b) => (Boolean(a.duplicate_of) - Boolean(b.duplicate_of)) || a.filename.localeCompare(b.filename));
         renderChecklist(data.items);
       } catch (err) {
         out.innerHTML = '<span style="color:#f85149;">Error: ' + err.message + '</span>';
       }
     };
-
     modal.querySelector('#wbb-commit').onclick = async () => {
       const selectedIndices = Array.from(out.querySelectorAll('.wbb-row-chk:checked')).map(cb => Number(cb.dataset.idx));
       if (!selectedIndices.length) {
@@ -183,38 +208,86 @@
       }
       const vis = modal.querySelector('#wbb-vis').value;
       reviewBar.style.display = 'none';
-      out.innerHTML = '<span class="wpp-spinner"></span>Importing ' + selectedIndices.length + ' approved executable(s)...';
 
-      try {
-        let data;
-        if (mode === 'local') {
-          const paths = selectedIndices.map(i => previewItems[i].path);
+      if (mode === 'local') {
+        const paths = selectedIndices.map(i => previewItems[i].path);
+        out.innerHTML = '<div id="wbb-prog-head" style="color:#e3b341;font-weight:bold;margin-bottom:8px;"><span class="wpp-spinner"></span>Importing 0 / ' + paths.length + ' (saved individually on disk)...</div><div id="wbb-prog-log"></div>';
+        const progHead = out.querySelector('#wbb-prog-head');
+        const progLog = out.querySelector('#wbb-prog-log');
+
+        try {
           const res = await fetch('/api/programs/commit-wow-binaries-local', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ paths: paths, visibility: vis })
           });
-          data = await res.json();
-          if (!res.ok) throw new Error(data.detail || 'Import failed');
-        } else {
-          const fd = new FormData();
-          selectedIndices.forEach(i => {
-            const origIdx = previewItems[i].index;
-            const f = rawBrowserFiles[origIdx];
-            if (f) fd.append('files', f, f.name);
-          });
-          fd.append('visibility', vis);
-          const res = await fetch('/api/programs/batch-wow-binaries', { method: 'POST', body: fd });
-          data = await res.json();
-          if (!res.ok) throw new Error(data.detail || 'Upload failed');
-        }
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.detail || 'Import failed');
+          }
 
-        out.innerHTML = '<div style="color:#3fb950;font-weight:bold;margin-bottom:6px;">OK: ' + data.count + ' approved executable(s) imported &amp; sorted:</div>' +
-          data.items.map(it => '<div style="padding:4px 0;border-bottom:1px solid #161b22;"><b>' + it.filename + '</b> &rarr; <span style="color:#e3b341;">' + it.version + '</span> <span style="color:#58a6ff;">[' + it.expansion + ']</span></div>').join('');
-        if (typeof loadProgramsPanel === 'function') loadProgramsPanel();
-      } catch (err) {
-        out.innerHTML = '<span style="color:#f85149;">Error: ' + err.message + '</span>';
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop();
+
+            for (const line of lines) {
+              if (!line.trim()) continue;
+              const msg = JSON.parse(line);
+              if (msg.type === 'item') {
+                progHead.innerHTML = '<span class="wpp-spinner"></span>Saved ' + msg.index + ' / ' + msg.total + ' executables...';
+                progLog.insertAdjacentHTML('afterbegin', '<div style="padding:4px 0;border-bottom:1px solid #161b22;">[' + msg.index + '/' + msg.total + '] <b>' + msg.filename + '</b> &rarr; <span style="color:#e3b341;">' + msg.version + '</span> <span style="color:#58a6ff;">[' + msg.expansion + ']</span></div>');
+              } else if (msg.type === 'skip') {
+                progLog.insertAdjacentHTML('afterbegin', '<div style="padding:4px 0;border-bottom:1px solid #161b22;color:#f85149;">[' + msg.index + '/' + msg.total + '] Skipped ' + msg.filename + ': ' + msg.reason + '</div>');
+              } else if (msg.type === 'done') {
+                progHead.innerHTML = '<span style="color:#3fb950;">OK: ' + msg.count + ' / ' + msg.total + ' executable(s) imported &amp; saved.</span>';
+              }
+            }
+          }
+          if (typeof loadProgramsPanel === 'function') loadProgramsPanel();
+        } catch (err) {
+          progHead.innerHTML = '<span style="color:#f85149;">Interrupted: ' + err.message + ' (previously completed files are already saved)</span>';
+          if (typeof loadProgramsPanel === 'function') loadProgramsPanel();
+        }
+        return;
       }
+
+      out.innerHTML = '<div id="wbb-prog-head" style="color:#e3b341;font-weight:bold;margin-bottom:8px;"><span class="wpp-spinner"></span>Uploading 0 / ' + selectedIndices.length + ' (one by one)...</div><div id="wbb-prog-log"></div>';
+      const progHead = out.querySelector('#wbb-prog-head');
+      const progLog = out.querySelector('#wbb-prog-log');
+      let okCount = 0;
+
+      for (let step = 0; step < selectedIndices.length; step++) {
+        const i = selectedIndices[step];
+        const origIdx = previewItems[i].index;
+        const f = rawBrowserFiles[origIdx];
+        if (!f) continue;
+
+        progHead.innerHTML = '<span class="wpp-spinner"></span>Uploading ' + (step + 1) + ' / ' + selectedIndices.length + ': ' + f.name + '...';
+        const fd = new FormData();
+        fd.append('files', f, f.name);
+        fd.append('visibility', vis);
+
+        try {
+          const res = await fetch('/api/programs/batch-wow-binaries', { method: 'POST', body: fd });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.detail || 'Upload error');
+          okCount++;
+          const it = data.items[0];
+          progLog.insertAdjacentHTML('afterbegin', '<div style="padding:4px 0;border-bottom:1px solid #161b22;">[' + (step + 1) + '/' + selectedIndices.length + '] <b>' + it.filename + '</b> &rarr; <span style="color:#e3b341;">' + it.version + '</span> <span style="color:#58a6ff;">[' + it.expansion + ']</span></div>');
+        } catch (err) {
+          progLog.insertAdjacentHTML('afterbegin', '<div style="padding:4px 0;border-bottom:1px solid #161b22;color:#f85149;">[' + (step + 1) + '/' + selectedIndices.length + '] Failed ' + f.name + ': ' + err.message + '</div>');
+        }
+      }
+
+      progHead.innerHTML = '<span style="color:#3fb950;">OK: ' + okCount + ' / ' + selectedIndices.length + ' executable(s) uploaded &amp; saved.</span>';
+      if (typeof loadProgramsPanel === 'function') loadProgramsPanel();
     };
 
     modal.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };

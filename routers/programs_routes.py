@@ -163,10 +163,13 @@ def _sha256_file(path_obj: Path) -> str:
 def _existing_program_hashes() -> dict[str, str]:
     hashes = {}
     items = _load_programs()
+    dirs = _directories()
     for it in items:
+        folder_lbl = dirs.get(it.get("dir_id") or "", {}).get("name") or "Root"
+        label = f"{it.get('name') or it.get('id')} in [{folder_lbl}]"
         h = (it.get("sha256") or "").lower()
         if h:
-            hashes[h] = it.get("name") or it.get("id")
+            hashes[h] = label
             continue
         fp_str = it.get("file_path") or ""
         if fp_str:
@@ -174,7 +177,7 @@ def _existing_program_hashes() -> dict[str, str]:
             if fp.is_file():
                 try:
                     h = _sha256_file(fp)
-                    hashes[h] = it.get("name") or it.get("id")
+                    hashes[h] = label
                 except OSError:
                     pass
     return hashes
@@ -289,7 +292,9 @@ async def preview_wow_binaries_remote(
 
 @programs_router.post("/api/programs/commit-wow-binaries-local")
 async def commit_wow_binaries_local(req: _CommitWowLocalReq, request: Request):
-    from starlette.datastructures import UploadFile as StarletteUploadFile
+    from fastapi.responses import StreamingResponse
+    from wow_binary_version import detect_wow_binary_version
+    import json
 
     user = get_current_user(request)
     if not user or ROLES.get(user["role"], 0) < ADMIN:
@@ -298,44 +303,123 @@ async def commit_wow_binaries_local(req: _CommitWowLocalReq, request: Request):
     if not req.paths:
         raise HTTPException(400, "No files selected for import.")
 
-    uploads = []
-    opened_handles = []
-    try:
-        for raw_p in req.paths:
-            fp = Path(raw_p)
-            if not fp.is_file():
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    vis = req.visibility if req.visibility in ROLES else "user"
+    total = len(req.paths)
+
+    def _stream_generator():
+        imported = 0
+        for idx, raw_p in enumerate(req.paths, start=1):
+            src_fp = Path(raw_p)
+            if not src_fp.is_file():
+                yield json.dumps({"type": "skip", "index": idx, "total": total, "filename": src_fp.name, "reason": "File not found"}) + "\n"
                 continue
             try:
-                fh = open(fp, "rb")
-                opened_handles.append(fh)
-                uploads.append(StarletteUploadFile(filename=fp.name, file=fh))
-            except OSError:
+                info = detect_wow_binary_version(src_fp)
+                file_hash = _sha256_file(src_fp)
+                size = src_fp.stat().st_size
+            except OSError as exc:
+                yield json.dumps({"type": "skip", "index": idx, "total": total, "filename": src_fp.name, "reason": str(exc)}) + "\n"
                 continue
 
-        if not uploads:
-            raise HTTPException(404, "None of the selected files could be read.")
+            orig_name = src_fp.name
+            ext = src_fp.suffix.lower() or ".exe"
+            ver_clean = str(info.get("version") or "").strip()
+            pid = uuid.uuid4().hex[:12]
 
-        res = await batch_upload_wow_binaries(request=request, files=uploads, visibility=req.visibility, user=user)
+            if ver_clean and ver_clean != "unknown":
+                safe_ver = "".join(c for c in ver_clean if c.isalnum() or c in "._-")
+                candidate = f"wow.{safe_ver}{ext}"
+                counter = 2
+                while (UPLOAD_DIR / candidate).exists():
+                    candidate = f"wow.{safe_ver}_{counter}{ext}"
+                    counter += 1
+                stored_name = candidate
+                orig_name = candidate
+            else:
+                stored_name = f"{pid}{ext}"
 
-        with WRITE_LOCK:
-            items_list = _load_programs()
-            updated = False
-            for it in items_list:
-                if it.get("file_path") and not it.get("sha256"):
-                    p_disk = Path(it["file_path"])
-                    if p_disk.is_file():
-                        it["sha256"] = _sha256_file(p_disk)
-                        updated = True
-            if updated:
+            dest_path = UPLOAD_DIR / stored_name
+            try:
+                shutil.copy2(src_fp, dest_path)
+            except OSError as exc:
+                yield json.dumps({"type": "skip", "index": idx, "total": total, "filename": src_fp.name, "reason": str(exc)}) + "\n"
+                continue
+
+            now_iso = datetime.now(timezone.utc).isoformat()
+            folder_name = info["folder_name"]
+
+            with WRITE_LOCK:
+                dirs_list = read_json(DIRS_FILE, [])
+                items_list = _load_programs()
+                dir_obj = next((d for d in dirs_list if not d.get("parent_id") and d.get("name") == folder_name), None)
+                if not dir_obj:
+                    dir_obj = {
+                        "id": f"wow-{info['exp_code'].lower()}",
+                        "name": folder_name,
+                        "parent_id": None,
+                        "visibility": vis,
+                        "created_at": now_iso,
+                        "created_by": user["username"],
+                    }
+                    dirs_list.append(dir_obj)
+                    save_json(DIRS_FILE, dirs_list)
+
+                display_name = f"{info['version']} - {orig_name}" if info["version"] != "unknown" else orig_name
+                entry = {
+                    "id": pid,
+                    "name": display_name,
+                    "description": f"WoW {info['version']} (Build {info['build']}) - {orig_name}",
+                    "dir_id": dir_obj["id"],
+                    "file_path": str(dest_path),
+                    "url": f"/api/programs/{pid}/download",
+                    "original_filename": orig_name,
+                    "sha256": file_hash,
+                    "size": size,
+                    "visibility": vis,
+                    "uploaded_at": now_iso,
+                    "uploaded_by": user["username"],
+                }
+                items_list.append(entry)
                 save_json(DATA_FILE, items_list)
 
-        return res
-    finally:
-        for fh in opened_handles:
-            try:
-                fh.close()
-            except Exception:
-                pass
+            imported += 1
+            yield json.dumps({
+                "type": "item",
+                "index": idx,
+                "total": total,
+                "filename": orig_name,
+                "version": info["version"],
+                "expansion": folder_name,
+            }) + "\n"
+
+        yield json.dumps({"type": "done", "count": imported, "total": total}) + "\n"
+
+    return StreamingResponse(_stream_generator(), media_type="application/x-ndjson")
+
+
+class _CheckHashesReq(_BatchLocalBaseModel):
+    items: list[dict]
+
+@programs_router.post("/api/programs/check-wow-hashes")
+async def check_wow_hashes(req: _CheckHashesReq, request: Request):
+    user = get_current_user(request)
+    if not user or ROLES.get(user["role"], 0) < ADMIN:
+        raise HTTPException(403, "Admin role required.")
+    existing = _existing_program_hashes()
+    out = []
+    for it in req.items:
+        h = (it.get("sha256") or "").lower()
+        out.append({
+            "index": it.get("index"),
+            "filename": it.get("filename"),
+            "size": it.get("size", 0),
+            "sha256": h,
+            "version": it.get("version") or "pending",
+            "expansion": it.get("expansion") or "Auto-detect on upload",
+            "duplicate_of": existing.get(h, ""),
+        })
+    return {"ok": True, "items": out}
 
 @programs_router.get("/api/programs")
 def list_programs(request: Request):
