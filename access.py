@@ -1,4 +1,4 @@
-﻿"""Server-side access policy for the local, private and public deployments."""
+"""Server-side access policy for the local, private and public deployments."""
 
 import ipaddress
 import math

@@ -1,4 +1,4 @@
-﻿window.WPP_AI_GUESS.register("V5", "16057", "CMSG", "OP_3338", {
+window.WPP_AI_GUESS.register("V5", "16057", "CMSG", "OP_3338", {
   opcode: "OP_3338",
   parse(bytes) {
     if (bytes.length < 8) return null;

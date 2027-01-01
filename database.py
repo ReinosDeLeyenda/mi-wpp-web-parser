@@ -1,4 +1,4 @@
-﻿import sys
+import sys
 from contextlib import closing
 from functools import lru_cache
 import sqlite3

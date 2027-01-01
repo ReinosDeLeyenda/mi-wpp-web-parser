@@ -1,4 +1,4 @@
-﻿import re
+import re
 import struct
 from pathlib import Path
 

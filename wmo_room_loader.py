@@ -1,4 +1,4 @@
-﻿import os, struct, math
+import os, struct, math
 
 WOWEE_DATA_ROOT = (
     os.environ.get("WOWEE_DATA_DIR")

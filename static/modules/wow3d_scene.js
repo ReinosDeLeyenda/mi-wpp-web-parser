@@ -1,4 +1,4 @@
-﻿(function initWoW3DSceneViewer() {
+(function initWoW3DSceneViewer() {
   function mount(container, opts) {
     const o = opts || {};
     container.innerHTML = `

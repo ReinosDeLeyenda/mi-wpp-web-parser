@@ -1,4 +1,6 @@
-﻿import io
+from pathlib import Path
+import re
+import io
 import math
 import os
 import struct
@@ -7,6 +9,27 @@ from wmo_room_loader import _resolve_asset_path
 
 _DBC_CACHE = {}
 _PORTRAIT_CACHE = {}
+
+
+def _wowee_data_roots(exp_hint: str = "wotlk") -> list[str]:
+    roots: list[str] = []
+    try:
+        from paths import DATA_DIR, STATE_DIR
+        for base in (DATA_DIR, STATE_DIR / "data", Path("data")):
+            b = Path(base)
+            if exp_hint:
+                sub = b / exp_hint
+                if sub.is_dir():
+                    roots.append(str(sub))
+            if b.is_dir():
+                roots.append(str(b))
+    except Exception:
+        for fallback in (os.path.join("data", exp_hint) if exp_hint else "", "data"):
+            if fallback and os.path.isdir(fallback):
+                roots.append(fallback)
+    seen: set[str] = set()
+    return [r for r in roots if not (r in seen or seen.add(r))]
+
 
 def _load_dbc(name: str, exp_hint: str):
     key = (name, exp_hint)
@@ -24,15 +47,75 @@ def _load_dbc(name: str, exp_hint: str):
     _DBC_CACHE[key] = res
     return res
 
+def _wowee_data_roots(exp_hint: str = "wotlk") -> list[str]:
+    roots: list[str] = []
+    try:
+        from paths import DATA_DIR, STATE_DIR
+        for base in (DATA_DIR, STATE_DIR / "data", Path("data")):
+            b = Path(base)
+            if exp_hint:
+                sub = b / exp_hint
+                if sub.is_dir():
+                    roots.append(str(sub))
+            if b.is_dir():
+                roots.append(str(b))
+    except Exception:
+        for fallback in (os.path.join("data", exp_hint) if exp_hint else "", "data"):
+            if fallback and os.path.isdir(fallback):
+                roots.append(fallback)
+    seen: set[str] = set()
+    return [r for r in roots if not (r in seen or seen.add(r))]
+
+
 def _dbc_str(sblk: bytes, off: int) -> str:
     if off <= 0 or off >= len(sblk):
         return ""
     nul = sblk.find(b"\x00", off)
     return sblk[off:nul].decode("utf-8", errors="ignore") if nul != -1 else ""
 
+def _wowee_data_roots(exp_hint: str = "wotlk") -> list[str]:
+    roots: list[str] = []
+    try:
+        from paths import DATA_DIR, STATE_DIR
+        for base in (DATA_DIR, STATE_DIR / "data", Path("data")):
+            b = Path(base)
+            if exp_hint:
+                sub = b / exp_hint
+                if sub.is_dir():
+                    roots.append(str(sub))
+            if b.is_dir():
+                roots.append(str(b))
+    except Exception:
+        for fallback in (os.path.join("data", exp_hint) if exp_hint else "", "data"):
+            if fallback and os.path.isdir(fallback):
+                roots.append(fallback)
+    seen: set[str] = set()
+    return [r for r in roots if not (r in seen or seen.add(r))]
+
+
 def _re_sub_ext(path_str: str, new_ext: str) -> str:
     base, _ = os.path.splitext(path_str.replace("\\", "/"))
     return base + new_ext
+
+def _wowee_data_roots(exp_hint: str = "wotlk") -> list[str]:
+    roots: list[str] = []
+    try:
+        from paths import DATA_DIR, STATE_DIR
+        for base in (DATA_DIR, STATE_DIR / "data", Path("data")):
+            b = Path(base)
+            if exp_hint:
+                sub = b / exp_hint
+                if sub.is_dir():
+                    roots.append(str(sub))
+            if b.is_dir():
+                roots.append(str(b))
+    except Exception:
+        for fallback in (os.path.join("data", exp_hint) if exp_hint else "", "data"):
+            if fallback and os.path.isdir(fallback):
+                roots.append(fallback)
+    seen: set[str] = set()
+    return [r for r in roots if not (r in seen or seen.add(r))]
+
 
 def _lookup_hair_geoset(race_id: int, sex_id: int, hair_style: int, exp_hint: str) -> int:
     chg = _load_dbc("CharHairGeosets", exp_hint)
@@ -47,6 +130,26 @@ def _lookup_hair_geoset(race_id: int, sex_id: int, hair_style: int, exp_hint: st
         if r == race_id and s == sex_id and var_id == hair_style:
             return geo_id if geo_id > 0 else 1
     return 1
+def _wowee_data_roots(exp_hint: str = "wotlk") -> list[str]:
+    roots: list[str] = []
+    try:
+        from paths import DATA_DIR, STATE_DIR
+        for base in (DATA_DIR, STATE_DIR / "data", Path("data")):
+            b = Path(base)
+            if exp_hint:
+                sub = b / exp_hint
+                if sub.is_dir():
+                    roots.append(str(sub))
+            if b.is_dir():
+                roots.append(str(b))
+    except Exception:
+        for fallback in (os.path.join("data", exp_hint) if exp_hint else "", "data"):
+            if fallback and os.path.isdir(fallback):
+                roots.append(fallback)
+    seen: set[str] = set()
+    return [r for r in roots if not (r in seen or seen.add(r))]
+
+
 def resolve_display_assets(display_id: int, exp_hint: str = "wotlk") -> dict | None:
     cdi = _load_dbc("CreatureDisplayInfo", exp_hint)
     cmd = _load_dbc("CreatureModelData", exp_hint)
@@ -117,6 +220,26 @@ def resolve_display_assets(display_id: int, exp_hint: str = "wotlk") -> dict | N
                 tex_rel = rel_c
                 break
     return {"m2": m2_rel, "skin": skin_rel, "tex": tex_rel, "ext_id": ext_id, "hair_geo": hair_geo}
+def _wowee_data_roots(exp_hint: str = "wotlk") -> list[str]:
+    roots: list[str] = []
+    try:
+        from paths import DATA_DIR, STATE_DIR
+        for base in (DATA_DIR, STATE_DIR / "data", Path("data")):
+            b = Path(base)
+            if exp_hint:
+                sub = b / exp_hint
+                if sub.is_dir():
+                    roots.append(str(sub))
+            if b.is_dir():
+                roots.append(str(b))
+    except Exception:
+        for fallback in (os.path.join("data", exp_hint) if exp_hint else "", "data"):
+            if fallback and os.path.isdir(fallback):
+                roots.append(fallback)
+    seen: set[str] = set()
+    return [r for r in roots if not (r in seen or seen.add(r))]
+
+
 def _skin_m2_stand_pose(m2: bytes, verts: list, m2_abs_path: str = "") -> list:
     if len(m2) < 0x90 or m2[:4] != b"MD20":
         return verts
@@ -143,6 +266,7 @@ def _skin_m2_stand_pose(m2: bytes, verts: list, m2_abs_path: str = "") -> list:
                 anim_blob = open(anim_file, "rb").read()
             except Exception:
                 anim_blob = b""
+
     def _read_track_val(tr_off: int, kind: str):
         _, _, _, _, n_k, ofs_k = struct.unpack_from("<Hh4I", m2, tr_off)
         if n_k == 0 or ofs_k + n_k * 8 > len(m2):
@@ -158,14 +282,17 @@ def _skin_m2_stand_pose(m2: bytes, verts: list, m2_abs_path: str = "") -> list:
             return struct.unpack_from("<3f", blob, arr_ofs)
         if kind == "quat" and arr_ofs + 8 <= len(blob):
             qx, qy, qz, qw = struct.unpack_from("<4h", blob, arr_ofs)
+
             def _cq(v):
                 return (v + 32768) / 32767.0 if v < 0 else (v - 32767) / 32767.0
             x, y, z, w = _cq(qx), _cq(qy), _cq(qz), _cq(qw)
             nrm = (x*x + y*y + z*z + w*w) ** 0.5
             return (x/nrm, y/nrm, z/nrm, w/nrm) if nrm > 1e-6 else (0.0, 0.0, 0.0, 1.0)
         return None
+
     def _mat_mul(A, B):
         return [[sum(A[r][k] * B[k][c] for k in range(4)) for c in range(4)] for r in range(4)]
+
 
     def _bone_local(boff: int):
         trans = _read_track_val(boff + 16, "vec3") or (0.0, 0.0, 0.0)
@@ -191,6 +318,7 @@ def _skin_m2_stand_pose(m2: bytes, verts: list, m2_abs_path: str = "") -> list:
         parents.append(struct.unpack_from("<h", m2, boff + 8)[0])
         locals_m.append(_bone_local(boff))
     world_m = [None] * n_bones
+
     def _get_world(bi: int):
         if world_m[bi] is not None: return world_m[bi]
         p = parents[bi]
@@ -219,6 +347,27 @@ def _skin_m2_stand_pose(m2: bytes, verts: list, m2_abs_path: str = "") -> list:
             sz_n += wf * (M[2][0]*nx + M[2][1]*ny + M[2][2]*nz)
         posed.append((sx_p, sy_p, sz_p, sx_n, sy_n, sz_n, u, v))
     return posed
+
+
+def _wowee_data_roots(exp_hint: str = "wotlk") -> list[str]:
+    roots: list[str] = []
+    try:
+        from paths import DATA_DIR, STATE_DIR
+        for base in (DATA_DIR, STATE_DIR / "data", Path("data")):
+            b = Path(base)
+            if exp_hint:
+                sub = b / exp_hint
+                if sub.is_dir():
+                    roots.append(str(sub))
+            if b.is_dir():
+                roots.append(str(b))
+    except Exception:
+        for fallback in (os.path.join("data", exp_hint) if exp_hint else "", "data"):
+            if fallback and os.path.isdir(fallback):
+                roots.append(fallback)
+    seen: set[str] = set()
+    return [r for r in roots if not (r in seen or seen.add(r))]
+
 
 def _parse_m2_and_skin(m2_path: str, skin_path: str, is_char: bool = False, hair_geo: int = 1):
     m2 = open(m2_path, "rb").read()
@@ -265,6 +414,26 @@ def _parse_m2_and_skin(m2_path: str, skin_path: str, is_char: bool = False, hair
 
 _WCRT_DISPLAY_CACHE = {}
 
+def _wowee_data_roots(exp_hint: str = "wotlk") -> list[str]:
+    roots: list[str] = []
+    try:
+        from paths import DATA_DIR, STATE_DIR
+        for base in (DATA_DIR, STATE_DIR / "data", Path("data")):
+            b = Path(base)
+            if exp_hint:
+                sub = b / exp_hint
+                if sub.is_dir():
+                    roots.append(str(sub))
+            if b.is_dir():
+                roots.append(str(b))
+    except Exception:
+        for fallback in (os.path.join("data", exp_hint) if exp_hint else "", "data"):
+            if fallback and os.path.isdir(fallback):
+                roots.append(fallback)
+    seen: set[str] = set()
+    return [r for r in roots if not (r in seen or seen.add(r))]
+
+
 def find_display_id_from_wcrt(entry_id: int, exp_hint: str = "wotlk") -> int:
     if exp_hint in _WCRT_DISPLAY_CACHE:
         return _WCRT_DISPLAY_CACHE[exp_hint].get(int(entry_id), 0)
@@ -292,6 +461,26 @@ def find_display_id_from_wcrt(entry_id: int, exp_hint: str = "wotlk") -> int:
     return mapping.get(int(entry_id), 0)
 
 _NPC_MESH_CACHE = {}
+
+def _wowee_data_roots(exp_hint: str = "wotlk") -> list[str]:
+    roots: list[str] = []
+    try:
+        from paths import DATA_DIR, STATE_DIR
+        for base in (DATA_DIR, STATE_DIR / "data", Path("data")):
+            b = Path(base)
+            if exp_hint:
+                sub = b / exp_hint
+                if sub.is_dir():
+                    roots.append(str(sub))
+            if b.is_dir():
+                roots.append(str(b))
+    except Exception:
+        for fallback in (os.path.join("data", exp_hint) if exp_hint else "", "data"):
+            if fallback and os.path.isdir(fallback):
+                roots.append(fallback)
+    seen: set[str] = set()
+    return [r for r in roots if not (r in seen or seen.add(r))]
+
 
 def get_npc_m2_mesh(display_id: int, exp_hint: str = "wotlk") -> dict:
     key = (int(display_id), exp_hint)
@@ -387,6 +576,26 @@ def get_npc_m2_mesh(display_id: int, exp_hint: str = "wotlk") -> dict:
     return res
 
 _NAME_TO_DISPLAY_CACHE = {}
+
+def _wowee_data_roots(exp_hint: str = "wotlk") -> list[str]:
+    roots: list[str] = []
+    try:
+        from paths import DATA_DIR, STATE_DIR
+        for base in (DATA_DIR, STATE_DIR / "data", Path("data")):
+            b = Path(base)
+            if exp_hint:
+                sub = b / exp_hint
+                if sub.is_dir():
+                    roots.append(str(sub))
+            if b.is_dir():
+                roots.append(str(b))
+    except Exception:
+        for fallback in (os.path.join("data", exp_hint) if exp_hint else "", "data"):
+            if fallback and os.path.isdir(fallback):
+                roots.append(fallback)
+    seen: set[str] = set()
+    return [r for r in roots if not (r in seen or seen.add(r))]
+
 
 def find_display_id_by_name(npc_name: str, exp_hint: str = "wotlk") -> int:
     clean = re.sub(r"[^a-z0-9]", "", (npc_name or "").lower())

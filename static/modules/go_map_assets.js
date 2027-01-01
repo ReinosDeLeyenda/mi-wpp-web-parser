@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   const MAP_NAMES = {0:'Eastern Kingdoms',1:'Kalimdor',530:'Outland',571:'Northrend',595:'StratholmeCOT',603:'Ulduar',631:'Icecrown Citadel',870:'Pandaria',1116:'Draenor',1220:'Broken Isles',1642:'Zandalar',1643:'Kul Tiras',2222:'Shadowlands',2444:'Dragon Isles',2552:'Khaz Algar'};
   const EXP_COLORS = {V1:'#e6cc80',V1_CLASSIC:'#f5e6b3',V2:'#1eff00',V2_CLASSIC:'#80ff66',V3:'#0070dd',V3_CLASSIC:'#66b3ff',V4:'#ff8000',V4_CLASSIC:'#ffb366',V5:'#00ff96',V5_CLASSIC:'#80ffca',V6:'#a335ee',V7:'#ff4040',V8:'#40c0ff',V9:'#c084fc',V10:'#f59e0b',V11:'#38bdf8',V12:'#f43f5e'};
   const imgCache = {}, metaCache = {};

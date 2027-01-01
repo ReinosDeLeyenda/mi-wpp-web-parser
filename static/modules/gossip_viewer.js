@@ -1,4 +1,4 @@
-﻿(function initGossipViewer() {
+(function initGossipViewer() {
   const TAXI_DB = {
   2:{n:"Stormwind",m:0,x:-8835.8,y:490.1},4:{n:"Sentinel Hill",m:0,x:-10628,y:1037.3},5:{n:"Lakeshire",m:0,x:-9435.2,y:-2234.9},
   6:{n:"Ironforge",m:0,x:-4821.1,y:-1152.4},7:{n:"Menethil Harbor",m:0,x:-3793.2,y:-782.1},8:{n:"Thelsamar",m:0,x:-5424.9,y:-2929.9},

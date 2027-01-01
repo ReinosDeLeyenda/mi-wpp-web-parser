@@ -1,4 +1,4 @@
-﻿(function initWaypointsViewer() {
+(function initWaypointsViewer() {
   const _t = s => (typeof translate === 'function' ? translate(s) : s);
 
   function injectWaypointsButton() {

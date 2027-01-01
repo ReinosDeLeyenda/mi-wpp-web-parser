@@ -1,4 +1,4 @@
-﻿(function initImportAutoSort() {
+(function initImportAutoSort() {
   function mountAutoSortCard() {
     const importPanel = document.getElementById('import-panel');
     if (!importPanel || document.getElementById('import-autosort-box')) return;

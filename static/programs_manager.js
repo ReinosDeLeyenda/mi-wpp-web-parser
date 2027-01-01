@@ -1,4 +1,4 @@
-﻿(() => {
+(() => {
   const grid = byId('programs-grid');
   const toolbar = document.createElement('div');
   toolbar.className = 'actions-group';

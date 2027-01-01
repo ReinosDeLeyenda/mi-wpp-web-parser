@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   window.openWowBatchBinariesModal = function openBatchModal() {
     let modal = document.getElementById('wow-batch-bin-modal');
     if (!modal) {

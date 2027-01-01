@@ -1,4 +1,4 @@
-﻿from routers.library import library_change
+from routers.library import library_change
 from audit_logger import log_audit_event
 from routers import auth_routes
 import re, os, time, shutil, threading

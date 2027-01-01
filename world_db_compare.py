@@ -1,4 +1,4 @@
-﻿import math
+import math
 import sqlite3
 from world_db_sources import SCHEMA_PROFILES, _connect_mysql, load_sources
 

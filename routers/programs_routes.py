@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+from datetime import datetime, timezone
 import logging
 import os
 import shutil
@@ -345,7 +345,7 @@ async def commit_wow_binaries_local(req: _CommitWowLocalReq, request: Request):
 
             if ver_clean and ver_clean != "unknown":
                 safe_ver = "".join(c for c in ver_clean if c.isalnum() or c in "._-")
-                suffix_arch = _pe_arch_tag(src_fp if "src_fp" in locals() else dest_path); candidate = f"wow.{safe_ver}{suffix_arch}{ext}"
+                suffix_arch = _pe_arch_tag(src_fp); candidate = f"wow.{safe_ver}{suffix_arch}{ext}"
                 counter = 2
                 while (UPLOAD_DIR / candidate).exists():
                     candidate = f"wow.{safe_ver}{suffix_arch}_{counter}{ext}"

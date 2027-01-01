@@ -1,4 +1,4 @@
-﻿from routers.library import library_change, library_busy
+from routers.library import library_change, library_busy
 import json
 import logging
 import time

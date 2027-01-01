@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   const _t = (s) => (typeof window.t === 'function' ? window.t(s) : s);
 
   function getActiveFileId() {
