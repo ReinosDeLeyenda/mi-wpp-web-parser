@@ -1,3 +1,4 @@
+from routers.pages_routes import router as pages_router
 from routers.world_db_routes import router as world_db_router
 import asyncio, sys
 if sys.platform == "win32":
@@ -309,6 +310,7 @@ async def _configure_win_loop():
             l.default_exception_handler(context)
         loop.set_exception_handler(_silence_win_sock_err)
 app.include_router(parse_routes.router)
+app.include_router(pages_router)
 app.include_router(world_db_router)
 app.include_router(search_routes.router)
 from routers import gameobjects_routes

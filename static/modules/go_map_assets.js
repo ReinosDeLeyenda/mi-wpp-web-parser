@@ -1,0 +1,37 @@
+﻿(function () {
+  const MAP_NAMES = {0:'Eastern Kingdoms',1:'Kalimdor',530:'Outland',571:'Northrend',595:'StratholmeCOT',603:'Ulduar',631:'Icecrown Citadel',870:'Pandaria',1116:'Draenor',1220:'Broken Isles',1642:'Zandalar',1643:'Kul Tiras',2222:'Shadowlands',2444:'Dragon Isles',2552:'Khaz Algar'};
+  const EXP_COLORS = {V1:'#e6cc80',V1_CLASSIC:'#f5e6b3',V2:'#1eff00',V2_CLASSIC:'#80ff66',V3:'#0070dd',V3_CLASSIC:'#66b3ff',V4:'#ff8000',V4_CLASSIC:'#ffb366',V5:'#00ff96',V5_CLASSIC:'#80ffca',V6:'#a335ee',V7:'#ff4040',V8:'#40c0ff',V9:'#c084fc',V10:'#f59e0b',V11:'#38bdf8',V12:'#f43f5e'};
+  const imgCache = {}, metaCache = {};
+
+  function ensureMeta(mapId, exp, onLoaded) {
+    const k = exp + ':' + mapId;
+    if (metaCache[k]) return metaCache[k];
+    const rec = { bounds: null, zones: [] };
+    metaCache[k] = rec;
+    fetch('/api/wowee-worldmap-meta?map_id=' + encodeURIComponent(mapId) + '&expansion=' + encodeURIComponent(exp))
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (d && d.ok && d.bounds) {
+          rec.bounds = d.bounds;
+          rec.zones = (d.zones || []).slice().sort((a, b) => a.area_name.localeCompare(b.area_name));
+          if (typeof onLoaded === 'function') onLoaded(rec);
+        }
+      }).catch(() => {});
+    return rec;
+  }
+
+  function getMapImg(mapId, exp, cb, areaName) {
+    const aKey = areaName || '', k = exp + ':' + mapId + ':' + aKey;
+    if (imgCache[k]) return imgCache[k];
+    const rec = { img: null, ok: false }; imgCache[k] = rec;
+    const urls = aKey
+      ? ['/api/wowee-worldmap-img?map_id=' + encodeURIComponent(mapId) + '&expansion=' + encodeURIComponent(exp) + '&area_name=' + encodeURIComponent(aKey)]
+      : ['/api/wowee-worldmap-img?map_id=' + encodeURIComponent(mapId) + '&expansion=' + encodeURIComponent(exp), '/static/maps/' + exp + '/map_' + mapId + '.png', '/static/maps/map_' + mapId + '.png'];
+    let i = 0; const im = new Image();
+    im.onload = () => { rec.img = im; rec.ok = true; if (typeof cb === 'function') cb(); };
+    im.onerror = () => { i++; if (i < urls.length) im.src = urls[i]; };
+    im.src = urls[0]; return rec;
+  }
+
+  window.WppGoMapAssets = { MAP_NAMES, EXP_COLORS, ensureMeta, getMapImg };
+})();
