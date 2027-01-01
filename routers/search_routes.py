@@ -1,4 +1,4 @@
-﻿from collections import Counter, defaultdict
+from collections import Counter, defaultdict
 from functools import lru_cache
 from contextlib import closing
 import hashlib
@@ -1656,12 +1656,12 @@ def api_wowee_worldmap_meta(map_id: int = Query(...), expansion: str = Query("V3
     return get_wowee_worldmap_meta(int(map_id), hint)
 
 @router.get("/api/wowee-worldmap-img")
-def api_wowee_worldmap_img(map_id: int = Query(...), expansion: str = Query("V3")):
+def api_wowee_worldmap_img(map_id: int = Query(...), expansion: str = Query("V3"), area_name: str = Query("")):
     from fastapi.responses import Response
     from wowee_worldmap_loader import get_wowee_worldmap_png
     exp_u = (expansion or "V3").upper()
     hint = "classic" if exp_u == "V1" else ("tbc" if exp_u == "V2" else "wotlk")
-    png = get_wowee_worldmap_png(int(map_id), hint)
+    png = get_wowee_worldmap_png(int(map_id), hint, area_name or None)
     if not png:
         raise HTTPException(404, "WorldMap BLP tiles not found in Wowee/Data")
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})

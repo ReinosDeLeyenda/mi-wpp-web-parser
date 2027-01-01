@@ -21,21 +21,64 @@ NAME_TO_V = {
     "MIDNIGHT": "V12", "V12": "V12",
 }
 
-def _norm_exp(raw_exp: str, filename: str = "") -> str:
+EXP_LABELS = {
+    "V1": "Classic (1.12)",
+    "V1_CLASSIC": "Classic Era / SoD (1.13-1.15)",
+    "V2": "TBC (2.0-2.4.3)",
+    "V2_CLASSIC": "TBC Classic (2.5.x)",
+    "V3": "WotLK (3.0-3.3.5)",
+    "V3_CLASSIC": "WotLK Classic (3.4.x)",
+    "V4": "Cataclysm (4.0-4.3.4)",
+    "V4_CLASSIC": "Cataclysm Classic (4.4.x)",
+    "V5": "MoP (5.0-5.4.8)",
+    "V5_CLASSIC": "MoP Classic (5.5.x)",
+    "V6": "WoD (6.x)",
+    "V7": "Legion (7.x)",
+    "V8": "BfA (8.x)",
+    "V9": "Shadowlands (9.x)",
+    "V10": "Dragonflight (10.x)",
+    "V11": "The War Within (11.x)",
+    "V12": "Midnight (12.x)",
+}
+
+EXP_ORDER = list(EXP_LABELS.keys())
+
+def _extract_build_num(text: str) -> int:
+    for m in re.finditer(r"(?:_|build\s*|\b)(\d{4,6})(?:_|\b)", text or "", re.IGNORECASE):
+        val = int(m.group(1))
+        if 3000 <= val <= 99999:
+            return val
+    return 0
+
+def _norm_exp(raw_exp: str, filename: str = "", patch: str = "") -> str:
+    combined = f"{raw_exp or ''} {patch or ''} {filename or ''}"
+    up = combined.upper()
+    build = _extract_build_num(combined)
+
+    # Detectar base V1..V12
+    base = ""
     c = (expansion_code(raw_exp, filename) or "").strip().upper()
     if c in NAME_TO_V:
-        return NAME_TO_V[c]
-    r = (raw_exp or "").strip().upper()
-    if r in NAME_TO_V:
-        return NAME_TO_V[r]
-    m = re.search(r"(?:^|[^A-Z0-9])(V1[0-2]|V[1-9])(?:[^0-9]|$)", f"{r} {filename}", re.IGNORECASE)
-    return m.group(1).upper() if m else (r or "V3")
+        base = NAME_TO_V[c]
+    elif (raw_exp or "").strip().upper() in NAME_TO_V:
+        base = NAME_TO_V[(raw_exp or "").strip().upper()]
+    else:
+        m = re.search(r"(?:^|[^A-Z0-9])(V1[0-2]|V[1-9])(?:[^0-9]|$)", up)
+        base = m.group(1).upper() if m else "V3"
 
-EXP_LABELS = {
-    "V1": "Classic (V1)", "V2": "TBC (V2)", "V3": "WotLK (V3)", "V4": "Cataclysm (V4)",
-    "V5": "MoP (V5)", "V6": "WoD (V6)", "V7": "Legion (V7)", "V8": "BfA (V8)",
-    "V9": "Shadowlands (V9)", "V10": "Dragonflight (V10)", "V11": "The War Within (V11)", "V12": "Midnight (V12)",
-}
+    # Distinguir Classic Moderno (2019+, builds >= 30000 o versiones 1.13+/2.5+/3.4+/4.4+/5.5+)
+    if base in {"V1", "V2", "V3", "V4", "V5"}:
+        is_modern_classic = (
+            build >= 30000
+            or re.search(r"\b(?:1\.1[3-9]|2\.5\.|3\.4\.|4\.4\.|5\.5\.)", up) is not None
+            or "CLASSIC_ERA" in up
+            or "BCC" in up
+            or "WOTLKC" in up
+            or "CATAC" in up
+        )
+        if is_modern_classic:
+            return f"{base}_CLASSIC"
+    return base
 
 def _ensure_go_cache_table(conn):
     conn.execute("""
@@ -100,11 +143,7 @@ def _extract_file_gameobjects(file_id: int, limit_packets: int = 180000):
             if first_map is None:
                 first_map = cur_map
         for blk in blk_re.split(body):
-            mm_b = map_re.search(blk)
-            if mm_b:
-                cur_map = int(mm_b.group(1))
-                if first_map is None:
-                    first_map = cur_map
+            
             if not obj_type_go_re.search(blk):
                 continue
             mg = guid_re.search(blk)
@@ -118,7 +157,7 @@ def _extract_file_gameobjects(file_id: int, limit_packets: int = 180000):
             eid = int(me.group(1)) if me else 0
             mo = ori_re.search(blk)
             md = disp_re.search(blk)
-            if guid not in gos:
+            if eid > 0 and not (float(mp.group(1)) == 0.0 and float(mp.group(2)) == 0.0) and guid not in gos:
                 gos[guid] = {
                     "file_id": int(file_id), "guid": guid, "entry": eid,
                     "name": names_by_entry.get(eid, ""),
@@ -133,9 +172,9 @@ def _extract_file_gameobjects(file_id: int, limit_packets: int = 180000):
     exp = "V3"
     conn = get_db()
     try:
-        sfr = conn.execute("SELECT expansion, filename FROM sniff_files WHERE id = ?", (int(file_id),)).fetchone()
+        sfr = conn.execute("SELECT expansion, filename, patch FROM sniff_files WHERE id = ?", (int(file_id),)).fetchone()
         if sfr:
-            exp = _norm_exp(sfr["expansion"], sfr["filename"])
+            exp = _norm_exp(sfr["expansion"], sfr["filename"], sfr["patch"] if "patch" in sfr.keys() else "")
         eids = sorted({g["entry"] for g in gos.values() if g["entry"] > 0 and not g["name"]})
         if eids:
             ph = ",".join("?" * len(eids))
@@ -174,18 +213,14 @@ def api_indexed_captures(q: str = Query(""), limit: int = Query(150)):
 def get_gameobject_expansions():
     conn = get_db()
     try:
-        rows = conn.execute("SELECT expansion, filename FROM sniff_files").fetchall()
+        rows = conn.execute("SELECT expansion, filename, patch FROM sniff_files").fetchall()
         counts = {}
         for r in rows:
-            raw_exp = (r["expansion"] or "").strip()
-            code = expansion_code(raw_exp, r["filename"] or "")
-            if not code or code == "UNKNOWN":
-                m = re.search(r"\b(V\d{1,2})\b", f"{raw_exp} {r['filename'] or ''}", re.IGNORECASE)
-                code = m.group(1).upper() if m else (raw_exp.upper() if raw_exp else "V3")
+            code = _norm_exp(r["expansion"], r["filename"] or "", r["patch"] or "")
             counts[code] = counts.get(code, 0) + 1
         if not counts:
-            counts = {k: 0 for k in EXP_LABELS.keys()}
-        ordered = sorted(counts.keys(), key=lambda c: int(c[1:]) if c.startswith("V") and c[1:].isdigit() else 99)
+            counts = {k: 0 for k in EXP_ORDER}
+        ordered = sorted(counts.keys(), key=lambda c: EXP_ORDER.index(c) if c in EXP_ORDER else 99)
         return {"expansions": [{"id": c, "label": EXP_LABELS.get(c, c), "sniff_count": counts[c]} for c in ordered]}
     finally:
         conn.close()
@@ -211,10 +246,10 @@ def get_global_gameobjects(
     try:
         _ensure_go_cache_table(conn)
         indexed_ids = {r["file_id"] for r in conn.execute("SELECT file_id FROM gameobject_cache_indexed").fetchall()}
-        all_sniffs = conn.execute("SELECT id, expansion, filename FROM sniff_files ORDER BY id DESC").fetchall()
+        all_sniffs = conn.execute("SELECT id, expansion, filename, patch FROM sniff_files ORDER BY id DESC").fetchall()
         target_files, per_exp = [], {}
         for r in all_sniffs:
-            code = _norm_exp(r["expansion"], r["filename"])
+            code = _norm_exp(r["expansion"], r["filename"], r["patch"] if "patch" in r.keys() else "")
             if code in wanted and per_exp.get(code, 0) < int(max_files_per_exp):
                 per_exp[code] = per_exp.get(code, 0) + 1
                 target_files.append((int(r["id"]), code))
@@ -283,12 +318,12 @@ def _run_bg_indexer(wanted_exps: set[str], max_per_exp: int = 25):
         c = get_db()
         _ensure_go_cache_table(c)
         indexed = {r["file_id"] for r in c.execute("SELECT file_id FROM gameobject_cache_indexed").fetchall()}
-        rows = c.execute("SELECT id, expansion, filename FROM sniff_files ORDER BY id DESC").fetchall()
+        rows = c.execute("SELECT id, expansion, filename, patch FROM sniff_files ORDER BY id DESC").fetchall()
         c.close()
 
         per_exp, queue = {}, []
         for r in rows:
-            code = _norm_exp(r["expansion"], r["filename"])
+            code = _norm_exp(r["expansion"], r["filename"], r["patch"] if "patch" in r.keys() else "")
             if (not wanted_exps or code in wanted_exps) and per_exp.get(code, 0) < max_per_exp:
                 per_exp[code] = per_exp.get(code, 0) + 1
                 if int(r["id"]) not in indexed:
