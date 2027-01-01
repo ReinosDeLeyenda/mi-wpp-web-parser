@@ -1,0 +1,177 @@
+[
+  {
+    "opcode_dec": 160,
+    "opcode_hex": "0x00A0",
+    "direction": "SMSG",
+    "name": "SMSG_ARENA_TEAM_STATS",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 208,
+    "opcode_hex": "0x00D0",
+    "direction": "CMSG",
+    "name": "CMSG_ACCEPT_TRADE",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 228,
+    "opcode_hex": "0x00E4",
+    "direction": "SMSG",
+    "name": "SMSG_QUEST_GIVER_OFFER_REWARD_MESSAGE",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 520,
+    "opcode_hex": "0x0208",
+    "direction": "CMSG",
+    "name": "CMSG_PET_ACTION",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 796,
+    "opcode_hex": "0x031C",
+    "direction": "CMSG",
+    "name": "CMSG_LEARN_TALENTS",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 934,
+    "opcode_hex": "0x03A6",
+    "direction": "CMSG",
+    "name": "CMSG_LF_GUILD_GET_RECRUITS",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 1409,
+    "opcode_hex": "0x0581",
+    "direction": "CMSG",
+    "name": "CMSG_CHAT_CHANNEL_OWNER",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 1491,
+    "opcode_hex": "0x05D3",
+    "direction": "CMSG",
+    "name": "CMSG_DUNGEON_FINDER_GET_SYSTEM_INFO",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 1925,
+    "opcode_hex": "0x0785",
+    "direction": "CMSG",
+    "name": "CMSG_CHAT_CHANNEL_MUTE",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 1928,
+    "opcode_hex": "0x0788",
+    "direction": "CMSG",
+    "name": "CMSG_CHAT_CHANNEL_UNBAN",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 1929,
+    "opcode_hex": "0x0789",
+    "direction": "CMSG",
+    "name": "CMSG_ADDON_REGISTERED_PREFIXES",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 2070,
+    "opcode_hex": "0x0816",
+    "direction": "CMSG",
+    "name": "CMSG_INSTANCE_LOCK_WARNING_RESPONSE",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 2080,
+    "opcode_hex": "0x0820",
+    "direction": "CMSG",
+    "name": "CMSG_REALM_SPLIT",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 2168,
+    "opcode_hex": "0x0878",
+    "direction": "CMSG",
+    "name": "CMSG_PLAY_DANCE",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 2205,
+    "opcode_hex": "0x089D",
+    "direction": "CMSG",
+    "name": "CMSG_REPAIR_ITEM",
+    "method": "UNIQUE_STRING"
+  },
+  {
+    "opcode_dec": 2254,
+    "opcode_hex": "0x08CE",
+    "direction": "CMSG",
+    "name": "CMSG_GUILD_BANK_SWAP_ITEMS",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 2420,
+    "opcode_hex": "0x0974",
+    "direction": "CMSG",
+    "name": "CMSG_SELF_RES",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 3168,
+    "opcode_hex": "0x0C60",
+    "direction": "CMSG",
+    "name": "CMSG_COMMENTATOR_ENTER_INSTANCE",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 3318,
+    "opcode_hex": "0x0CF6",
+    "direction": "CMSG",
+    "name": "CMSG_STOP_DANCE",
+    "method": "UNIQUE_STRING"
+  },
+  {
+    "opcode_dec": 3373,
+    "opcode_hex": "0x0D2D",
+    "direction": "CMSG",
+    "name": "CMSG_GRANT_LEVEL",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 3380,
+    "opcode_hex": "0x0D34",
+    "direction": "CMSG",
+    "name": "CMSG_AUTO_STORE_BAG_ITEM",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 3407,
+    "opcode_hex": "0x0D4F",
+    "direction": "CMSG",
+    "name": "CMSG_NEXT_CINEMATIC_CAMERA",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 3465,
+    "opcode_hex": "0x0D89",
+    "direction": "CMSG",
+    "name": "CMSG_COMMENTATOR_GET_MAP_INFO",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 3501,
+    "opcode_hex": "0x0DAD",
+    "direction": "CMSG",
+    "name": "CMSG_SPLIT_ITEM",
+    "method": "CFG_SIG"
+  },
+  {
+    "opcode_dec": 3506,
+    "opcode_hex": "0x0DB2",
+    "direction": "CMSG",
+    "name": "CMSG_COMMENTATOR_EXIT_INSTANCE",
+    "method": "CFG_SIG"
+  }
+]
