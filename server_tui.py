@@ -148,7 +148,7 @@ def _render_loop(server: uvicorn.Server, lan_ip: str):
                     "\033[H",
                     "\033[96m================================================================================\033[0m",
                     f"  \033[1mWoW Packet Parser — Consola de Control\033[0m              Hora: {now_str}",
-                    f"  Local: \033[4mhttp://127.0.0[0m   |   LAN: \033[4mhttp://{lan_ip}:8000\033[0m",
+                    f"  Local: http://127.0.0.1:8000   |   LAN: http://{lan_ip}:8000",
                     "\033[96m================================================================================\033[0m",
                     f"  ESTADO ACTUAL : {state_badge}",
                     f"  HILOS WPP     : {active_workers} / {max_workers} activos",

@@ -215,3 +215,10 @@ PERMISSIONS.update({
     ("DELETE", "/api/world-db/sources/{source_id}"): ADMIN,
     ("POST", "/api/world-db/test"): ADMIN,
 })
+PERMISSIONS.update({
+    ("GET", "/api/world-db/pools/search"): ADMIN,
+    ("GET", "/api/world-db/pools/next-id"): ADMIN,
+    ("GET", "/api/world-db/pools/spawns/area"): ADMIN,
+    ("GET", "/api/world-db/pools/{pool_entry}"): ADMIN,
+    ("POST", "/api/world-db/pools/generate-sql"): ADMIN,
+})

@@ -312,6 +312,8 @@ async def _configure_win_loop():
 app.include_router(parse_routes.router)
 app.include_router(pages_router)
 app.include_router(world_db_router)
+from routers import pools_routes
+app.include_router(pools_routes.router)
 app.include_router(search_routes.router)
 from routers import gameobjects_routes
 app.include_router(gameobjects_routes.router)

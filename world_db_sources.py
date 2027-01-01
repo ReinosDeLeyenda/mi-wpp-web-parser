@@ -17,7 +17,7 @@ SCHEMA_PROFILES = {
     "cmangos": {"label": "CMaNGOS", "go_table": "gameobject", "go_tpl": "gameobject_template", "cr_table": "creature", "cr_tpl": "creature_template", "wp_table": "creature_movement", "wp_id_col": "id", "wp_pt_col": "point", "gossip_opt": "gossip_menu_option", "gossip_id_col": "menu_id", "gossip_opt_idx": "id", "gossip_text_col": "option_text"},
 }
 
-TARGET_TABLES = {"gameobject", "gameobject_template", "creature", "creature_template", "waypoint_data", "waypoints", "creature_movement", "gossip_menu", "gossip_menu_option"}
+TARGET_TABLES = {"gameobject", "gameobject_template", "creature", "creature_template", "waypoint_data", "waypoints", "creature_movement", "gossip_menu", "gossip_menu_option", "pool_template", "pool_creature", "pool_gameobject", "pool_pool"}
 
 def load_sources() -> list[dict]:
     REFS_DIR.mkdir(parents=True, exist_ok=True)
