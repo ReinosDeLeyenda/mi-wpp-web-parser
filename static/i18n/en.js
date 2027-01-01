@@ -1094,4 +1094,13 @@ window.WPP_LANG_EN = {
   "Comparando registros...": "Comparing records...",
   "Error en la comparaci?n.": "Comparison error.",
   "Todos los spawns de A existen en B.": "All spawns from A exist in B.",
+  "Exportar Estadísticas": "Export Statistics",
+  "Mapa 2D GameObjects": "GameObjects 2D Map",
+  "Todos los sniffs (por expansión)": "All sniffs (by expansion)",
+  "1. Añadir / Importar Base de Datos": "1. Add / Import Database",
+  "Aún no hay bases de datos guardadas.": "No saved databases yet.",
+  "Probando conexión...": "Testing connection...",
+  "Importación completada!": "Import completed!",
+  "Debes añadir al menos una base de datos primero.": "You must add at least one database first.",
+  "Error en la comparación.": "Comparison error.",
 };
