@@ -38,6 +38,79 @@
   margin-right: 8px;
 }
 </style>
+
+<style id="wpp-responsive-modals-style">
+  #go-map-modal,
+  #world-db-modal,
+  #creature-timeline-modal,
+  #wpp-waypoints-modal,
+  #wpp-shared-capture-picker {
+    padding: clamp(6px, 1.2vw, 18px) !important;
+  }
+
+  #go-map-modal > div,
+  #world-db-modal > div,
+  #creature-timeline-modal > div,
+  #wpp-waypoints-modal > div {
+    width: 96vw !important;
+    max-width: none !important;
+    height: 94vh !important;
+    max-height: 94vh !important;
+    padding: clamp(8px, 1.2vw, 16px) !important;
+    box-sizing: border-box !important;
+  }
+
+  #wpp-shared-capture-picker > div {
+    width: min(95vw, 920px) !important;
+    max-width: 95vw !important;
+    max-height: 92vh !important;
+    padding: clamp(10px, 1.4vw, 20px) !important;
+    box-sizing: border-box !important;
+  }
+
+  #wpp-shared-capture-picker #wpp-cp-list {
+    height: clamp(180px, 48vh, 520px) !important;
+  }
+
+  /* Ajuste para 1/4 de pantalla (ej. 960x540) o ventanas estrechas */
+  @media (max-width: 1050px), (max-height: 640px) {
+    #go-map-modal > div,
+    #world-db-modal > div,
+    #creature-timeline-modal > div,
+    #wpp-waypoints-modal > div {
+      width: 98vw !important;
+      height: 97vh !important;
+      max-height: 97vh !important;
+      gap: 6px !important;
+      overflow-y: auto !important;
+    }
+
+    #go-map-modal > div > div:last-child,
+    #world-db-modal > div > div:last-child,
+    #creature-timeline-modal > div > div:last-child,
+    #wpp-waypoints-modal > div > div:last-child {
+      grid-template-columns: 1fr !important;
+      display: flex !important;
+      flex-direction: column !important;
+      overflow-y: auto !important;
+    }
+
+    #go-map-modal canvas,
+    #wpp-waypoints-modal canvas,
+    #creature-timeline-modal canvas {
+      min-height: 220px !important;
+      max-height: 45vh !important;
+    }
+
+    #go-map-modal h3,
+    #world-db-modal h3,
+    #creature-timeline-modal h3,
+    #wpp-waypoints-modal h3 {
+      font-size: 14px !important;
+    }
+  }
+</style>
+
 </head>
 <body>
   <header id="site-header"></header>
