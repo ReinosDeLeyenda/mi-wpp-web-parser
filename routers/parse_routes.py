@@ -27,6 +27,22 @@ router = APIRouter()
 router.include_router(telemetry_router)
 CANCEL_REQUESTED = False
 
+
+def _is_shutdown_requested(temp_dir: str = "") -> bool:
+    try:
+        from routers.telemetry import SHUTDOWN_FLAG
+        if SHUTDOWN_FLAG.get("requested"):
+            return True
+    except Exception:
+        pass
+    if temp_dir:
+        try:
+            if (Path(temp_dir) / ".shutdown.requested").exists():
+                return True
+        except Exception:
+            pass
+    return False
+
 def _is_cancelled() -> bool:
     return CANCEL_REQUESTED or SHUTDOWN_FLAG["requested"]
 
@@ -253,14 +269,19 @@ def parse_selected_items(req: BatchParseRequest, skip_existing: bool = Query(Tru
             except Exception:
                 return int(max_ram_gb * 1024 * 1024 * 1024) - committed_bytes
 
+
         with ProcessPoolExecutor(max_workers=workers) as executor:
             while pending_q or active_futures:
-                if _is_cancelled():
-                    executor.shutdown(wait=False, cancel_futures=True)
+                if _is_cancelled() or _is_shutdown_requested(cfg.get("temp_dir", "")):
+                    try:
+                        executor.shutdown(wait=False, cancel_futures=True)
+                    except TypeError:
+                        executor.shutdown(wait=False)
+                    pending_q.clear()
                     cancelled = True
                     break
 
-                while len(active_futures) < workers and pending_q and not _is_cancelled():
+                while len(active_futures) < workers and pending_q and not _is_cancelled() and not _is_shutdown_requested(cfg.get("temp_dir", "")):
                     if active_futures:
                         from routers.ram_utils import get_process_ram_gb
                         if get_process_ram_gb() >= max_ram_gb:

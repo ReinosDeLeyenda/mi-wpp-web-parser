@@ -20,6 +20,104 @@ class PoolSaveReq(BaseModel):
     members: list[PoolMemberIn] = []
     execute_db: bool = False
 
+
+# === POOL_CACHE_HELPER ===
+import copy
+import threading
+import time
+from collections import OrderedDict
+
+_POOL_CACHE_LOCK = threading.Lock()
+_POOL_CACHE = OrderedDict()
+_POOL_CACHE_MAX = 256
+_POOL_CACHE_TTL_SEC = 300
+
+def _pool_db_mtime(source_id: str) -> int:
+    try:
+        from world_db_sources import get_source_by_id
+        src = get_source_by_id(source_id) or {}
+        sp = src.get("sqlite_path")
+        if sp:
+            path = Path(sp)
+            if not path.is_absolute():
+                path = Path(__file__).resolve().parent.parent / path
+            if path.exists():
+                return path.stat().st_mtime_ns
+    except Exception:
+        pass
+    return 0
+
+def _pool_cache_get(key):
+    now = time.monotonic()
+    with _POOL_CACHE_LOCK:
+        item = _POOL_CACHE.get(key)
+        if not item:
+            return None
+        exp_at, val = item
+        if exp_at < now:
+            _POOL_CACHE.pop(key, None)
+            return None
+        _POOL_CACHE.move_to_end(key)
+        return copy.deepcopy(val)
+
+def _pool_cache_set(key, val):
+    now = time.monotonic() + _POOL_CACHE_TTL_SEC
+    with _POOL_CACHE_LOCK:
+        _POOL_CACHE[key] = (now, copy.deepcopy(val))
+        _POOL_CACHE.move_to_end(key)
+        while len(_POOL_CACHE) > _POOL_CACHE_MAX:
+            _POOL_CACHE.popitem(last=False)
+
+def _pool_cache_invalidate(source_id: str | None = None):
+    with _POOL_CACHE_LOCK:
+        if not source_id:
+            _POOL_CACHE.clear()
+            return
+        keys = [k for k in _POOL_CACHE if len(k) > 1 and k[1] == source_id]
+        for k in keys:
+            _POOL_CACHE.pop(k, None)
+# === END POOL_CACHE_HELPER ===
+
+def _pool_map_ids_sqlite(src: dict, target_map: int | None = None) -> dict[int, set[int]]:
+    if src.get("type") == "mysql" or not src.get("sqlite_path"):
+        return {}
+    conn = sqlite3.connect(src["sqlite_path"])
+    try:
+        tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pool_members'"
+        ).fetchone()
+        if not tbl:
+            return {}
+        rows = conn.execute("""
+            WITH RECURSIVE pool_map(pool_id, map_id) AS (
+                SELECT pm.poolSpawnId, c.map
+                FROM pool_members pm
+                JOIN creature c ON pm.type = 0 AND c.guid = pm.spawnId
+                WHERE c.map IS NOT NULL
+                UNION ALL
+                SELECT pm.poolSpawnId, g.map
+                FROM pool_members pm
+                JOIN gameobject g ON pm.type = 1 AND g.guid = pm.spawnId
+                WHERE g.map IS NOT NULL
+                UNION ALL
+                SELECT pm.poolSpawnId, m.map_id
+                FROM pool_members pm
+                JOIN pool_map m ON pm.type = 2 AND m.pool_id = pm.spawnId
+            )
+            SELECT DISTINCT pool_id, map_id FROM pool_map
+        """).fetchall()
+        out: dict[int, set[int]] = {}
+        for pid, mid in rows:
+            if pid is None or mid is None:
+                continue
+            out.setdefault(int(pid), set()).add(int(mid))
+        if target_map is not None:
+            tm = int(target_map)
+            return {k: v for k, v in out.items() if tm in v}
+        return out
+    finally:
+        conn.close()
+
 def _get_source(source_id: str) -> dict:
     src = next((s for s in load_sources() if s["id"] == source_id), None)
     if not src:
@@ -60,7 +158,11 @@ def _sql_esc(val: str) -> str:
     return str(val or "").replace("\\", "\\\\").replace("'", "''")
 
 @router.get("/api/world-db/pools/search")
-def api_search_pools(source_id: str = Query(...), q: str = Query(""), limit: int = Query(80)):
+def api_search_pools(source_id: str = Query(...), q: str = Query(""), limit: int = Query(5000), map_id: int | None = Query(None)):
+    _ck = ('search', source_id, _pool_db_mtime(source_id), (q or '').strip().lower(), map_id, int(limit or 0))
+    _hit = _pool_cache_get(_ck)
+    if _hit is not None:
+        return _hit
     src = _get_source(source_id); _ensure_sqlite_pool_tables(src)
     q_clean = q.strip()
     if q_clean.isdigit():
@@ -92,7 +194,12 @@ def api_search_pools(source_id: str = Query(...), q: str = Query(""), limit: int
     else:
         sql = "SELECT entry AS pool_entry, max_limit, COALESCE(description, '') AS description FROM pool_template ORDER BY entry ASC LIMIT ?"
         rows = _query_rows(src, sql, (int(limit),))
-    return {"pools": rows}
+    if map_id is not None and src.get("type") != "mysql" and src.get("sqlite_path"):
+        allowed = set(_pool_map_ids_sqlite(src, target_map=int(map_id)).keys())
+        rows = [r for r in rows if int(r.get("pool_entry", -1)) in allowed]
+    _res = {"pools": rows}
+    _pool_cache_set(_ck, _res)
+    return _res
 
 @router.get("/api/world-db/pools/next-id")
 def api_next_pool_id(source_id: str = Query(...), start: int = Query(10000)):
@@ -144,6 +251,10 @@ def api_pool_candidate_spawns(
 
 @router.get("/api/world-db/pools/{pool_entry}")
 def api_get_pool_detail(pool_entry: int, source_id: str = Query(...)):
+    _ck = ('detail', source_id, _pool_db_mtime(source_id), int(pool_entry))
+    _hit = _pool_cache_get(_ck)
+    if _hit is not None:
+        return _hit
     src = _get_source(source_id); _ensure_sqlite_pool_tables(src)
     prof = SCHEMA_PROFILES.get(src.get("schema", "trinity_335"), SCHEMA_PROFILES["trinity_335"])
     cr_tbl, cr_tpl = prof["cr_table"], prof["cr_tpl"]
@@ -210,10 +321,13 @@ def api_get_pool_detail(pool_entry: int, source_id: str = Query(...)):
             WHERE pp.mother_pool = ? ORDER BY pp.pool_id ASC
         """, (int(pool_entry),))
 
-    return {"template": tpl_rows[0], "members": creatures + gameobjects + subpools}
+    _res = {"template": tpl_rows[0], "members": creatures + gameobjects + subpools}
+    _pool_cache_set(_ck, _res)
+    return _res
 
 @router.post("/api/world-db/pools/generate-sql")
 def api_generate_or_apply_pool_sql(req: PoolSaveReq):
+    _pool_cache_invalidate(getattr(req, 'source_id', None))
     src = _get_source(req.source_id); _ensure_sqlite_pool_tables(src)
     pe = int(req.pool_entry)
     ml = max(1, int(req.max_limit))

@@ -1,3 +1,8 @@
+def _tui_status_tail(active_threads: int, pending_reqs: int, shutting_down: bool) -> str:
+    if shutting_down:
+        return f"Apagando: esperando {active_threads} hilo(s) y {pending_reqs} peticion(es)..."
+    return f"Esperando {active_threads} hilo(s) y {pending_reqs} peticion(es)..."
+
 def _wpp_active_subprocesses() -> list[str]:
     try:
         import subprocess

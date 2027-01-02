@@ -59,14 +59,14 @@
       '    </div>',
       '    <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0;">',
       '      <div style="font-size:12px;font-weight:bold;color:#e3b341;">2D Spawn Radar (Click dot to add/remove)</div>',
-      '      <div style="display:grid;grid-template-columns:72px 104px minmax(90px,1fr) auto;gap:6px;align-items:center;">',
-      '        <input id="pe-map-id" type="number" value="0" placeholder="Map ID" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 7px;font-size:12px;">',
+      '      <div style="display:grid;grid-template-columns: 64px minmax(155px, 195px) 112px minmax(110px, 1fr) auto;gap:6px;align-items:center;">',
+      '        <input id="pe-map-id" type="number" value="0" placeholder="Map ID" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 7px;font-size:12px;"><select id="pe-map-select" style="min-width:0;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 6px;font-size:11.5px;"></select>',
       '        <select id="pe-scan-kind" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 6px;font-size:12px;">',
       '          <option value="gameobject">GameObject</option>',
       '          <option value="creature">Creature</option>',
       '        </select>',
       '        <input id="pe-scan-entry" type="number" placeholder="Entry (opt)" style="min-width:0;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 7px;font-size:12px;">',
-      '        <button type="button" id="pe-scan-btn" class="secondary" style="padding:4px 9px;border-color:#e3b341;color:#e3b341;">Load Spawns</button>',
+      '        <button type="button" id="pe-scan-btn" class="secondary" style="white-space:nowrap;flex-shrink:0;padding:4px 9px;border-color:#e3b341;color:#e3b341;">Load Spawns</button>',
       '      </div>',
       '      <canvas id="pe-radar-canvas" width="900" height="620" style="width:100%;flex:1;background:#090c10;border:1px solid #21262d;border-radius:6px;cursor:crosshair;"></canvas>',
       '      <div id="pe-radar-info" style="font-size:11px;color:#8b949e;display:flex;justify-content:space-between;"><span>Green = In Pool | Gold = Free | Red = Other</span><span id="pe-radar-hover">-</span></div>',
@@ -87,37 +87,15 @@
     const canvas = modal.querySelector('#pe-radar-canvas');
     const ctx = canvas.getContext('2d');
 
-    const radarImgCache = {};
-    const radarMetaCache = {};
     function getRadarBg(mapId, exp) {
-      const key = `${exp || 'V3'}:${mapId}`;
-      if (!radarMetaCache[key]) {
-        const metaRec = { loaded: false, bounds: null };
-        radarMetaCache[key] = metaRec;
-        fetch(`/api/wowee-worldmap-meta?map_id=${encodeURIComponent(mapId)}&expansion=${encodeURIComponent(exp || 'V3')}`)
-          .then(r => r.ok ? r.json() : null)
-          .then(d => {
-            metaRec.loaded = true;
-            if (d && d.ok && d.bounds) { metaRec.bounds = d.bounds; drawRadar(); }
-          })
-          .catch(() => { metaRec.loaded = true; });
+      const e = exp || 'V3';
+      const assets = window.WppGoMapAssets;
+      if (assets) {
+        const metaRec = assets.ensureMeta(mapId, e, () => drawRadar());
+        const imgRec = assets.getMapImg(mapId, e, () => drawRadar());
+        return { imgRec, metaRec };
       }
-      if (!radarImgCache[key]) {
-        const rec = { img: null, ok: false };
-        radarImgCache[key] = rec;
-        const e = exp || 'V3';
-        const urls = [
-          `/api/wowee-worldmap-img?map_id=${encodeURIComponent(mapId)}&expansion=${encodeURIComponent(e)}`,
-          `/static/maps/${e}/map_${mapId}.png`,
-          `/static/maps/map_${mapId}.png`,
-        ];
-        let idx = 0;
-        const im = new Image();
-        im.onload = () => { rec.img = im; rec.ok = true; drawRadar(); };
-        im.onerror = () => { idx++; if (idx < urls.length) im.src = urls[idx]; };
-        im.src = urls[0];
-      }
-      return { imgRec: radarImgCache[key], metaRec: radarMetaCache[key] };
+      return { imgRec: { img: null, ok: false }, metaRec: { bounds: null } };
     }
 
 
@@ -168,6 +146,100 @@
 
 
     let activeAccordionEntry = null;
+    function ensurePopupDraggable(centerEl) {
+      if (!centerEl || centerEl.dataset.dragReady === '1') return;
+      centerEl.dataset.dragReady = '1';
+
+      let bar = centerEl.querySelector('#pe-popup-drag-bar');
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'pe-popup-drag-bar';
+        bar.style.cssText = [
+          'display:flex',
+          'align-items:center',
+          'justify-content:space-between',
+          'gap:8px',
+          'padding:6px 10px',
+          'margin:-12px -12px 6px -12px',
+          'background:#161b22',
+          'border-bottom:1px solid #30363d',
+          'border-radius:10px 10px 0 0',
+          'cursor:grab',
+          'user-select:none',
+          'touch-action:none'
+        ].join(';');
+
+        const title = document.createElement('span');
+        title.id = 'pe-popup-title';
+        title.textContent = '?? Pool Editor (arrastra para mover)';
+        title.style.cssText = 'font-size:12px;color:#8b949e;font-weight:600;';
+
+        const closeBtn = document.createElement('button');
+        closeBtn.id = 'pe-popup-close';
+        closeBtn.type = 'button';
+        closeBtn.className = 'secondary';
+        closeBtn.textContent = '? Close Panel';
+        closeBtn.style.cssText = 'padding:2px 8px;font-size:11.5px;cursor:pointer;';
+        closeBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          activeAccordionEntry = null;
+          centerEl.dataset.popupOpen = '0';
+          centerEl.style.display = 'none';
+          const gridEl = modal.querySelector('#pe-main-grid');
+          if (gridEl) gridEl.style.gridTemplateColumns = '240px minmax(640px, 1fr)';
+          if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
+      if (typeof searchPools === 'function') searchPools();
+        };
+
+        bar.append(title, closeBtn);
+        centerEl.prepend(bar);
+      }
+
+      let dragging = false;
+      let startX = 0;
+      let startY = 0;
+      let origLeft = 0;
+      let origTop = 0;
+
+      bar.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0 || ev.target.closest('button')) return;
+        dragging = true;
+        bar.style.cursor = 'grabbing';
+        const rect = centerEl.getBoundingClientRect();
+        startX = ev.clientX;
+        startY = ev.clientY;
+        origLeft = rect.left;
+        origTop = rect.top;
+        bar.setPointerCapture(ev.pointerId);
+      });
+
+      bar.addEventListener('pointermove', (ev) => {
+        if (!dragging) return;
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const maxLeft = Math.max(8, window.innerWidth - Math.min(centerEl.offsetWidth, window.innerWidth - 16));
+        const maxTop = Math.max(8, window.innerHeight - 64);
+        const nextLeft = Math.min(Math.max(8, origLeft + dx), maxLeft);
+        const nextTop = Math.min(Math.max(8, origTop + dy), maxTop);
+        centerEl.style.left = `${Math.round(nextLeft)}px`;
+        centerEl.style.top = `${Math.round(nextTop)}px`;
+        centerEl.style.right = 'auto';
+        centerEl.style.bottom = 'auto';
+      });
+
+      const stopDrag = (ev) => {
+        if (!dragging) return;
+        dragging = false;
+        bar.style.cursor = 'grab';
+        if (ev && bar.hasPointerCapture && bar.hasPointerCapture(ev.pointerId)) {
+          bar.releasePointerCapture(ev.pointerId);
+        }
+      };
+
+      bar.addEventListener('pointerup', stopDrag);
+      bar.addEventListener('pointercancel', stopDrag);
+    }
+
     function attachCenterUnderPool(rowEl, poolEntry) {
       const gridEl = modal.querySelector('#pe-main-grid');
       const centerEl = modal.querySelector('#pe-center-panel');
@@ -212,32 +284,86 @@
         'display:flex',
         'flex-direction:column',
         'gap:8px',
-        'overflow:auto',
+        'overflow:auto','resize:both',
         'box-shadow:0 18px 48px rgba(0,0,0,0.65)'
       ].join(';');
 
-      if (!centerEl.querySelector('#pe-popup-close')) {
-        const closeBtn = document.createElement('button');
-        closeBtn.id = 'pe-popup-close';
-        closeBtn.type = 'button';
-        closeBtn.className = 'secondary';
-        closeBtn.textContent = '? Close Panel';
-        closeBtn.style.cssText = 'align-self:flex-end;padding:3px 8px;font-size:11.5px;';
-        closeBtn.onclick = () => {
-          activeAccordionEntry = null;
-          centerEl.dataset.popupOpen = '0';
-          centerEl.style.display = 'none';
-          if (gridEl) gridEl.style.gridTemplateColumns = '240px minmax(640px, 1fr)';
-          if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
-        };
-        centerEl.prepend(closeBtn);
-      }
+      ensurePopupDraggable(centerEl);
+      const titleEl = centerEl.querySelector('#pe-popup-title');
+      if (titleEl) titleEl.textContent = `?? Pool #${poolEntry} (arrastra para mover)`;
 
       if (gridEl) gridEl.style.gridTemplateColumns = '240px minmax(640px, 1fr)';
       if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
     }
 
+
+    function initMapSelector() {
+      const mapInput = modal.querySelector('#pe-map-id');
+      const mapSelect = modal.querySelector('#pe-map-select');
+      if (!mapInput || !mapSelect || mapSelect.dataset.ready === '1') return;
+      mapSelect.dataset.ready = '1';
+
+      const baseMaps = [
+        [0, '0 ? Eastern Kingdoms'],
+        [1, '1 ? Kalimdor'],
+        [530, '530 ? Outland'],
+        [571, '571 ? Northrend'],
+        [30, '30 ? Alterac Valley'],
+        [489, '489 ? Warsong Gulch'],
+        [529, '529 ? Arathi Basin'],
+        [566, '566 ? Eye of the Storm'],
+        [607, '607 ? Strand of the Ancients'],
+        [628, '628 ? Isle of Conquest'],
+      ];
+
+      const mapIds = new Map(baseMaps);
+      if (window.WPP_MAP_PROJECTION && typeof window.WPP_MAP_PROJECTION === 'object') {
+        Object.keys(window.WPP_MAP_PROJECTION).forEach((k) => {
+          const id = Number(k);
+          if (!Number.isNaN(id) && !mapIds.has(id)) {
+            const label = window.WPP_MAP_PROJECTION[k]?.name || `Map ${id}`;
+            mapIds.set(id, `${id} ? ${label}`);
+          }
+        });
+      }
+
+      const syncSelectFromInput = window.__peSyncMapSelect = () => {
+        const cur = String(mapInput.value ?? '0').trim();
+        if (cur !== '' && !Array.from(mapSelect.options).some(o => o.value === cur)) {
+          const opt = document.createElement('option');
+          opt.value = cur;
+          opt.textContent = `${cur} ? Custom`;
+          mapSelect.appendChild(opt);
+        }
+        mapSelect.value = cur || '0';
+      };
+
+      mapSelect.innerHTML = Array.from(mapIds.entries())
+        .map(([id, label]) => `<option value="${id}">${label}</option>`)
+        .join('') + '<option value="__custom__">Custom ID...</option>';
+
+      syncSelectFromInput();
+
+      mapSelect.onchange = () => {
+        if (mapSelect.value === '__custom__') {
+          mapInput.focus();
+          return;
+        }
+        mapInput.value = mapSelect.value;
+        if (typeof searchPools === 'function') searchPools();
+        if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
+      };
+
+      mapInput.addEventListener('change', () => {
+        syncSelectFromInput();
+        if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
+      });
+    }
+
+    
+    function syncMapSelect() { if (typeof window.__peSyncMapSelect === 'function') window.__peSyncMapSelect(); }
     function drawRadar() {
+      if (typeof initMapSelector === 'function') initMapSelector();
       const w = canvas.width = canvas.clientWidth || 400;
       const h = canvas.height = canvas.clientHeight || 340;
       ctx.fillStyle = '#090c10';
@@ -399,13 +525,74 @@
       });
     }
 
+    const poolMapsCache = {};
+    async function getPoolMapIds(pool, sid) {
+      const entry = Number(pool.pool_entry);
+      const key = `${sid}:${entry}`;
+      if (Array.isArray(pool.map_ids)) {
+        const ids = pool.map_ids.map(Number).filter(n => !Number.isNaN(n));
+        poolMapsCache[key] = ids;
+        return ids;
+      }
+      if (Object.prototype.hasOwnProperty.call(poolMapsCache, key)) {
+        return poolMapsCache[key];
+      }
+      if (pool.map_id != null && !Number.isNaN(Number(pool.map_id))) {
+        const ids = [Number(pool.map_id)];
+        poolMapsCache[key] = ids;
+        return ids;
+      }
+      try {
+        const r = await fetch(`/api/world-db/pools/${entry}?source_id=${encodeURIComponent(sid)}`);
+        if (!r.ok) {
+          poolMapsCache[key] = [];
+          return [];
+        }
+        const det = await r.json();
+        const ids = Array.from(new Set(
+          (det.members || [])
+            .filter(m => m.map_id != null && !Number.isNaN(Number(m.map_id)))
+            .map(m => Number(m.map_id))
+        ));
+        poolMapsCache[key] = ids;
+        return ids;
+      } catch {
+        poolMapsCache[key] = [];
+        return [];
+      }
+    }
+
+    async function filterPoolsStrictByMap(pools, curMapId, sid) {
+      const onlyMap = modal.querySelector('#pe-only-map');
+      if (onlyMap && !onlyMap.checked) return pools;
+      const targetMap = Number(curMapId);
+      const concurrency = 8;
+      const mapsPerPool = new Array(pools.length);
+      let cursor = 0;
+      async function worker() {
+        while (cursor < pools.length) {
+          const idx = cursor++;
+          mapsPerPool[idx] = await getPoolMapIds(pools[idx], sid);
+        }
+      }
+      await Promise.all(
+        Array.from({ length: Math.min(concurrency, pools.length) }, () => worker())
+      );
+      return pools.filter((_, idx) => (mapsPerPool[idx] || []).includes(targetMap));
+    }
+
     async function searchPools() {
       const sid = srcSel.value;
       if (!sid) return;
       const q = modal.querySelector('#pe-search-q').value.trim();
       poolList.innerHTML = '<div style="color:#8b949e;">Searching...</div>';
-      const res = await fetch(`/api/world-db/pools/search?source_id=${encodeURIComponent(sid)}&q=${encodeURIComponent(q)}`).then(r => r.json()).catch(() => ({ pools: [] }));
-      poolList.innerHTML = (res.pools || []).map(p =>
+      const __peMapEl = modal.querySelector('#pe-map-id') || modal.querySelector('#pe-map-select');
+      const __peOnlyMap = modal.querySelector('#pe-only-map')?.checked;
+      const __peMapParam = (__peOnlyMap && __peMapEl && __peMapEl.value !== '') ? `&map_id=${encodeURIComponent(Number(__peMapEl.value))}` : '';
+      const res = await fetch(`/api/world-db/pools/search?source_id=${encodeURIComponent(sid)}&q=${encodeURIComponent(q)}&limit=5000${__peMapParam}`).then(r => r.json()).catch(() => ({ pools: [] }));
+      const curMapId = Number(modal.querySelector('#pe-map-id')?.value ?? 0);
+      const pools = await filterPoolsStrictByMap(res.pools || [], curMapId, sid);
+      poolList.innerHTML = pools.map(p =>
         `<div class="pe-pool-row" data-pool-entry="${p.pool_entry}" style="display:flex;flex-direction:column;gap:4px;">
           <button type="button" class="secondary pe-pick-pool" data-id="${p.pool_entry}" style="text-align:left;padding:6px 8px;font-size:11.5px;display:flex;justify-content:space-between;gap:6px;">
             <span style="color:#e3b341;font-weight:bold;">#${p.pool_entry}</span>
@@ -441,11 +628,26 @@
       modal.querySelector('#pe-max').value = res.template.max_limit;
       modal.querySelector('#pe-desc').value = res.template.description || '';
       members = res.members || [];
+      poolMapsCache[`${sid}:${poolEntry}`] = Array.from(new Set(
+        members
+          .filter(m => m.map_id != null && !Number.isNaN(Number(m.map_id)))
+          .map(m => Number(m.map_id))
+      ));
       const firstCoord = members.find(m => m.map_id != null && m.x != null);
+      const mapInput = modal.querySelector('#pe-map-id');
+      const onlyMapEl = modal.querySelector('#pe-only-map');
+      const keepSelectedMap = Boolean(onlyMapEl && onlyMapEl.checked && mapInput && mapInput.value !== '');
       if (firstCoord) {
-        modal.querySelector('#pe-map-id').value = firstCoord.map_id;
+        if (mapInput && !keepSelectedMap) {
+          mapInput.value = firstCoord.map_id;
+        }
         modal.querySelector('#pe-scan-kind').value = firstCoord.kind === 'creature' ? 'creature' : 'gameobject';
         if (firstCoord.entry) modal.querySelector('#pe-scan-entry').value = firstCoord.entry;
+      }
+      if (typeof syncMapSelect === 'function') {
+        syncMapSelect();
+      } else if (mapInput) {
+        mapInput.dispatchEvent(new Event('change'));
       }
       renderMembers();
       drawRadar();

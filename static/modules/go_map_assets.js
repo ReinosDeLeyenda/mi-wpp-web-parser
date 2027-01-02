@@ -6,7 +6,8 @@
   function ensureMeta(mapId, exp, onLoaded) {
     const k = exp + ':' + mapId;
     if (metaCache[k]) return metaCache[k];
-    const rec = { bounds: null, zones: [] };
+    const projBounds = (window.WPP_MAP_PROJECTION && window.WPP_MAP_PROJECTION[mapId] && window.WPP_MAP_PROJECTION[mapId].bounds) || null;
+    const rec = { bounds: projBounds, zones: [] };
     metaCache[k] = rec;
     fetch('/api/wowee-worldmap-meta?map_id=' + encodeURIComponent(mapId) + '&expansion=' + encodeURIComponent(exp))
       .then(r => r.ok ? r.json() : null)
@@ -21,12 +22,20 @@
   }
 
   function getMapImg(mapId, exp, cb, areaName) {
-    const aKey = areaName || '', k = exp + ':' + mapId + ':' + aKey;
+    const expRaw = String(exp || 'V3');
+    const expLow = expRaw.toLowerCase();
+    const aKey = areaName || '', k = expLow + ':' + mapId + ':' + aKey;
     if (imgCache[k]) return imgCache[k];
     const rec = { img: null, ok: false }; imgCache[k] = rec;
     const urls = aKey
-      ? ['/api/wowee-worldmap-img?map_id=' + encodeURIComponent(mapId) + '&expansion=' + encodeURIComponent(exp) + '&area_name=' + encodeURIComponent(aKey)]
-      : ['/api/wowee-worldmap-img?map_id=' + encodeURIComponent(mapId) + '&expansion=' + encodeURIComponent(exp), '/static/maps/' + exp + '/map_' + mapId + '.png', '/static/maps/map_' + mapId + '.png'];
+      ? ['/api/wowee-worldmap-img?map_id=' + encodeURIComponent(mapId) + '&expansion=' + encodeURIComponent(expRaw) + '&area_name=' + encodeURIComponent(aKey)]
+      : [
+          '/static/maps/' + expLow + '/map_' + mapId + '.png',
+          '/static/maps/v3/map_' + mapId + '.png',
+          '/static/maps/' + expRaw + '/map_' + mapId + '.png',
+          '/static/maps/map_' + mapId + '.png',
+          '/api/wowee-worldmap-img?map_id=' + encodeURIComponent(mapId) + '&expansion=' + encodeURIComponent(expRaw),
+        ];
     let i = 0; const im = new Image();
     im.onload = () => { rec.img = im; rec.ok = true; if (typeof cb === 'function') cb(); };
     im.onerror = () => { i++; if (i < urls.length) im.src = urls[i]; };
