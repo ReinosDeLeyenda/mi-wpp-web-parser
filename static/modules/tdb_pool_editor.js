@@ -85,11 +85,46 @@
     const canvas = modal.querySelector('#pe-radar-canvas');
     const ctx = canvas.getContext('2d');
 
+    const radarImgCache = {};
+    const radarMetaCache = {};
+    function getRadarBg(mapId, exp) {
+      const key = `${exp || 'V3'}:${mapId}`;
+      if (!radarMetaCache[key]) {
+        const metaRec = { loaded: false, bounds: null };
+        radarMetaCache[key] = metaRec;
+        fetch(`/api/wowee-worldmap-meta?map_id=${encodeURIComponent(mapId)}&expansion=${encodeURIComponent(exp || 'V3')}`)
+          .then(r => r.ok ? r.json() : null)
+          .then(d => {
+            metaRec.loaded = true;
+            if (d && d.ok && d.bounds) { metaRec.bounds = d.bounds; drawRadar(); }
+          })
+          .catch(() => { metaRec.loaded = true; });
+      }
+      if (!radarImgCache[key]) {
+        const rec = { img: null, ok: false };
+        radarImgCache[key] = rec;
+        const e = exp || 'V3';
+        const urls = [
+          `/api/wowee-worldmap-img?map_id=${encodeURIComponent(mapId)}&expansion=${encodeURIComponent(e)}`,
+          `/static/maps/${e}/map_${mapId}.png`,
+          `/static/maps/map_${mapId}.png`,
+        ];
+        let idx = 0;
+        const im = new Image();
+        im.onload = () => { rec.img = im; rec.ok = true; drawRadar(); };
+        im.onerror = () => { idx++; if (idx < urls.length) im.src = urls[idx]; };
+        im.src = urls[0];
+      }
+      return { imgRec: radarImgCache[key], metaRec: radarMetaCache[key] };
+    }
+
     function drawRadar() {
       const w = canvas.width = canvas.clientWidth || 400;
       const h = canvas.height = canvas.clientHeight || 340;
       ctx.fillStyle = '#090c10';
       ctx.fillRect(0, 0, w, h);
+      const curMapId = parseInt(modal.querySelector('#pe-map-id')?.value, 10) || 0;
+      const bg = getRadarBg(curMapId, 'V3');
 
       const pts = [];
       const memberKeys = new Set(members.map(m => `${m.kind}:${m.guid}`));
@@ -104,6 +139,46 @@
       }
 
       plottedDots = [];
+      if (!pts.length && !(bg.imgRec.ok && bg.imgRec.img)) {
+        ctx.fillStyle = '#8b949e';
+        ctx.font = '12px monospace';
+        ctx.fillText('No coordinates loaded. Load a pool or scan Map ID.', 18, 28);
+        return;
+      }
+
+      const projFallback = (window.WPP_MAP_PROJECTION && window.WPP_MAP_PROJECTION[curMapId] && window.WPP_MAP_PROJECTION[curMapId].bounds) || null;
+      let bounds = (bg.metaRec && bg.metaRec.bounds) || projFallback;
+      if (!bounds) {
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const p of pts) {
+          if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+        }
+        const pad = Math.max(maxX - minX, maxY - minY, 40) * 0.12;
+        bounds = { minX: minX - pad, maxX: maxX + pad, minY: minY - pad, maxY: maxY + pad };
+      }
+
+      const spanX = Math.max(1, bounds.maxX - bounds.minX);
+      const spanY = Math.max(1, bounds.maxY - bounds.minY);
+      const pad = 20;
+      const scale = Math.min((w - pad * 2) / spanY, (h - pad * 2) / spanX);
+      const midX = (bounds.minX + bounds.maxX) / 2;
+      const midY = (bounds.minY + bounds.maxY) / 2;
+      const toScreen = (wx, wy) => ({
+        sx: w / 2 - (wy - midY) * scale,
+        sy: h / 2 - (wx - midX) * scale
+      });
+
+      if (bg.imgRec.ok && bg.imgRec.img) {
+        const im = bg.imgRec.img;
+        const p0 = toScreen(bounds.maxX, bounds.maxY);
+        const p1 = toScreen(bounds.minX, bounds.minY);
+        ctx.save();
+        ctx.globalAlpha = 0.78;
+        ctx.drawImage(im, p0.sx, p0.sy, p1.sx - p0.sx, p1.sy - p0.sy);
+        ctx.restore();
+      }
+
       if (!pts.length) {
         ctx.fillStyle = '#8b949e';
         ctx.font = '12px monospace';
@@ -111,24 +186,7 @@
         return;
       }
 
-      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      for (const p of pts) {
-        if (p.x < minX) minX = p.x;
-        if (p.x > maxX) maxX = p.x;
-        if (p.y < minY) minY = p.y;
-        if (p.y > maxY) maxY = p.y;
-      }
-      const spanX = Math.max(10, maxX - minX);
-      const spanY = Math.max(10, maxY - minY);
-      const pad = 26;
-      const scale = Math.min((w - pad * 2) / spanY, (h - pad * 2) / spanX);
-
-      const toScreen = (wx, wy) => ({
-        sx: w / 2 - (wy - (minY + maxY) / 2) * scale,
-        sy: h / 2 - (wx - (minX + maxX) / 2) * scale
-      });
-
-      const poolPts = pts.filter(p => p.inPool).map(p => ({ ...p, ...toScreen(p.x, p.y) }));
+      const poolPts = mapPts.filter(p => p.inPool).map(p => ({ ...p, ...toScreen(p.x, p.y) }));
       if (poolPts.length > 1) {
         ctx.strokeStyle = 'rgba(63, 185, 80, 0.35)';
         ctx.lineWidth = 1.5;
@@ -137,7 +195,14 @@
         ctx.stroke();
       }
 
-      for (const p of pts) {
+      const mapPts = pts.filter(p => p.map_id == null || Number(p.map_id) === curMapId);
+      const otherMapCount = pts.length - mapPts.length;
+      if (otherMapCount > 0) {
+        ctx.fillStyle = '#e3b341';
+        ctx.font = '11px monospace';
+        ctx.fillText(`(${otherMapCount} member(s) on other map_id hidden)`, 10, 18);
+      }
+      for (const p of mapPts) {
         const { sx, sy } = toScreen(p.x, p.y);
         ctx.beginPath();
         ctx.arc(sx, sy, p.inPool ? 6 : 4.5, 0, Math.PI * 2);
@@ -347,3 +412,31 @@
     window.WppToolsNav.register({ id: 'nav-tdb-pool-editor', path: '/pools-editor', label: _t('Editor de Pools (TDB)'), onOpen: openPoolEditor });
   }
 })();
+
+
+/* MAP_SYNC_HELPER: usar los mismos bounds/aspecto que /map */
+function wppProjectWorldToCanvas(x, y, canvasW, canvasH, bounds, imgAspect) {
+  const worldW = (bounds.maxX - bounds.minX) || 1;
+  const worldH = (bounds.maxY - bounds.minY) || 1;
+  // Normalizar en [0..1] (en WoW, X suele ir invertido respecto a pantalla; ajusta flipX/flipY segun /map)
+  let nx = (bounds.maxX - x) / worldW;
+  let ny = (bounds.maxY - y) / worldH;
+  if (bounds.flipX) nx = 1 - nx;
+  if (bounds.flipY) ny = 1 - ny;
+
+  // Ajustar al rectangulo real donde se dibuja el mapa (evita desbordes arriba/abajo)
+  const canvasAspect = canvasW / Math.max(1, canvasH);
+  let drawW = canvasW, drawH = canvasH, offX = 0, offY = 0;
+  if (imgAspect && canvasAspect > imgAspect) {
+    drawW = canvasH * imgAspect;
+    offX = (canvasW - drawW) / 2;
+  } else if (imgAspect) {
+    drawH = canvasW / imgAspect;
+    offY = (canvasH - drawH) / 2;
+  }
+  return {
+    px: offX + nx * drawW,
+    py: offY + ny * drawH,
+    rect: { offX, offY, drawW, drawH }
+  };
+}

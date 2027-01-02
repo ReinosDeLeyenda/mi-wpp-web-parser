@@ -1,3 +1,16 @@
+def _wpp_active_subprocesses() -> list[str]:
+    try:
+        import subprocess
+        cmd = [
+            "powershell", "-NoProfile", "-Command",
+            "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'wowpacketparser|dotnet|python|uvicorn' } | Select-Object -ExpandProperty Name"
+        ]
+        out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=4)
+        names = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        return names
+    except Exception:
+        return []
+
 import builtins
 import collections
 import os
@@ -18,6 +31,7 @@ if sys.platform == "win32":
 import app as app_module
 from database import load_config
 from routers import parse_routes
+from shutdown_monitor import request_shutdown_gate, is_shutdown_requested
 
 try:
     from routers.telemetry import SHUTDOWN_FLAG, ACTIVE_BATCH_FILES, ACTIVE_BATCH_LOCK, cleanup_orphan_temps, get_real_active_tasks
@@ -257,7 +271,7 @@ def main():
         server.should_exit = True
     finally:
         builtins.print = _prev_print
-        _prev_print("Servidor apagado correctamente.")
+        _prev_print("request_shutdown_gate(); Servidor apagado (revisando subprocesos). Si quedan WowPacketParser/dotnet activos, el parseo continua en segundo plano.")
 
 
 if __name__ == "__main__":

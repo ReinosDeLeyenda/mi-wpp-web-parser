@@ -16,6 +16,7 @@ router = APIRouter()
 @router.get("/github")
 @router.get("/map")
 @router.get("/world-db")
+@router.get("/pools-editor")
 @router.get("/timeline")
 @router.get("/waypoints")
 def clean_tool_pages():

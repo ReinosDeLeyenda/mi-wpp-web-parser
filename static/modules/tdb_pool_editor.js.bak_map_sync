@@ -1,0 +1,398 @@
+(function () {
+  const _t = (s) => (typeof window.t === 'function' ? window.t(s) : s);
+
+  function openPoolEditor() {
+    let modal = document.getElementById('tdb-pool-editor-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'tdb-pool-editor-modal';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:100050;background:rgba(1,4,9,0.9);display:flex;align-items:center;justify-content:center;padding:16px;';
+      document.body.appendChild(modal);
+    }
+    modal.style.display = 'flex';
+    modal.innerHTML = [
+      '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;width:97vw;max-width:1460px;height:92vh;display:flex;flex-direction:column;gap:10px;padding:16px;color:#e6edf3;overflow:hidden;">',
+      '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border-bottom:1px solid #30363d;padding-bottom:10px;">',
+      '    <div style="display:flex;align-items:center;gap:10px;">',
+      '      <h3 style="margin:0;color:#58a6ff;">TDB Pool Editor (pool_template / creature / gameobject / pool_pool)</h3>',
+      '      <select id="pe-source" style="background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 9px;font-size:12.5px;"></select>',
+      '    </div>',
+      '    <div style="display:flex;align-items:center;gap:8px;">',
+      '      <button type="button" id="pe-new-pool" class="secondary" style="border-color:#3fb950;color:#3fb950;">+ New Pool</button>',
+      '      <button type="button" id="pe-close" class="secondary">Close</button>',
+      '    </div>',
+      '  </div>',
+      '  <div style="display:grid;grid-template-columns:280px 1fr 430px;gap:12px;flex:1;min-height:0;">',
+      '    <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:0;">',
+      '      <div style="font-size:12px;font-weight:bold;color:#8b949e;">Existing Pools in TDB</div>',
+      '      <div style="display:flex;gap:6px;">',
+      '        <input id="pe-search-q" type="text" placeholder="Pool ID, GUID or name..." style="flex:1;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12px;">',
+      '        <button type="button" id="pe-search-btn" class="secondary" style="padding:5px 9px;">Find</button>',
+      '      </div>',
+      '      <div id="pe-pool-list" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:4px;font-size:12px;"></div>',
+      '    </div>',
+      '    <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:0;">',
+      '      <div style="display:grid;grid-template-columns:110px 90px 1fr;gap:8px;align-items:end;">',
+      '        <div><label style="font-size:11px;color:#8b949e;">Pool Entry</label><input id="pe-entry" type="number" value="10000" style="width:100%;background:#161b22;color:#e3b341;font-weight:bold;border:1px solid #30363d;border-radius:6px;padding:5px 8px;"></div>',
+      '        <div><label style="font-size:11px;color:#8b949e;">Max Limit</label><input id="pe-max" type="number" min="1" value="1" style="width:100%;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;"></div>',
+      '        <div><label style="font-size:11px;color:#8b949e;">Description</label><input id="pe-desc" type="text" placeholder="Pool description..." style="width:100%;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;"></div>',
+      '      </div>',
+      '      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:4px;border-top:1px solid #21262d;">',
+      '        <select id="pe-add-kind" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 7px;font-size:12px;">',
+      '          <option value="gameobject">GameObject (GUID)</option>',
+      '          <option value="creature">Creature (GUID)</option>',
+      '          <option value="pool">Sub-Pool (pool_id)</option>',
+      '        </select>',
+      '        <input id="pe-add-guid" type="number" placeholder="GUID / Pool ID" style="width:135px;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 8px;font-size:12px;">',
+      '        <input id="pe-add-chance" type="number" step="0.1" value="0" style="width:65px;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 8px;font-size:12px;">',
+      '        <input id="pe-add-desc" type="text" placeholder="Comment" style="flex:1;min-width:100px;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 8px;font-size:12px;">',
+      '        <button type="button" id="pe-add-btn" class="secondary" style="padding:4px 10px;border-color:#58a6ff;color:#58a6ff;">+ Add</button>',
+      '        <button type="button" id="pe-equalize-btn" class="secondary" style="padding:4px 8px;font-size:11px;">Equalize (0)</button>',
+      '      </div>',
+      '      <div id="pe-members-wrap" style="flex:1;overflow-y:auto;border:1px solid #21262d;border-radius:6px;"></div>',
+      '      <div style="display:flex;gap:8px;align-items:center;">',
+      '        <button type="button" id="pe-gen-sql" class="main-action" style="padding:6px 12px;">Generate TDB SQL</button>',
+      '        <button type="button" id="pe-copy-sql" class="secondary" style="padding:6px 10px;">Copy SQL</button>',
+      '        <button type="button" id="pe-apply-db" class="danger" style="padding:6px 12px;margin-left:auto;">Apply to World DB</button>',
+      '      </div>',
+      '      <textarea id="pe-sql-out" readonly placeholder="Generated SQL..." style="height:125px;background:#090c10;color:#7ee787;border:1px solid #21262d;border-radius:6px;padding:8px;font-family:monospace;font-size:11.5px;resize:none;"></textarea>',
+      '    </div>',
+      '    <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:0;">',
+      '      <div style="font-size:12px;font-weight:bold;color:#e3b341;">2D Spawn Radar (Click dot to add/remove)</div>',
+      '      <div style="display:grid;grid-template-columns:80px 100px 1fr auto;gap:6px;">',
+      '        <input id="pe-map-id" type="number" value="0" placeholder="Map ID" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 7px;font-size:12px;">',
+      '        <select id="pe-scan-kind" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 6px;font-size:12px;">',
+      '          <option value="gameobject">GameObject</option>',
+      '          <option value="creature">Creature</option>',
+      '        </select>',
+      '        <input id="pe-scan-entry" type="number" placeholder="Entry ID (opt)" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 7px;font-size:12px;">',
+      '        <button type="button" id="pe-scan-btn" class="secondary" style="padding:4px 9px;border-color:#e3b341;color:#e3b341;">Load Spawns</button>',
+      '      </div>',
+      '      <canvas id="pe-radar-canvas" width="400" height="340" style="width:100%;flex:1;background:#090c10;border:1px solid #21262d;border-radius:6px;cursor:crosshair;"></canvas>',
+      '      <div id="pe-radar-info" style="font-size:11px;color:#8b949e;display:flex;justify-content:space-between;"><span>Green = In Pool | Gold = Free | Red = Other</span><span id="pe-radar-hover">-</span></div>',
+      '    </div>',
+      '  </div>',
+      '</div>'
+    ].join('\n');
+    let members = [];
+    let areaSpawns = [];
+    let plottedDots = [];
+
+    const srcSel = modal.querySelector('#pe-source');
+    const poolList = modal.querySelector('#pe-pool-list');
+    const membersWrap = modal.querySelector('#pe-members-wrap');
+    const sqlOut = modal.querySelector('#pe-sql-out');
+    const canvas = modal.querySelector('#pe-radar-canvas');
+    const ctx = canvas.getContext('2d');
+
+    const radarImgCache = {};
+    const radarMetaCache = {};
+    function getRadarBg(mapId, exp) {
+      const key = `${exp || 'V3'}:${mapId}`;
+      if (!radarMetaCache[key]) {
+        const metaRec = { loaded: false, bounds: null };
+        radarMetaCache[key] = metaRec;
+        fetch(`/api/wowee-worldmap-meta?map_id=${encodeURIComponent(mapId)}&expansion=${encodeURIComponent(exp || 'V3')}`)
+          .then(r => r.ok ? r.json() : null)
+          .then(d => {
+            metaRec.loaded = true;
+            if (d && d.ok && d.bounds) { metaRec.bounds = d.bounds; drawRadar(); }
+          })
+          .catch(() => { metaRec.loaded = true; });
+      }
+      if (!radarImgCache[key]) {
+        const rec = { img: null, ok: false };
+        radarImgCache[key] = rec;
+        const e = exp || 'V3';
+        const urls = [
+          `/api/wowee-worldmap-img?map_id=${encodeURIComponent(mapId)}&expansion=${encodeURIComponent(e)}`,
+          `/static/maps/${e}/map_${mapId}.png`,
+          `/static/maps/map_${mapId}.png`,
+        ];
+        let idx = 0;
+        const im = new Image();
+        im.onload = () => { rec.img = im; rec.ok = true; drawRadar(); };
+        im.onerror = () => { idx++; if (idx < urls.length) im.src = urls[idx]; };
+        im.src = urls[0];
+      }
+      return { imgRec: radarImgCache[key], metaRec: radarMetaCache[key] };
+    }
+
+    function drawRadar() {
+      const w = canvas.width = canvas.clientWidth || 400;
+      const h = canvas.height = canvas.clientHeight || 340;
+      ctx.fillStyle = '#090c10';
+      ctx.fillRect(0, 0, w, h);
+      const curMapId = parseInt(modal.querySelector('#pe-map-id')?.value, 10) || 0;
+      const bg = getRadarBg(curMapId, 'V3');
+      if (bg.imgRec.ok && bg.imgRec.img) {
+        const im = bg.imgRec.img;
+        const iw = im.naturalWidth || im.width || 1;
+        const ih = im.naturalHeight || im.height || 1;
+        const scale = Math.min(w / iw, h / ih);
+        const dw = iw * scale;
+        const dh = ih * scale;
+        const dx = (w - dw) / 2;
+        const dy = (h - dh) / 2;
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.drawImage(im, dx, dy, dw, dh);
+        ctx.restore();
+      }
+
+      const pts = [];
+      const memberKeys = new Set(members.map(m => `${m.kind}:${m.guid}`));
+      for (const m of members) {
+        if (m.x != null && m.y != null) pts.push({ ...m, inPool: true, otherPool: false });
+      }
+      for (const s of areaSpawns) {
+        const k = `${s.kind}:${s.guid}`;
+        if (!memberKeys.has(k) && s.x != null && s.y != null) {
+          pts.push({ ...s, inPool: false, otherPool: Boolean(s.existing_pool) });
+        }
+      }
+
+      plottedDots = [];
+      if (!pts.length) {
+        ctx.fillStyle = '#8b949e';
+        ctx.font = '12px monospace';
+        ctx.fillText('No coordinates loaded. Load a pool or scan Map ID.', 18, 28);
+        return;
+      }
+
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const spanX = Math.max(10, maxX - minX);
+      const spanY = Math.max(10, maxY - minY);
+      const pad = 26;
+      const scale = Math.min((w - pad * 2) / spanY, (h - pad * 2) / spanX);
+
+      const toScreen = (wx, wy) => ({
+        sx: w / 2 - (wy - (minY + maxY) / 2) * scale,
+        sy: h / 2 - (wx - (minX + maxX) / 2) * scale
+      });
+
+      const poolPts = pts.filter(p => p.inPool).map(p => ({ ...p, ...toScreen(p.x, p.y) }));
+      if (poolPts.length > 1) {
+        ctx.strokeStyle = 'rgba(63, 185, 80, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        poolPts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.sx, p.sy) : ctx.lineTo(p.sx, p.sy));
+        ctx.stroke();
+      }
+
+      for (const p of pts) {
+        const { sx, sy } = toScreen(p.x, p.y);
+        ctx.beginPath();
+        ctx.arc(sx, sy, p.inPool ? 6 : 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = p.inPool ? '#3fb950' : (p.otherPool ? '#f85149' : '#e3b341');
+        ctx.fill();
+        ctx.strokeStyle = '#0d1117';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        plottedDots.push({ sx, sy, item: p });
+      }
+    }
+
+    canvas.onmousemove = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const hit = plottedDots.find(d => Math.hypot(d.sx - mx, d.sy - my) <= 8);
+      modal.querySelector('#pe-radar-hover').textContent = hit
+        ? `${hit.item.kind.toUpperCase()} GUID ${hit.item.guid} (${hit.item.name || 'Entry ' + hit.item.entry}) [${hit.item.x}, ${hit.item.y}]`
+        : '-';
+    };
+
+    canvas.onclick = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const hit = plottedDots.find(d => Math.hypot(d.sx - mx, d.sy - my) <= 8);
+      if (!hit) return;
+      const it = hit.item;
+      const idx = members.findIndex(m => m.kind === it.kind && Number(m.guid) === Number(it.guid));
+      if (idx >= 0) {
+        members.splice(idx, 1);
+      } else {
+        members.push({
+          kind: it.kind, guid: Number(it.guid), chance: 0,
+          description: it.name || `${it.kind} ${it.guid}`,
+          entry: it.entry, name: it.name, map_id: it.map_id, x: it.x, y: it.y, z: it.z
+        });
+      }
+      renderMembers();
+      drawRadar();
+    };
+    function renderMembers() {
+      if (!members.length) {
+        membersWrap.innerHTML = '<div style="padding:14px;color:#8b949e;font-size:12px;">No members in this pool yet. Add by GUID or click dots on the 2D Radar.</div>';
+        return;
+      }
+      membersWrap.innerHTML = [
+        '<table style="width:100%;border-collapse:collapse;font-size:12px;">',
+        '  <thead><tr style="background:#161b22;color:#8b949e;text-align:left;border-bottom:1px solid #30363d;">',
+        '    <th style="padding:6px;">Type</th><th style="padding:6px;">GUID / Pool</th><th style="padding:6px;">Name / Coords</th><th style="padding:6px;width:75px;">Chance</th><th style="padding:6px;">Comment</th><th style="padding:6px;width:34px;"></th>',
+        '  </tr></thead><tbody>',
+        members.map((m, idx) => {
+          const badgeColor = m.kind === 'creature' ? '#58a6ff' : (m.kind === 'gameobject' ? '#e3b341' : '#d2a8ff');
+          const coordTxt = (m.x != null) ? `${m.name || ''} (${m.x}, ${m.y})` : (m.name || '-');
+          return `<tr style="border-bottom:1px solid #161b22;">
+            <td style="padding:5px 6px;color:${badgeColor};font-weight:bold;">${m.kind}</td>
+            <td style="padding:5px 6px;font-family:monospace;">${m.guid}</td>
+            <td style="padding:5px 6px;color:#8b949e;">${coordTxt}</td>
+            <td style="padding:5px 6px;"><input type="number" step="0.1" class="pe-m-chance" data-idx="${idx}" value="${m.chance}" style="width:65px;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:4px;padding:2px 5px;"></td>
+            <td style="padding:5px 6px;"><input type="text" class="pe-m-desc" data-idx="${idx}" value="${(m.description || '').replace(/"/g, '&quot;')}" style="width:100%;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:4px;padding:2px 5px;"></td>
+            <td style="padding:5px 6px;"><button type="button" class="pe-m-del danger" data-idx="${idx}" style="padding:2px 6px;font-size:11px;">X</button></td>
+          </tr>`;
+        }).join(''),
+        '  </tbody></table>'
+      ].join('\n');
+
+      membersWrap.querySelectorAll('.pe-m-chance').forEach(inp => {
+        inp.onchange = () => { members[Number(inp.dataset.idx)].chance = parseFloat(inp.value) || 0; };
+      });
+      membersWrap.querySelectorAll('.pe-m-desc').forEach(inp => {
+        inp.onchange = () => { members[Number(inp.dataset.idx)].description = inp.value; };
+      });
+      membersWrap.querySelectorAll('.pe-m-del').forEach(btn => {
+        btn.onclick = () => { members.splice(Number(btn.dataset.idx), 1); renderMembers(); drawRadar(); };
+      });
+    }
+
+    async function searchPools() {
+      const sid = srcSel.value;
+      if (!sid) return;
+      const q = modal.querySelector('#pe-search-q').value.trim();
+      poolList.innerHTML = '<div style="color:#8b949e;">Searching...</div>';
+      const res = await fetch(`/api/world-db/pools/search?source_id=${encodeURIComponent(sid)}&q=${encodeURIComponent(q)}`).then(r => r.json()).catch(() => ({ pools: [] }));
+      poolList.innerHTML = (res.pools || []).map(p =>
+        `<button type="button" class="secondary pe-pick-pool" data-id="${p.pool_entry}" style="text-align:left;padding:6px 8px;font-size:11.5px;display:flex;justify-content:space-between;gap:6px;">
+          <span style="color:#e3b341;font-weight:bold;">#${p.pool_entry}</span>
+          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${p.description || '(no description)'}</span>
+          <span style="color:#8b949e;">max:${p.max_limit}</span>
+        </button>`
+      ).join('') || '<div style="color:#8b949e;">No pools found.</div>';
+
+      poolList.querySelectorAll('.pe-pick-pool').forEach(b => { b.onclick = () => loadPool(Number(b.dataset.id)); });
+    }
+    async function loadPool(poolEntry) {
+      const sid = srcSel.value;
+      const r = await fetch(`/api/world-db/pools/${poolEntry}?source_id=${encodeURIComponent(sid)}`);
+      if (!r.ok) {
+        let detail = "";
+        try { const j = await r.json(); detail = j.detail || ""; } catch {}
+        membersWrap.innerHTML = `<div style="padding:12px;color:#f85149;">Error ${r.status} cargando pool #${poolEntry}${detail ? `: ${detail}` : ""}</div>`;
+        return;
+      }
+      const res = await r.json();
+      if (!res || !res.template) return;
+      modal.querySelector('#pe-entry').value = res.template.pool_entry;
+      modal.querySelector('#pe-max').value = res.template.max_limit;
+      modal.querySelector('#pe-desc').value = res.template.description || '';
+      members = res.members || [];
+      const firstCoord = members.find(m => m.map_id != null && m.x != null);
+      if (firstCoord) {
+        modal.querySelector('#pe-map-id').value = firstCoord.map_id;
+        modal.querySelector('#pe-scan-kind').value = firstCoord.kind === 'creature' ? 'creature' : 'gameobject';
+        if (firstCoord.entry) modal.querySelector('#pe-scan-entry').value = firstCoord.entry;
+      }
+      renderMembers();
+      drawRadar();
+    }
+
+    modal.querySelector('#pe-search-btn').onclick = searchPools;
+    modal.querySelector('#pe-new-pool').onclick = async () => {
+      const sid = srcSel.value;
+      if (sid) {
+        const nxt = await fetch(`/api/world-db/pools/next-id?source_id=${encodeURIComponent(sid)}`).then(r => r.json()).catch(() => ({ next_id: 10000 }));
+        modal.querySelector('#pe-entry').value = nxt.next_id || 10000;
+      }
+      modal.querySelector('#pe-max').value = 1;
+      modal.querySelector('#pe-desc').value = '';
+      members = [];
+      sqlOut.value = '';
+      renderMembers();
+      drawRadar();
+    };
+
+    modal.querySelector('#pe-add-btn').onclick = () => {
+      const kind = modal.querySelector('#pe-add-kind').value;
+      const guid = parseInt(modal.querySelector('#pe-add-guid').value, 10);
+      const chance = parseFloat(modal.querySelector('#pe-add-chance').value) || 0;
+      const description = modal.querySelector('#pe-add-desc').value.trim();
+      if (!guid) return;
+      if (!members.some(m => m.kind === kind && Number(m.guid) === guid)) {
+        members.push({ kind, guid, chance, description });
+        renderMembers();
+        drawRadar();
+      }
+      modal.querySelector('#pe-add-guid').value = '';
+    };
+
+    modal.querySelector('#pe-equalize-btn').onclick = () => { members.forEach(m => { m.chance = 0; }); renderMembers(); };
+
+    modal.querySelector('#pe-scan-btn').onclick = async () => {
+      const sid = srcSel.value;
+      if (!sid) return;
+      const mapId = parseInt(modal.querySelector('#pe-map-id').value, 10) || 0;
+      const kind = modal.querySelector('#pe-scan-kind').value;
+      const entry = parseInt(modal.querySelector('#pe-scan-entry').value, 10) || 0;
+      const anchor = members.find(m => m.x != null && m.y != null);
+      const qs = new URLSearchParams({ source_id: sid, map_id: String(mapId), kind });
+      if (entry) qs.set('entry', String(entry));
+      if (anchor && !entry) {
+        qs.set('center_x', String(anchor.x));
+        qs.set('center_y', String(anchor.y));
+        qs.set('radius', '300');
+      }
+      const res = await fetch('/api/world-db/pools/spawns/area?' + qs.toString()).then(r => r.json()).catch(() => ({ spawns: [] }));
+      areaSpawns = (res.spawns || []).map(s => ({ ...s, kind }));
+      drawRadar();
+    };
+
+    async function submitSql(executeDb) {
+      const sid = srcSel.value;
+      if (!sid) { alert('Configure a World DB source first.'); return; }
+      const payload = {
+        source_id: sid,
+        pool_entry: parseInt(modal.querySelector('#pe-entry').value, 10) || 10000,
+        max_limit: parseInt(modal.querySelector('#pe-max').value, 10) || 1,
+        description: modal.querySelector('#pe-desc').value.trim(),
+        members: members.map(m => ({ kind: m.kind, guid: Number(m.guid), chance: Number(m.chance) || 0, description: m.description || '' })),
+        execute_db: executeDb
+      };
+      if (executeDb && !confirm(`Execute pool SQL directly against "${srcSel.options[srcSel.selectedIndex]?.text}"?`)) return;
+      const res = await fetch('/api/world-db/pools/generate-sql', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      }).then(r => r.json());
+      if (res && res.sql) {
+        sqlOut.value = res.sql;
+        if (res.executed) { alert(`Pool ${payload.pool_entry} saved to World DB!`); searchPools(); }
+      }
+    }
+
+    modal.querySelector('#pe-gen-sql').onclick = () => submitSql(false);
+    modal.querySelector('#pe-apply-db').onclick = () => submitSql(true);
+    modal.querySelector('#pe-copy-sql').onclick = () => { if (sqlOut.value) navigator.clipboard.writeText(sqlOut.value); };
+    modal.querySelector('#pe-close').onclick = () => { modal.style.display = 'none'; };
+
+    fetch('/api/world-db/sources').then(r => r.json()).then(data => {
+      const list = data.sources || [];
+      srcSel.innerHTML = list.length ? list.map(s => `<option value="${s.id}">${s.name} (${s.type})</option>`).join('') : '<option value="">No World DB sources</option>';
+      if (list.length) searchPools();
+      renderMembers();
+      drawRadar();
+    });
+  }
+
+  window.openTdbPoolEditor = openPoolEditor;
+  if (window.WppToolsNav && typeof window.WppToolsNav.register === 'function') {
+    window.WppToolsNav.register({ id: 'nav-tdb-pool-editor', path: '/pools-editor', label: _t('Editor de Pools (TDB)'), onOpen: openPoolEditor });
+  }
+})();

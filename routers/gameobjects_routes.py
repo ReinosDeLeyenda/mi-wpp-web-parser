@@ -3,6 +3,7 @@ from fastapi import APIRouter, Query
 from database import get_db
 from parser_engine import iter_packets_on_demand
 from parsers.versions import expansion_code
+from shutdown_monitor import is_shutdown_requested
 
 router = APIRouter()
 
@@ -380,6 +381,8 @@ def _run_bg_indexer(wanted_exps: set[str], max_per_exp: int = 200):
 
 @router.post("/api/gameobjects/index-bg")
 def start_bg_index(expansions: str = Query(""), max_per_exp: int = Query(150, le=5000)):
+    if is_shutdown_requested():
+        return {"ok": False, "stopped": True, "detail": "Shutdown requested"}
     wanted = {e.strip().upper() for e in (expansions or "").split(",") if e.strip()}
     with _BG_LOCK:
         if _BG_STATE["running"]:

@@ -49,7 +49,7 @@ POLICY = {
     },
     USER: {
         "GET": {
-            "/search", "/stats", "/tools", "/duplicates", "/junk", "/analyze", "/audit", "/import", "/programs", "/config", "/notifications", "/github", "/map", "/world-db", "/timeline", "/waypoints", "/api/versions", "/api/packet-raw-hex", "/api/ai-guessed-catalog",
+            "/search", "/stats", "/tools", "/duplicates", "/junk", "/analyze", "/audit", "/import", "/programs", "/config", "/notifications", "/github", "/map", "/world-db", "/pools-editor", "/timeline", "/waypoints", "/api/versions", "/api/packet-raw-hex", "/api/ai-guessed-catalog",
             "/api/export-opcode", "/api/opcode-suggestions", "/api/expansion-counts",
             "/api/patch-counts", "/api/search-files", "/api/packets", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gameobjects", "/api/gameobject-expansions", "/api/global-gameobjects", "/api/gameobjects/index-status", "/api/world-db/browse-sql", "/api/world-db/sources", "/api/world-db/compare-spawns", "/api/world-db/compare-waypoints", "/api/world-db/compare-gossips", "/api/world-db/import-status/{job_id}", "/api/indexed-captures", "/api/capture-gossip", "/api/capture-creature-timeline", "/api/wmo-room", "/api/wowee-worldmap-meta", "/api/wowee-worldmap-img", "/api/resolve-names", "/api/capture-summary", "/api/capture-waypoints", "/api/capture-gameobjects", "/api/gameobject-expansions", "/api/global-gameobjects", "/api/gameobjects/index-status", "/api/world-db/browse-sql", "/api/world-db/compare-spawns", "/api/world-db/compare-waypoints", "/api/world-db/compare-gossips", "/api/world-db/import-status/{job_id}", "/api/indexed-captures", "/api/capture-gossip", "/api/resolve-names", "/api/stats",
             "/api/export-unparsed", "/api/download/{file_id}", "/api/programs", "/api/programs/browse-local-folder",
@@ -222,3 +222,10 @@ PERMISSIONS.update({
     ("GET", "/api/world-db/pools/{pool_entry}"): ADMIN,
     ("POST", "/api/world-db/pools/generate-sql"): ADMIN,
 })
+
+DYNAMIC[:] = [
+    (method, compile_path(route)[0], level)
+    for (method, route), level in PERMISSIONS.items()
+    if "{" in route
+]
+
