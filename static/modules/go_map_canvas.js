@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
   const _t = (s) => (typeof window.t === 'function' ? window.t(s) : s);
 
   window.WppGoMapCanvas = {
@@ -122,7 +122,7 @@
         }
         cv.style.cursor = (best || hoverZone) ? 'pointer' : 'grab';
         hoverBar.textContent = best
-          ? ('[' + (best.expansion || state.exp) + '] [' + best.entry + '] ' + (best.name || 'GameObject') + ' | X:' + best.x + ' Y:' + best.y + ' Z:' + best.z + (hoverZone ? ' (' + hoverZone.area_name + ')' : ''))
+          ? ('[' + (best.expansion || state.exp) + '] [' + best.entry + '] ' + (best.name || 'GameObject') + ' | Map ' + (best.map_id ?? best.map ?? state.mapId ?? 0) + ' | X:' + best.x + ' Y:' + best.y + ' Z:' + best.z + (hoverZone ? ' (' + hoverZone.area_name + ')' : ''))
           : (hoverZone ? ('Zona: ' + hoverZone.area_name + ' - Haz clic para ampliar esta zona') : (lockedZone ? ('Zona: ' + lockedZone.area_name) : _t('Rueda: Zoom - Arrastrar: Mover - Clic en zona: Ampliar')));
         draw();
       };

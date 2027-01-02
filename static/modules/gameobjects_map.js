@@ -61,7 +61,7 @@
         <select id="go-subzone-sel" style="display:none;max-width:170px;background:#161b22;color:#58a6ff;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12px;"><option value="">${_t('Toda la zona')}</option></select>
         <input type="text" id="go-filter-inp" placeholder="${_t('Filtrar Entry o Nombre...')}" style="flex:1;min-width:160px;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12.5px;" />
         <select id="go-filter-mode" style="background:#161b22;color:#8b949e;border:1px solid #30363d;border-radius:6px;padding:5px 6px;font-size:12px;"><option value="any">${_t('Contiene')}</option><option value="starts">${_t('Empieza por')}</option></select>
-        <select id="go-limit-sel" title="Max GameObjects to load" style="background:#161b22;color:#3fb950;border:1px solid #30363d;border-radius:6px;padding:5px 6px;font-size:12px;"><option value="1000">1,000</option><option value="5000" selected>5,000</option><option value="10000">10,000</option><option value="15000">15,000</option><option value="20000">20,000</option><option value="25000">25,000</option><option value="50000">50,000</option><option value="250000">All</option></select>
+        <select id="go-limit-sel" title="Max GameObjects to load" style="background:#161b22;color:#3fb950;border:1px solid #30363d;border-radius:6px;padding:5px 6px;font-size:12px;"><option value="1000">1,000</option><option value="5000" selected>5,000</option><option value="10000">10,000</option><option value="15000">15,000</option><option value="20000">20,000</option><option value="25000">25,000</option><option value="50000">50,000</option><option value="100000">All</option></select>
         <button type="button" id="go-reset-view" class="secondary" style="padding:5px 10px;font-size:12px;">${_t('Centrar Mapa')}</button>
         <button type="button" id="go-copy-sql" class="secondary" style="padding:5px 10px;font-size:12px;border-color:#58a6ff;color:#58a6ff;">Copy SQL</button>
       </div>
@@ -109,10 +109,13 @@
     modal.querySelector('#go-exp-all').onclick = (e) => { e.preventDefault(); expList.querySelectorAll('input').forEach(cb => { cb.checked = true; selectedExps.add(cb.value); }); updateExpLabel(); if (mode === 'global') loadData(selMap); };
     modal.querySelector('#go-exp-none').onclick = (e) => { e.preventDefault(); expList.querySelectorAll('input').forEach(cb => { cb.checked = false; }); selectedExps.clear(); updateExpLabel(); if (mode === 'global') loadData(selMap); };
 
+    let lastMatchedTotal = 0;
+    let lastBaseCount = 0;
+    let lastOverlay530Count = 0;
     function applyFilter() {
       const q = (inpFilter.value || '').trim().toLowerCase(), starts = selMode.value === 'starts' || q.startsWith('^'), term = q.replace(/^\^/, '');
       filtered = allGOs.filter(g => g.map_id === selMap && (!term || (starts ? (String(g.entry).startsWith(term) || (g.name || '').toLowerCase().startsWith(term)) : (String(g.entry).includes(term) || (g.name || '').toLowerCase().includes(term)))));
-      badgeEl.textContent = _t('(' + filtered.length + ' GameObjects en Map ' + selMap + ')');
+      const _extraTxt = lastOverlay530Count > 0 ? ` + ${lastOverlay530Count} de 530` : ''; const _totTxt = lastMatchedTotal > 0 ? ` / ${lastMatchedTotal} en BD` : ''; badgeEl.textContent = `(${filtered.length} cargados${_extraTxt}${_totTxt} en Map ${selMap})`;
       listEl.innerHTML = filtered.slice(0, 600).map(g => {
         const col = EXP_COLORS[g.expansion] || '#e3b341', isSel = g.guid === selectedGuid;
         const srcTag = mode === 'global' ? `[${g.expansion || 'V3'}] Sniff #${g.file_id} \u00B7 ` : '';
@@ -123,7 +126,14 @@
         row.onmouseenter = () => { mapCanvas.setState({ hoverGuid: row.dataset.guid }); };
         row.ondblclick = () => { const gObj = filtered.find(x => x.guid === row.dataset.guid); mapCanvas.focusPoint(gObj); };
       });
-      mapCanvas.setState({ selMap, exp, allGOs, filtered, selectedGuid });
+      const _drawGOs = filtered.map(g => {
+        if (Number(g.map_id) === 530 && Number(selMap) === 0 && typeof window.WPP_PROJECT_530 === 'function') {
+          const pr = window.WPP_PROJECT_530(g);
+          if (pr && pr.effMap === 0) return { ...g, x: pr.vx, y: pr.vy, _overlay530: true };
+        }
+        return g;
+      });
+      mapCanvas.setState({ selMap, exp, allGOs, filtered: _drawGOs, selectedGuid });
     }
 
     function triggerBgIndex() {
@@ -140,22 +150,97 @@
       }).catch(() => {});
     }
 
+    const goCacheByKey = new Map();
+    let loadGen = 0;
+
+    async function fetchGlobalBatch(expsParam, limitVal, preferredMap, offsetVal = 0) {
+      const safeLimit = Math.min(Math.max(Number(limitVal) || 5000, 1), 100000);
+      const qs = '/api/global-gameobjects?expansions=' + encodeURIComponent(expsParam)
+        + '&limit=' + encodeURIComponent(safeLimit)
+        + (offsetVal ? '&offset=' + encodeURIComponent(offsetVal) : '')
+        + (preferredMap !== undefined ? '&map_id=' + encodeURIComponent(preferredMap) : '');
+      const r = await fetch(qs);
+      if (!r.ok) return null;
+      return r.json().catch(() => null);
+    }
+
     async function loadData(preferredMap) {
       listEl.innerHTML = `<span class="wpp-spinner"></span>${_t('Consultando GameObjects...')}`;
       let res = null;
+      const myGen = ++loadGen;
       if (mode === 'global') {
         const expsParam = Array.from(selectedExps).join(',');
         if (!expsParam) { allGOs = []; maps = []; selMap = 0; mapSel.innerHTML = `<option value="0">${_t('Sin expansiones seleccionadas')}</option>`; applyFilter(); return; }
-        res = await fetch('/api/global-gameobjects?expansions=' + encodeURIComponent(expsParam) + '&limit=' + encodeURIComponent(limitSel.value) + (preferredMap !== undefined ? '&map_id=' + encodeURIComponent(preferredMap) : '')).then(r => r.json()).catch(() => null);
+        const cacheKey = `${expsParam}::${preferredMap ?? ''}`;
+        const cached = goCacheByKey.get(cacheKey);
+        const requestedLimit = Math.min(Number(limitSel.value) || 20000, 100000);
+        if (cached && Array.isArray(cached.gameobjects) && cached.gameobjects.length) {
+          res = { ...cached, gameobjects: cached.gameobjects.slice(0, requestedLimit) };
+          allGOs = res.gameobjects;
+          maps = res.maps || maps;
+          exp = res.expansion || exp;
+          selMap = (preferredMap !== undefined && maps.includes(Number(preferredMap))) ? Number(preferredMap) : (res.active_map !== undefined ? res.active_map : (maps[0] || 0));
+          mapSel.innerHTML = maps.map(m => `<option value="${m}"${m === selMap ? ' selected' : ''}>Map ${m}${MAP_NAMES[m] ? ' - ' + MAP_NAMES[m] : ''}</option>`).join('') || `<option value="0">${_t('Sin mapas')}</option>`;
+          applyFilter();
+          hoverBar.textContent = `Mostrando ${allGOs.length} en cache ? actualizando...`;
+        }
+        const fresh = await fetchGlobalBatch(expsParam, requestedLimit, preferredMap, 0);
+        if (myGen !== loadGen) return;
+        if ((!fresh || !(fresh.gameobjects || []).length) && requestedLimit > 50000) {
+          const fallback = await fetchGlobalBatch(expsParam, Math.min(requestedLimit, 100000), preferredMap, 0);
+          if (myGen !== loadGen) return;
+          res = fallback || fresh;
+        } else {
+          res = fresh;
+        }
         triggerBgIndex();
       } else {
         res = await fetch('/api/capture-gameobjects?file_id=' + encodeURIComponent(capSel.value)).then(r => r.json()).catch(() => null);
       }
-      if (!res) { listEl.innerHTML = _t('Error cargando datos.'); return; }
-      allGOs = res.gameobjects || []; maps = res.maps || [];
+      if (myGen !== loadGen) return;
+      if (!res) {
+        if (allGOs.length) { hoverBar.textContent = 'Error refrescando; manteniendo cache.'; return; }
+        listEl.innerHTML = _t('Error cargando datos.');
+        return;
+      }
+      const nextGOs = res.gameobjects || [];
+      let mergedGOs = nextGOs;
+      let baseCount = nextGOs.length;
+      let overlay530Count = 0;
+      if (mode === 'global') {
+        const expsParam = Array.from(selectedExps).join(',');
+        const cacheKey = `${expsParam}::${preferredMap ?? ''}`;
+        const prev = goCacheByKey.get(cacheKey);
+        if (nextGOs.length || !prev || !prev.gameobjects?.length) {
+          goCacheByKey.set(cacheKey, res);
+          mergedGOs = nextGOs;
+          baseCount = nextGOs.length;
+        } else {
+          mergedGOs = prev.gameobjects;
+          baseCount = mergedGOs.length;
+          res = prev;
+        }
+      }
+      maps = res.maps || [];
       const _selArr = Array.from(selectedExps);
       exp = res.expansion || (_selArr.length ? _selArr[_selArr.length - 1] : 'V3');
       selMap = (preferredMap !== undefined && maps.includes(Number(preferredMap))) ? Number(preferredMap) : (res.active_map !== undefined ? res.active_map : (maps[0] || 0));
+      if (mode === 'global' && Number(selMap) === 0) {
+        const expsParam = Array.from(selectedExps).join(',');
+        const r530 = await fetchGlobalBatch(expsParam, 50000, 530, 0).catch(() => null);
+        if (myGen !== loadGen) return;
+        const extra530 = (r530 && Array.isArray(r530.gameobjects)) ? r530.gameobjects : [];
+        if (extra530.length) {
+          const seen = new Set(mergedGOs.map(g => g.guid));
+          const unique530 = extra530.filter(g => !seen.has(g.guid));
+          overlay530Count = unique530.length;
+          mergedGOs = mergedGOs.concat(unique530);
+        }
+      }
+      allGOs = mergedGOs;
+      lastBaseCount = baseCount;
+      lastOverlay530Count = overlay530Count;
+      lastMatchedTotal = Number(res.matched_total || 0);
       mapSel.innerHTML = maps.map(m => `<option value="${m}"${m === selMap ? ' selected' : ''}>Map ${m}${MAP_NAMES[m] ? ' - ' + MAP_NAMES[m] : ''}</option>`).join('') || `<option value="0">${_t('Sin mapas')}</option>`;
       mapCanvas.resetView(); applyFilter();
     }

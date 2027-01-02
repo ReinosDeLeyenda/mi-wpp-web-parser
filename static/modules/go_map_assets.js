@@ -44,3 +44,19 @@
 
   window.WppGoMapAssets = { MAP_NAMES, EXP_COLORS, ensureMeta, getMapImg };
 })();
+
+
+window.WPP_PROJECT_530 = window.WPP_PROJECT_530 || function projectMap530(go) {
+  if (!go) return null;
+  const m = Number(go.map_id ?? go.map ?? 0);
+  const x = Number(go.x || 0);
+  const y = Number(go.y || 0);
+  if (m !== 530) return { effMap: m, vx: x, vy: y };
+  if (y < -10000) {
+    return { effMap: 1, vx: x * 0.85 + 9800, vy: y * 0.85 + 13800 };
+  }
+  if (x > 5500 && y < -4500) {
+    return { effMap: 0, vx: x * 0.65 + 1200, vy: y * 0.85 + 1380 };
+  }
+  return { effMap: 530, vx: x, vy: y };
+};

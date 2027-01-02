@@ -255,7 +255,8 @@ def get_global_gameobjects(
     expansions: str = Query(...),
     map_id: int | None = Query(None),
     max_files_per_exp: int = Query(8, le=100),
-    limit: int = Query(5000, le=15000),
+    limit: int = Query(5000, ge=1, le=100000),
+    offset: int = Query(0, ge=0),
 ):
     wanted = {e.strip().upper() for e in (expansions or "").split(",") if e.strip()}
     if not wanted:
@@ -294,11 +295,15 @@ def get_global_gameobjects(
         maps = [int(r["map_id"]) for r in map_rows]
         active_map = int(map_id) if (map_id is not None and int(map_id) in maps) else (maps[0] if maps else 0)
         rows = conn.execute(
-            f"SELECT MIN(guid) AS guid, entry, MAX(name) AS name, expansion, MAX(file_id) AS file_id, MAX(pkt) AS pkt, map_id, ROUND(x, 3) AS x, ROUND(y, 3) AS y, ROUND(z, 3) AS z, ROUND(o, 4) AS o, MAX(display_id) AS display_id FROM gameobject_spawns_cache WHERE expansion IN ({ph}) AND map_id = ? GROUP BY entry, expansion, ROUND(x, 1), ROUND(y, 1) ORDER BY entry ASC LIMIT ?",
-            [*list(wanted), active_map, int(limit)],
+            f"SELECT MIN(guid) AS guid, entry, MAX(name) AS name, expansion, MAX(file_id) AS file_id, MAX(pkt) AS pkt, map_id, ROUND(x, 3) AS x, ROUND(y, 3) AS y, ROUND(z, 3) AS z, ROUND(o, 4) AS o, MAX(display_id) AS display_id FROM gameobject_spawns_cache WHERE expansion IN ({ph}) AND map_id = ? GROUP BY entry, expansion, ROUND(x, 1), ROUND(y, 1) ORDER BY entry ASC LIMIT ? OFFSET ?",
+            [*list(wanted), active_map, int(limit), int(offset)],
         ).fetchall()
         gos = [dict(r) for r in rows]
-        return {"expansions": sorted(wanted), "maps": maps, "active_map": active_map, "total": len(gos), "gameobjects": gos}
+        matched_total = conn.execute(
+            f"SELECT COUNT(*) AS c FROM (SELECT 1 FROM gameobject_spawns_cache WHERE expansion IN ({ph}) AND map_id = ? GROUP BY entry, expansion, ROUND(x, 1), ROUND(y, 1))",
+            [*list(wanted), active_map],
+        ).fetchone()["c"]
+        return {"expansions": sorted(wanted), "maps": maps, "active_map": active_map, "total": len(gos), "matched_total": int(matched_total), "gameobjects": gos}
     finally:
         if conn:
             conn.close()
