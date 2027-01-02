@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
   const _t = (s) => (typeof window.t === 'function' ? window.t(s) : s);
 
   function getActiveFileId() {
@@ -114,7 +114,7 @@
     let lastOverlay530Count = 0;
     function applyFilter() {
       const q = (inpFilter.value || '').trim().toLowerCase(), starts = selMode.value === 'starts' || q.startsWith('^'), term = q.replace(/^\^/, '');
-      filtered = allGOs.filter(g => g.map_id === selMap && (!term || (starts ? (String(g.entry).startsWith(term) || (g.name || '').toLowerCase().startsWith(term)) : (String(g.entry).includes(term) || (g.name || '').toLowerCase().includes(term)))));
+      const _in530Box = g => Number(g.x) > 4000 && Number(g.x) < 11000 && Number(g.y) > -9000 && Number(g.y) < -1000; filtered = allGOs.filter(g => (Number(g.map_id) === Number(selMap) || (Number(selMap) === 0 && Number(g.map_id) === 530 && _in530Box(g))) && (!term || (starts ? (String(g.entry).startsWith(term) || (g.name || '').toLowerCase().startsWith(term)) : (String(g.entry).includes(term) || (g.name || '').toLowerCase().includes(term)))));
       const _extraTxt = lastOverlay530Count > 0 ? ` + ${lastOverlay530Count} de 530` : ''; const _totTxt = lastMatchedTotal > 0 ? ` / ${lastMatchedTotal} en BD` : ''; badgeEl.textContent = `(${filtered.length} cargados${_extraTxt}${_totTxt} en Map ${selMap})`;
       listEl.innerHTML = filtered.slice(0, 600).map(g => {
         const col = EXP_COLORS[g.expansion] || '#e3b341', isSel = g.guid === selectedGuid;
