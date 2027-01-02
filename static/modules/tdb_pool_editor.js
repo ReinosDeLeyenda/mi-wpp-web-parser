@@ -134,7 +134,7 @@
         const item = document.createElement('button');
         item.type = 'button';
         item.style.cssText = 'text-align:left;background:transparent;border:0;color:#c9d1d9;font-size:11px;padding:3px 4px;border-radius:4px;cursor:pointer;display:flex;justify-content:space-between;gap:6px;';
-        const label = `${m.kind || 'member'} ${m.guid ?? ''}${m.name ? ' ? ' + m.name : ''}`;
+        const label = `${m.kind || 'member'} ${m.guid ?? ''}${m.name ? ' - ' + m.name : ''}`;
         item.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${label}</span><span style="color:#8b949e;flex-shrink:0;">${m.chance ?? 0}%</span>`;
         item.onclick = (ev) => {
           ev.stopPropagation();
@@ -171,14 +171,14 @@
 
         const title = document.createElement('span');
         title.id = 'pe-popup-title';
-        title.textContent = '?? Pool Editor (arrastra para mover)';
+        title.textContent = 'Pool Editor (arrastra para mover)';
         title.style.cssText = 'font-size:12px;color:#8b949e;font-weight:600;';
 
         const closeBtn = document.createElement('button');
         closeBtn.id = 'pe-popup-close';
         closeBtn.type = 'button';
         closeBtn.className = 'secondary';
-        closeBtn.textContent = '? Close Panel';
+        closeBtn.textContent = 'Close Panel';
         closeBtn.style.cssText = 'padding:2px 8px;font-size:11.5px;cursor:pointer;';
         closeBtn.onclick = (ev) => {
           ev.stopPropagation();
@@ -187,7 +187,7 @@
           centerEl.style.display = 'none';
           const gridEl = modal.querySelector('#pe-main-grid');
           if (gridEl) gridEl.style.gridTemplateColumns = '240px minmax(640px, 1fr)';
-          if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
+          if (typeof scheduleRadarRedraw === 'function') scheduleRadarRedraw(); else if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
       if (typeof searchPools === 'function') searchPools();
         };
 
@@ -256,7 +256,7 @@
         centerEl.dataset.popupOpen = '0';
         centerEl.style.display = 'none';
         if (gridEl) gridEl.style.gridTemplateColumns = '240px minmax(640px, 1fr)';
-        if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
+        if (typeof scheduleRadarRedraw === 'function') scheduleRadarRedraw(); else if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
         return;
       }
 
@@ -290,10 +290,10 @@
 
       ensurePopupDraggable(centerEl);
       const titleEl = centerEl.querySelector('#pe-popup-title');
-      if (titleEl) titleEl.textContent = `?? Pool #${poolEntry} (arrastra para mover)`;
+      if (titleEl) titleEl.textContent = `Pool #${poolEntry} (arrastra para mover)`;
 
       if (gridEl) gridEl.style.gridTemplateColumns = '240px minmax(640px, 1fr)';
-      if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
+      if (typeof scheduleRadarRedraw === 'function') scheduleRadarRedraw(); else if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
     }
 
 
@@ -304,16 +304,16 @@
       mapSelect.dataset.ready = '1';
 
       const baseMaps = [
-        [0, '0 ? Eastern Kingdoms'],
-        [1, '1 ? Kalimdor'],
-        [530, '530 ? Outland'],
-        [571, '571 ? Northrend'],
-        [30, '30 ? Alterac Valley'],
-        [489, '489 ? Warsong Gulch'],
-        [529, '529 ? Arathi Basin'],
-        [566, '566 ? Eye of the Storm'],
-        [607, '607 ? Strand of the Ancients'],
-        [628, '628 ? Isle of Conquest'],
+        [0, '0 - Eastern Kingdoms'],
+        [1, '1 - Kalimdor'],
+        [530, '530 - Outland'],
+        [571, '571 - Northrend'],
+        [30, '30 - Alterac Valley'],
+        [489, '489 - Warsong Gulch'],
+        [529, '529 - Arathi Basin'],
+        [566, '566 - Eye of the Storm'],
+        [607, '607 - Strand of the Ancients'],
+        [628, '628 - Isle of Conquest'],
       ];
 
       const mapIds = new Map(baseMaps);
@@ -322,7 +322,7 @@
           const id = Number(k);
           if (!Number.isNaN(id) && !mapIds.has(id)) {
             const label = window.WPP_MAP_PROJECTION[k]?.name || `Map ${id}`;
-            mapIds.set(id, `${id} ? ${label}`);
+            mapIds.set(id, `${id} - ${label}`);
           }
         });
       }
@@ -332,7 +332,7 @@
         if (cur !== '' && !Array.from(mapSelect.options).some(o => o.value === cur)) {
           const opt = document.createElement('option');
           opt.value = cur;
-          opt.textContent = `${cur} ? Custom`;
+          opt.textContent = `${cur} - Custom`;
           mapSelect.appendChild(opt);
         }
         mapSelect.value = cur || '0';
@@ -351,17 +351,39 @@
         }
         mapInput.value = mapSelect.value;
         if (typeof searchPools === 'function') searchPools();
-        if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
+        if (typeof scheduleRadarRedraw === 'function') scheduleRadarRedraw(); else if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
       };
 
       mapInput.addEventListener('change', () => {
         syncSelectFromInput();
-        if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
+        if (typeof scheduleRadarRedraw === 'function') scheduleRadarRedraw(); else if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
       });
     }
 
     
     function syncMapSelect() { if (typeof window.__peSyncMapSelect === 'function') window.__peSyncMapSelect(); }
+    let radarResizeTimer = null;
+    function scheduleRadarRedraw() {
+      if (typeof drawRadar !== 'function') return;
+      requestAnimationFrame(() => {
+        try { drawRadar(); } catch (_) {}
+      });
+      clearTimeout(radarResizeTimer);
+      radarResizeTimer = setTimeout(() => {
+        try { drawRadar(); } catch (_) {}
+      }, 180);
+    }
+    // === RADAR_RESIZE_OBSERVER ===
+    if (typeof ResizeObserver !== 'undefined') {
+      const radarHost = (typeof canvas !== 'undefined' && canvas && canvas.parentElement) ? canvas.parentElement : null;
+      if (radarHost) {
+        const ro = new ResizeObserver(() => scheduleRadarRedraw());
+        ro.observe(radarHost);
+        if (radarHost.parentElement) ro.observe(radarHost.parentElement);
+      }
+    }
+    window.addEventListener('resize', scheduleRadarRedraw);
+
     function drawRadar() {
       if (typeof initMapSelector === 'function') initMapSelector();
       const w = canvas.width = canvas.clientWidth || 400;
@@ -619,7 +641,7 @@
       if (!r.ok) {
         let detail = "";
         try { const j = await r.json(); detail = j.detail || ""; } catch {}
-        membersWrap.innerHTML = `<div style="padding:12px;color:#f85149;">Error ${r.status} cargando pool #${poolEntry}${detail ? `: ${detail}` : ""}</div>`;
+        membersWrap.innerHTML = `<div style="padding:12px;color:#f85149;">Error ${r.status} cargando pool #${poolEntry}${detail - `: ${detail}` : ""}</div>`;
         return;
       }
       const res = await r.json();
