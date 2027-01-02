@@ -54,3 +54,5 @@ state/world_refs/
 data/worldmap_cache/
 state/worldmap_cache/
 world_sources.json
+
+*.bak_*
