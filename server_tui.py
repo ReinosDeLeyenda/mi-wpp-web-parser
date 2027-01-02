@@ -170,7 +170,7 @@ def _render_loop(server: uvicorn.Server, lan_ip: str):
                     f"  Local: http://127.0.0.1:8000   |   LAN: http://{lan_ip}:8000",
                     "\033[96m================================================================================\033[0m",
                     f"  ESTADO ACTUAL : {state_badge}",
-                    f"  HILOS WPP     : {active_workers} / {max_workers} activos",
+                    f"  HILOS WPP     : {active_workers} / {max_workers} activos   |   PETICIONES PENDIENTES: {http_cnt}",
                     f"  ESPACIO TEMP  : {temp_str}",
                     f"  ACTIVIDAD WEB : {http_cnt} peticion(es) activa(s) | Ultima: {last_http}",
                     "--------------------------------------------------------------------------------",
