@@ -17,7 +17,7 @@ SCHEMA_PROFILES = {
     "cmangos": {"label": "CMaNGOS", "go_table": "gameobject", "go_tpl": "gameobject_template", "cr_table": "creature", "cr_tpl": "creature_template", "wp_table": "creature_movement", "wp_id_col": "id", "wp_pt_col": "point", "gossip_opt": "gossip_menu_option", "gossip_id_col": "menu_id", "gossip_opt_idx": "id", "gossip_text_col": "option_text"},
 }
 
-TARGET_TABLES = {"gameobject", "gameobject_template", "creature", "creature_template", "waypoint_data", "waypoints", "creature_movement", "gossip_menu", "gossip_menu_option", "pool_template", "pool_creature", "pool_gameobject", "pool_pool"}
+TARGET_TABLES = {"gameobject", "gameobject_template", "creature", "creature_template", "waypoint_data", "waypoints", "creature_movement", "gossip_menu", "gossip_menu_option", "pool_template", "pool_creature", "pool_gameobject", "pool_pool", "quest_pool_members", "quest_pool_template", "game_event_pool", "pool_members"}
 
 def load_sources() -> list[dict]:
     REFS_DIR.mkdir(parents=True, exist_ok=True)
@@ -147,9 +147,9 @@ def import_sql_to_sqlite(sql_file: str, out_sqlite: Path, progress_cb=None) -> d
         ph = ",".join("?" * n_cols)
         if cols_t and len(cols_t) == n_cols:
             col_list = ",".join(f'"{c}"' for c in cols_t)
-            sql_ins = f'INSERT INTO "{tname}" ({col_list}) VALUES ({ph})'
+            sql_ins = f'INSERT OR IGNORE INTO "{tname}" ({col_list}) VALUES ({ph})'
         else:
-            sql_ins = f'INSERT INTO "{tname}" VALUES ({ph})'
+            sql_ins = f'INSERT OR IGNORE INTO "{tname}" VALUES ({ph})'
         conn.executemany(sql_ins, rows)
         rows.clear()
 
@@ -221,6 +221,15 @@ def import_sql_to_sqlite(sql_file: str, out_sqlite: Path, progress_cb=None) -> d
     if "gossip_menu_option" in created_tables:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_ref_gossip ON gossip_menu_option (MenuID)")
 
+    if "pool_gameobject" in created_tables:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_go_entry ON pool_gameobject (pool_entry)")
+    if "pool_creature" in created_tables:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_cr_entry ON pool_creature (pool_entry)")
+    if "pool_members" in created_tables:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_members_pool ON pool_members (poolSpawnId)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_members_type_spawn ON pool_members (type, spawnId)")
+    if "pool_pool" in created_tables:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_pp_mother ON pool_pool (mother_pool)")
     conn.commit()
     conn.close()
     return counts

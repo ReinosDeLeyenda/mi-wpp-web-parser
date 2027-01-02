@@ -41,6 +41,21 @@ def _ensure_sqlite_pool_tables(src: dict):
     finally:
         conn.close()
 
+
+def _has_pool_members_data(src: dict) -> bool:
+    if src.get("type") == "mysql" or not src.get("sqlite_path"):
+        return False
+    conn = sqlite3.connect(src["sqlite_path"])
+    try:
+        tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pool_members'"
+        ).fetchone()
+        if not tbl:
+            return False
+        return conn.execute("SELECT 1 FROM pool_members LIMIT 1").fetchone() is not None
+    finally:
+        conn.close()
+
 def _sql_esc(val: str) -> str:
     return str(val or "").replace("\\", "\\\\").replace("'", "''")
 
@@ -50,16 +65,26 @@ def api_search_pools(source_id: str = Query(...), q: str = Query(""), limit: int
     q_clean = q.strip()
     if q_clean.isdigit():
         num = int(q_clean)
-        sql = """
-            SELECT DISTINCT pt.entry AS pool_entry, pt.max_limit, COALESCE(pt.description, '') AS description
-            FROM pool_template pt
-            LEFT JOIN pool_creature pc ON pc.pool_entry = pt.entry
-            LEFT JOIN pool_gameobject pg ON pg.pool_entry = pt.entry
-            LEFT JOIN pool_pool pp ON pp.mother_pool = pt.entry OR pp.pool_id = pt.entry
-            WHERE pt.entry = ? OR pc.guid = ? OR pg.guid = ? OR pp.pool_id = ?
-            ORDER BY pt.entry ASC LIMIT ?
-        """
-        rows = _query_rows(src, sql, (num, num, num, num, int(limit)))
+        if _has_pool_members_data(src):
+            sql = """
+                SELECT DISTINCT pt.entry AS pool_entry, pt.max_limit, COALESCE(pt.description, '') AS description
+                FROM pool_template pt
+                LEFT JOIN pool_members pm ON pm.poolSpawnId = pt.entry
+                WHERE pt.entry = ? OR pm.spawnId = ? OR pm.poolSpawnId = ?
+                ORDER BY pt.entry ASC LIMIT ?
+            """
+            rows = _query_rows(src, sql, (num, num, num, int(limit)))
+        else:
+            sql = """
+                SELECT DISTINCT pt.entry AS pool_entry, pt.max_limit, COALESCE(pt.description, '') AS description
+                FROM pool_template pt
+                LEFT JOIN pool_creature pc ON pc.pool_entry = pt.entry
+                LEFT JOIN pool_gameobject pg ON pg.pool_entry = pt.entry
+                LEFT JOIN pool_pool pp ON pp.mother_pool = pt.entry OR pp.pool_id = pt.entry
+                WHERE pt.entry = ? OR pc.guid = ? OR pg.guid = ? OR pp.pool_id = ?
+                ORDER BY pt.entry ASC LIMIT ?
+            """
+            rows = _query_rows(src, sql, (num, num, num, num, int(limit)))
     elif q_clean:
         like = f"%{q_clean}%"
         sql = "SELECT entry AS pool_entry, max_limit, COALESCE(description, '') AS description FROM pool_template WHERE description LIKE ? ORDER BY entry ASC LIMIT ?"
@@ -128,33 +153,62 @@ def api_get_pool_detail(pool_entry: int, source_id: str = Query(...)):
     if not tpl_rows:
         raise HTTPException(404, f"Pool {pool_entry} not found.")
 
-    creatures = _query_rows(src, f"""
-        SELECT 'creature' AS kind, pc.guid AS guid, pc.chance AS chance, COALESCE(pc.description, '') AS description,
-               c.id AS entry, COALESCE(ct.name, '') AS name, c.map AS map_id,
-               ROUND(c.position_x, 3) AS x, ROUND(c.position_y, 3) AS y, ROUND(c.position_z, 3) AS z
-        FROM pool_creature pc
-        LEFT JOIN {cr_tbl} c ON c.guid = pc.guid
-        LEFT JOIN {cr_tpl} ct ON ct.entry = c.id
-        WHERE pc.pool_entry = ? ORDER BY pc.guid ASC
-    """, (int(pool_entry),))
+    if _has_pool_members_data(src):
+        creatures = _query_rows(src, f"""
+            SELECT 'creature' AS kind, pm.spawnId AS guid, pm.chance AS chance, COALESCE(pm.description, '') AS description,
+                   c.id AS entry, COALESCE(ct.name, '') AS name, c.map AS map_id,
+                   ROUND(c.position_x, 3) AS x, ROUND(c.position_y, 3) AS y, ROUND(c.position_z, 3) AS z
+            FROM pool_members pm
+            LEFT JOIN {cr_tbl} c ON c.guid = pm.spawnId
+            LEFT JOIN {cr_tpl} ct ON ct.entry = c.id
+            WHERE pm.poolSpawnId = ? AND pm.type = 0 ORDER BY pm.spawnId ASC
+        """, (int(pool_entry),))
 
-    gameobjects = _query_rows(src, f"""
-        SELECT 'gameobject' AS kind, pg.guid AS guid, pg.chance AS chance, COALESCE(pg.description, '') AS description,
-               g.id AS entry, COALESCE(gt.name, '') AS name, g.map AS map_id,
-               ROUND(g.position_x, 3) AS x, ROUND(g.position_y, 3) AS y, ROUND(g.position_z, 3) AS z
-        FROM pool_gameobject pg
-        LEFT JOIN {go_tbl} g ON g.guid = pg.guid
-        LEFT JOIN {go_tpl} gt ON gt.entry = g.id
-        WHERE pg.pool_entry = ? ORDER BY pg.guid ASC
-    """, (int(pool_entry),))
+        gameobjects = _query_rows(src, f"""
+            SELECT 'gameobject' AS kind, pm.spawnId AS guid, pm.chance AS chance, COALESCE(pm.description, '') AS description,
+                   g.id AS entry, COALESCE(gt.name, '') AS name, g.map AS map_id,
+                   ROUND(g.position_x, 3) AS x, ROUND(g.position_y, 3) AS y, ROUND(g.position_z, 3) AS z
+            FROM pool_members pm
+            LEFT JOIN {go_tbl} g ON g.guid = pm.spawnId
+            LEFT JOIN {go_tpl} gt ON gt.entry = g.id
+            WHERE pm.poolSpawnId = ? AND pm.type = 1 ORDER BY pm.spawnId ASC
+        """, (int(pool_entry),))
 
-    subpools = _query_rows(src, """
-        SELECT 'pool' AS kind, pp.pool_id AS guid, pp.chance AS chance, COALESCE(pp.description, '') AS description,
-               pp.pool_id AS entry, COALESCE(pt.description, '') AS name, NULL AS map_id, NULL AS x, NULL AS y, NULL AS z
-        FROM pool_pool pp
-        LEFT JOIN pool_template pt ON pt.entry = pp.pool_id
-        WHERE pp.mother_pool = ? ORDER BY pp.pool_id ASC
-    """, (int(pool_entry),))
+        subpools = _query_rows(src, """
+            SELECT 'pool' AS kind, pm.spawnId AS guid, pm.chance AS chance, COALESCE(pm.description, '') AS description,
+                   pm.spawnId AS entry, COALESCE(pt.description, '') AS name, NULL AS map_id, NULL AS x, NULL AS y, NULL AS z
+            FROM pool_members pm
+            LEFT JOIN pool_template pt ON pt.entry = pm.spawnId
+            WHERE pm.poolSpawnId = ? AND pm.type = 2 ORDER BY pm.spawnId ASC
+        """, (int(pool_entry),))
+    else:
+        creatures = _query_rows(src, f"""
+            SELECT 'creature' AS kind, pc.guid AS guid, pc.chance AS chance, COALESCE(pc.description, '') AS description,
+                   c.id AS entry, COALESCE(ct.name, '') AS name, c.map AS map_id,
+                   ROUND(c.position_x, 3) AS x, ROUND(c.position_y, 3) AS y, ROUND(c.position_z, 3) AS z
+            FROM pool_creature pc
+            LEFT JOIN {cr_tbl} c ON c.guid = pc.guid
+            LEFT JOIN {cr_tpl} ct ON ct.entry = c.id
+            WHERE pc.pool_entry = ? ORDER BY pc.guid ASC
+        """, (int(pool_entry),))
+
+        gameobjects = _query_rows(src, f"""
+            SELECT 'gameobject' AS kind, pg.guid AS guid, pg.chance AS chance, COALESCE(pg.description, '') AS description,
+                   g.id AS entry, COALESCE(gt.name, '') AS name, g.map AS map_id,
+                   ROUND(g.position_x, 3) AS x, ROUND(g.position_y, 3) AS y, ROUND(g.position_z, 3) AS z
+            FROM pool_gameobject pg
+            LEFT JOIN {go_tbl} g ON g.guid = pg.guid
+            LEFT JOIN {go_tpl} gt ON gt.entry = g.id
+            WHERE pg.pool_entry = ? ORDER BY pg.guid ASC
+        """, (int(pool_entry),))
+
+        subpools = _query_rows(src, """
+            SELECT 'pool' AS kind, pp.pool_id AS guid, pp.chance AS chance, COALESCE(pp.description, '') AS description,
+                   pp.pool_id AS entry, COALESCE(pt.description, '') AS name, NULL AS map_id, NULL AS x, NULL AS y, NULL AS z
+            FROM pool_pool pp
+            LEFT JOIN pool_template pt ON pt.entry = pp.pool_id
+            WHERE pp.mother_pool = ? ORDER BY pp.pool_id ASC
+        """, (int(pool_entry),))
 
     return {"template": tpl_rows[0], "members": creatures + gameobjects + subpools}
 
@@ -174,29 +228,47 @@ def api_generate_or_apply_pool_sql(req: PoolSaveReq):
         f"DELETE FROM `pool_template` WHERE `entry` = {pe};",
         f"INSERT INTO `pool_template` (`entry`, `max_limit`, `description`) VALUES ({pe}, {ml}, '{desc}');",
     ]
-    if cr_m:
-        g_list = ", ".join(str(int(m.guid)) for m in cr_m)
-        stmts.append(f"DELETE FROM `pool_creature` WHERE `pool_entry` = {pe} OR `guid` IN ({g_list});")
-        vals = ",\n".join(f"({int(m.guid)}, {pe}, {float(m.chance):g}, '{_sql_esc(m.description)}')" for m in cr_m)
-        stmts.append(f"INSERT INTO `pool_creature` (`guid`, `pool_entry`, `chance`, `description`) VALUES\n{vals};")
+    if _has_pool_members_data(src):
+        all_members = (
+            [(0, m) for m in cr_m]
+            + [(1, m) for m in go_m]
+            + [(2, m) for m in pp_m]
+        )
+        stmts.append(f"DELETE FROM `pool_members` WHERE `poolSpawnId` = {pe};")
+        if all_members:
+            conds = " OR ".join(f"(`type` = {t} AND `spawnId` = {int(m.guid)})" for t, m in all_members)
+            stmts.append(f"DELETE FROM `pool_members` WHERE {conds};")
+            vals = ",\n".join(
+                f"({t}, {int(m.guid)}, {pe}, {float(m.chance):g}, '{_sql_esc(m.description)}')"
+                for t, m in all_members
+            )
+            stmts.append(
+                f"INSERT INTO `pool_members` (`type`, `spawnId`, `poolSpawnId`, `chance`, `description`) VALUES\n{vals};"
+            )
     else:
-        stmts.append(f"DELETE FROM `pool_creature` WHERE `pool_entry` = {pe};")
+        if cr_m:
+            g_list = ", ".join(str(int(m.guid)) for m in cr_m)
+            stmts.append(f"DELETE FROM `pool_creature` WHERE `pool_entry` = {pe} OR `guid` IN ({g_list});")
+            vals = ",\n".join(f"({int(m.guid)}, {pe}, {float(m.chance):g}, '{_sql_esc(m.description)}')" for m in cr_m)
+            stmts.append(f"INSERT INTO `pool_creature` (`guid`, `pool_entry`, `chance`, `description`) VALUES\n{vals};")
+        else:
+            stmts.append(f"DELETE FROM `pool_creature` WHERE `pool_entry` = {pe};")
 
-    if go_m:
-        g_list = ", ".join(str(int(m.guid)) for m in go_m)
-        stmts.append(f"DELETE FROM `pool_gameobject` WHERE `pool_entry` = {pe} OR `guid` IN ({g_list});")
-        vals = ",\n".join(f"({int(m.guid)}, {pe}, {float(m.chance):g}, '{_sql_esc(m.description)}')" for m in go_m)
-        stmts.append(f"INSERT INTO `pool_gameobject` (`guid`, `pool_entry`, `chance`, `description`) VALUES\n{vals};")
-    else:
-        stmts.append(f"DELETE FROM `pool_gameobject` WHERE `pool_entry` = {pe};")
+        if go_m:
+            g_list = ", ".join(str(int(m.guid)) for m in go_m)
+            stmts.append(f"DELETE FROM `pool_gameobject` WHERE `pool_entry` = {pe} OR `guid` IN ({g_list});")
+            vals = ",\n".join(f"({int(m.guid)}, {pe}, {float(m.chance):g}, '{_sql_esc(m.description)}')" for m in go_m)
+            stmts.append(f"INSERT INTO `pool_gameobject` (`guid`, `pool_entry`, `chance`, `description`) VALUES\n{vals};")
+        else:
+            stmts.append(f"DELETE FROM `pool_gameobject` WHERE `pool_entry` = {pe};")
 
-    if pp_m:
-        p_list = ", ".join(str(int(m.guid)) for m in pp_m)
-        stmts.append(f"DELETE FROM `pool_pool` WHERE `mother_pool` = {pe} OR `pool_id` IN ({p_list});")
-        vals = ",\n".join(f"({int(m.guid)}, {pe}, {float(m.chance):g}, '{_sql_esc(m.description)}')" for m in pp_m)
-        stmts.append(f"INSERT INTO `pool_pool` (`pool_id`, `mother_pool`, `chance`, `description`) VALUES\n{vals};")
-    else:
-        stmts.append(f"DELETE FROM `pool_pool` WHERE `mother_pool` = {pe};")
+        if pp_m:
+            p_list = ", ".join(str(int(m.guid)) for m in pp_m)
+            stmts.append(f"DELETE FROM `pool_pool` WHERE `mother_pool` = {pe} OR `pool_id` IN ({p_list});")
+            vals = ",\n".join(f"({int(m.guid)}, {pe}, {float(m.chance):g}, '{_sql_esc(m.description)}')" for m in pp_m)
+            stmts.append(f"INSERT INTO `pool_pool` (`pool_id`, `mother_pool`, `chance`, `description`) VALUES\n{vals};")
+        else:
+            stmts.append(f"DELETE FROM `pool_pool` WHERE `mother_pool` = {pe};")
 
     sql_text = "\n".join(stmts) + "\n"
     if req.execute_db:
