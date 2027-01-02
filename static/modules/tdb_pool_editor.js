@@ -641,7 +641,7 @@
       if (!r.ok) {
         let detail = "";
         try { const j = await r.json(); detail = j.detail || ""; } catch {}
-        membersWrap.innerHTML = `<div style="padding:12px;color:#f85149;">Error ${r.status} cargando pool #${poolEntry}${detail - `: ${detail}` : ""}</div>`;
+        membersWrap.innerHTML = `<div style="padding:12px;color:#f85149;">Error ${r.status} cargando pool #${poolEntry}${detail ? `: ${detail}` : ""}</div>`;
         return;
       }
       const res = await r.json();
