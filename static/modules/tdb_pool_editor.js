@@ -11,7 +11,7 @@
     }
     modal.style.display = 'flex';
     modal.innerHTML = [
-      '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;width:97vw;max-width:1460px;height:92vh;display:flex;flex-direction:column;gap:10px;padding:16px;color:#e6edf3;overflow:hidden;">',
+      '<div style="background:#161b22;border:1px solid #30363d;border-radius:12px;width:99vw;max-width:none;height:94vh;display:flex;flex-direction:column;gap:10px;padding:16px;color:#e6edf3;overflow:hidden;">',
       '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border-bottom:1px solid #30363d;padding-bottom:10px;">',
       '    <div style="display:flex;align-items:center;gap:10px;">',
       '      <h3 style="margin:0;color:#58a6ff;">TDB Pool Editor (pool_template / creature / gameobject / pool_pool)</h3>',
@@ -22,8 +22,8 @@
       '      <button type="button" id="pe-close" class="secondary">Close</button>',
       '    </div>',
       '  </div>',
-      '  <div style="display:grid;grid-template-columns:280px 1fr 430px;gap:12px;flex:1;min-height:0;">',
-      '    <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:0;">',
+      '  <div id="pe-main-grid" style="display:grid;grid-template-columns:240px minmax(640px,1fr);gap:12px;flex:1;min-height:0;min-width:0;">',
+      '    <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0;">',
       '      <div style="font-size:12px;font-weight:bold;color:#8b949e;">Existing Pools in TDB</div>',
       '      <div style="display:flex;gap:6px;">',
       '        <input id="pe-search-q" type="text" placeholder="Pool ID, GUID or name..." style="flex:1;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;font-size:12px;">',
@@ -31,7 +31,7 @@
       '      </div>',
       '      <div id="pe-pool-list" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:4px;font-size:12px;"></div>',
       '    </div>',
-      '    <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:0;">',
+      '    <div id="pe-center-panel" style="display:none;background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;flex-direction:column;gap:8px;min-height:0;min-width:0;">',
       '      <div style="display:grid;grid-template-columns:110px 90px 1fr;gap:8px;align-items:end;">',
       '        <div><label style="font-size:11px;color:#8b949e;">Pool Entry</label><input id="pe-entry" type="number" value="10000" style="width:100%;background:#161b22;color:#e3b341;font-weight:bold;border:1px solid #30363d;border-radius:6px;padding:5px 8px;"></div>',
       '        <div><label style="font-size:11px;color:#8b949e;">Max Limit</label><input id="pe-max" type="number" min="1" value="1" style="width:100%;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 8px;"></div>',
@@ -49,7 +49,7 @@
       '        <button type="button" id="pe-add-btn" class="secondary" style="padding:4px 10px;border-color:#58a6ff;color:#58a6ff;">+ Add</button>',
       '        <button type="button" id="pe-equalize-btn" class="secondary" style="padding:4px 8px;font-size:11px;">Equalize (0)</button>',
       '      </div>',
-      '      <div id="pe-members-wrap" style="flex:1;overflow-y:auto;border:1px solid #21262d;border-radius:6px;"></div>',
+      '      <div id="pe-members-wrap" style="flex:1;overflow:auto;min-width:0;border:1px solid #21262d;border-radius:6px;"></div>',
       '      <div style="display:flex;gap:8px;align-items:center;">',
       '        <button type="button" id="pe-gen-sql" class="main-action" style="padding:6px 12px;">Generate TDB SQL</button>',
       '        <button type="button" id="pe-copy-sql" class="secondary" style="padding:6px 10px;">Copy SQL</button>',
@@ -57,18 +57,18 @@
       '      </div>',
       '      <textarea id="pe-sql-out" readonly placeholder="Generated SQL..." style="height:125px;background:#090c10;color:#7ee787;border:1px solid #21262d;border-radius:6px;padding:8px;font-family:monospace;font-size:11.5px;resize:none;"></textarea>',
       '    </div>',
-      '    <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:0;">',
+      '    <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0;">',
       '      <div style="font-size:12px;font-weight:bold;color:#e3b341;">2D Spawn Radar (Click dot to add/remove)</div>',
-      '      <div style="display:grid;grid-template-columns:80px 100px 1fr auto;gap:6px;">',
+      '      <div style="display:grid;grid-template-columns:72px 104px minmax(90px,1fr) auto;gap:6px;align-items:center;">',
       '        <input id="pe-map-id" type="number" value="0" placeholder="Map ID" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 7px;font-size:12px;">',
       '        <select id="pe-scan-kind" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 6px;font-size:12px;">',
       '          <option value="gameobject">GameObject</option>',
       '          <option value="creature">Creature</option>',
       '        </select>',
-      '        <input id="pe-scan-entry" type="number" placeholder="Entry ID (opt)" style="background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 7px;font-size:12px;">',
+      '        <input id="pe-scan-entry" type="number" placeholder="Entry (opt)" style="min-width:0;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:4px 7px;font-size:12px;">',
       '        <button type="button" id="pe-scan-btn" class="secondary" style="padding:4px 9px;border-color:#e3b341;color:#e3b341;">Load Spawns</button>',
       '      </div>',
-      '      <canvas id="pe-radar-canvas" width="400" height="340" style="width:100%;flex:1;background:#090c10;border:1px solid #21262d;border-radius:6px;cursor:crosshair;"></canvas>',
+      '      <canvas id="pe-radar-canvas" width="900" height="620" style="width:100%;flex:1;background:#090c10;border:1px solid #21262d;border-radius:6px;cursor:crosshair;"></canvas>',
       '      <div id="pe-radar-info" style="font-size:11px;color:#8b949e;display:flex;justify-content:space-between;"><span>Green = In Pool | Gold = Free | Red = Other</span><span id="pe-radar-hover">-</span></div>',
       '    </div>',
       '  </div>',
@@ -77,6 +77,8 @@
     let members = [];
     let areaSpawns = [];
     let plottedDots = [];
+    let expandedPoolId = null;
+    const poolMembersCache = {};
 
     const srcSel = modal.querySelector('#pe-source');
     const poolList = modal.querySelector('#pe-pool-list');
@@ -116,6 +118,123 @@
         im.src = urls[0];
       }
       return { imgRec: radarImgCache[key], metaRec: radarMetaCache[key] };
+    }
+
+
+    async function togglePoolAccordion(poolEntry, rowEl, detailEl) {
+      if (expandedPoolId === poolEntry) {
+        expandedPoolId = null;
+        detailEl.style.display = 'none';
+        detailEl.innerHTML = '';
+        return;
+      }
+      expandedPoolId = poolEntry;
+      detailEl.style.display = 'flex';
+      detailEl.style.flexDirection = 'column';
+      detailEl.style.gap = '3px';
+      detailEl.style.padding = '6px 8px';
+      detailEl.style.margin = '2px 0 4px 10px';
+      detailEl.style.borderLeft = '2px solid #30363d';
+      detailEl.style.background = '#161b22';
+      detailEl.style.borderRadius = '0 6px 6px 0';
+      detailEl.innerHTML = '<div style="color:#8b949e;font-size:11px;">Loading members...</div>';
+
+      let data = poolMembersCache[poolEntry];
+      if (!data) {
+        const srcId = encodeURIComponent(srcSel.value || '');
+        const res = await fetch(`/api/world-db/pools/detail?source_id=${srcId}&pool_entry=${encodeURIComponent(poolEntry)}`);
+        data = res.ok ? await res.json() : { members: [] };
+        poolMembersCache[poolEntry] = data;
+      }
+      const list = Array.isArray(data.members) ? data.members : [];
+      if (!list.length) {
+        detailEl.innerHTML = '<div style="color:#8b949e;font-size:11px;">(no members)</div>';
+        return;
+      }
+      detailEl.innerHTML = '';
+      list.forEach((m) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.style.cssText = 'text-align:left;background:transparent;border:0;color:#c9d1d9;font-size:11px;padding:3px 4px;border-radius:4px;cursor:pointer;display:flex;justify-content:space-between;gap:6px;';
+        const label = `${m.kind || 'member'} ${m.guid ?? ''}${m.name ? ' ? ' + m.name : ''}`;
+        item.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${label}</span><span style="color:#8b949e;flex-shrink:0;">${m.chance ?? 0}%</span>`;
+        item.onclick = (ev) => {
+          ev.stopPropagation();
+          if (rowEl && typeof rowEl.click === 'function') rowEl.click();
+        };
+        detailEl.appendChild(item);
+      });
+    }
+
+
+    let activeAccordionEntry = null;
+    function attachCenterUnderPool(rowEl, poolEntry) {
+      const gridEl = modal.querySelector('#pe-main-grid');
+      const centerEl = modal.querySelector('#pe-center-panel');
+      if (!centerEl) return;
+
+      const isSameOpen = (activeAccordionEntry === poolEntry && centerEl.dataset.popupOpen === '1');
+      poolList.querySelectorAll('.pe-pool-slot').forEach(s => {
+        s.style.display = 'none';
+        s.innerHTML = '';
+      });
+
+      if (isSameOpen) {
+        activeAccordionEntry = null;
+        centerEl.dataset.popupOpen = '0';
+        centerEl.style.display = 'none';
+        if (gridEl) gridEl.style.gridTemplateColumns = '240px minmax(640px, 1fr)';
+        if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
+        return;
+      }
+
+      activeAccordionEntry = poolEntry;
+      centerEl.dataset.popupOpen = '1';
+      if (centerEl.parentElement !== modal) {
+        modal.appendChild(centerEl);
+      }
+
+      const rect = rowEl ? rowEl.getBoundingClientRect() : null;
+      const left = rect ? Math.min(Math.max(rect.right + 12, 260), window.innerWidth - 780) : 280;
+      const top = rect ? Math.min(Math.max(rect.top, 64), window.innerHeight - 620) : 80;
+
+      centerEl.style.cssText = [
+        'position:fixed',
+        `left:${Math.round(left)}px`,
+        `top:${Math.round(top)}px`,
+        'width:min(760px, calc(100vw - 300px))',
+        'max-height:calc(100vh - 96px)',
+        'z-index:100060',
+        'background:#0d1117',
+        'border:1px solid #58a6ff',
+        'border-radius:10px',
+        'padding:12px',
+        'display:flex',
+        'flex-direction:column',
+        'gap:8px',
+        'overflow:auto',
+        'box-shadow:0 18px 48px rgba(0,0,0,0.65)'
+      ].join(';');
+
+      if (!centerEl.querySelector('#pe-popup-close')) {
+        const closeBtn = document.createElement('button');
+        closeBtn.id = 'pe-popup-close';
+        closeBtn.type = 'button';
+        closeBtn.className = 'secondary';
+        closeBtn.textContent = '? Close Panel';
+        closeBtn.style.cssText = 'align-self:flex-end;padding:3px 8px;font-size:11.5px;';
+        closeBtn.onclick = () => {
+          activeAccordionEntry = null;
+          centerEl.dataset.popupOpen = '0';
+          centerEl.style.display = 'none';
+          if (gridEl) gridEl.style.gridTemplateColumns = '240px minmax(640px, 1fr)';
+          if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
+        };
+        centerEl.prepend(closeBtn);
+      }
+
+      if (gridEl) gridEl.style.gridTemplateColumns = '240px minmax(640px, 1fr)';
+      if (typeof drawRadar === 'function') requestAnimationFrame(() => drawRadar());
     }
 
     function drawRadar() {
@@ -186,6 +305,7 @@
         return;
       }
 
+      const mapPts = pts.filter(p => p.map_id == null || Number(p.map_id) === curMapId);
       const poolPts = mapPts.filter(p => p.inPool).map(p => ({ ...p, ...toScreen(p.x, p.y) }));
       if (poolPts.length > 1) {
         ctx.strokeStyle = 'rgba(63, 185, 80, 0.35)';
@@ -194,8 +314,6 @@
         poolPts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.sx, p.sy) : ctx.lineTo(p.sx, p.sy));
         ctx.stroke();
       }
-
-      const mapPts = pts.filter(p => p.map_id == null || Number(p.map_id) === curMapId);
       const otherMapCount = pts.length - mapPts.length;
       if (otherMapCount > 0) {
         ctx.fillStyle = '#e3b341';
@@ -288,14 +406,25 @@
       poolList.innerHTML = '<div style="color:#8b949e;">Searching...</div>';
       const res = await fetch(`/api/world-db/pools/search?source_id=${encodeURIComponent(sid)}&q=${encodeURIComponent(q)}`).then(r => r.json()).catch(() => ({ pools: [] }));
       poolList.innerHTML = (res.pools || []).map(p =>
-        `<button type="button" class="secondary pe-pick-pool" data-id="${p.pool_entry}" style="text-align:left;padding:6px 8px;font-size:11.5px;display:flex;justify-content:space-between;gap:6px;">
-          <span style="color:#e3b341;font-weight:bold;">#${p.pool_entry}</span>
-          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${p.description || '(no description)'}</span>
-          <span style="color:#8b949e;">max:${p.max_limit}</span>
-        </button>`
+        `<div class="pe-pool-row" data-pool-entry="${p.pool_entry}" style="display:flex;flex-direction:column;gap:4px;">
+          <button type="button" class="secondary pe-pick-pool" data-id="${p.pool_entry}" style="text-align:left;padding:6px 8px;font-size:11.5px;display:flex;justify-content:space-between;gap:6px;">
+            <span style="color:#e3b341;font-weight:bold;">#${p.pool_entry}</span>
+            <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${p.description || '(no description)'}</span>
+            <span style="color:#8b949e;">max:${p.max_limit}</span>
+          </button>
+          <div class="pe-pool-slot" style="display:none;"></div>
+        </div>`
       ).join('') || '<div style="color:#8b949e;">No pools found.</div>';
 
-      poolList.querySelectorAll('.pe-pick-pool').forEach(b => { b.onclick = () => loadPool(Number(b.dataset.id)); });
+      poolList.querySelectorAll('.pe-pick-pool').forEach(b => {
+        b.onclick = async () => {
+          const entry = Number(b.dataset.id);
+          await loadPool(entry);
+          if (typeof attachCenterUnderPool === 'function') {
+            attachCenterUnderPool(b, entry);
+          }
+        };
+      });
     }
     async function loadPool(poolEntry) {
       const sid = srcSel.value;
